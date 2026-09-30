@@ -3,22 +3,15 @@
 
 	The server half of a solo fight. The enemies exist only on the player's
 	client (SoloContext); here they are just numbers: an id, a type, health and
-	the moment they become hittable. The client sends batched hit records and
-	this service decides which ones count:
-
-	  - the record is newer than the last one (no replays)
-	  - its weapon is the one WeaponService says is in hand, usable, and has
-	    been equipped for at least EQUIP_DELAY
-	  - its chain step exists on that weapon
-	  - the player's fire-rate budget covers that step's cooldown (see
-	    CombatConfig), which is what keeps a client from claiming the strongest
-	    chain step on every swing for free
-	  - each target exists, is alive, and is past its hittable-after time
+	the moment they become hittable. The client sends batched hit records;
+	WeaponValidator decides whether each swing could have happened, and this
+	service checks what it claims to have hit: each target exists, is alive,
+	and is past its hittable-after time.
 
 	Damage is recalculated here with the same DamageMath the client used, so
-	the client never sends a damage number, only the step. Any target the
-	server disagrees about gets a resync. An encounter ends when its last enemy dies, or when
-	the player dies or respawns.
+	the client never sends a damage number, only the chain step. Any target the
+	server disagrees about gets a resync. An encounter ends when its last enemy
+	dies, when the player dies or respawns, or when they join the world boss.
 
 	Only the Studio test spawn creates encounters for now.
 ]]
@@ -34,7 +27,6 @@ local Workspace = game:GetService("Workspace")
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local EnemiesConfig = require(ReplicatedStorage.Shared.Configs.EnemiesConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
-local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
@@ -44,9 +36,10 @@ local DamageMath = require(ReplicatedStorage.Shared.Combat.DamageMath)
 local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
 
 --//Services
-local WeaponService = require(ServerScriptService.Server.Combat.WeaponService)
+local WeaponValidator = require(ServerScriptService.Server.Combat.WeaponValidator)
 
 local MAX_RECORDS_PER_BATCH = 20
+local IN_WORLD_BOSS_ATTRIBUTE = "InWorldBoss"
 
 type EnemyState = {
 	Type: string,
@@ -65,8 +58,6 @@ type Encounter = {
 local SoloEncounterService = {}
 
 local encounters: { [Player]: Encounter } = {}
-local lastSeq: { [Player]: number } = {}
-local budgets: { [Player]: { Value: number, At: number } } = {}
 local nextEncounterId = 0
 
 local function endEncounter(player: Player, encounter: Encounter)
@@ -78,6 +69,14 @@ local function endEncounter(player: Player, encounter: Encounter)
 		connection:Disconnect()
 	end
 	Net:RemoteEvent(RemoteConfig.Combat.EncounterEnded.Name):FireClient(player, encounter.Id)
+end
+
+-- Abandons the player's encounter, if they're in one.
+function SoloEncounterService.EndFor(player: Player)
+	local encounter = encounters[player]
+	if encounter then
+		endEncounter(player, encounter)
+	end
 end
 
 local function getOrStartEncounter(player: Player, humanoid: Humanoid): Encounter
@@ -103,66 +102,6 @@ local function getOrStartEncounter(player: Player, humanoid: Humanoid): Encounte
 		endEncounter(player, encounter)
 	end))
 	return encounter
-end
-
--- Spends a swing's cooldown from the player's fire-rate budget, or refuses.
-local function spendBudget(player: Player, cooldown: number): boolean
-	local clock = os.clock()
-	local budget = budgets[player]
-	if not budget then
-		budget = { Value = CombatConfig.FIRE_BUDGET_MAX, At = clock }
-		budgets[player] = budget
-	end
-
-	local cost = cooldown * CombatConfig.COOLDOWN_TOLERANCE
-	local cap = math.max(CombatConfig.FIRE_BUDGET_MAX, cost)
-	budget.Value = math.min(cap, budget.Value + (clock - budget.At))
-	budget.At = clock
-
-	if budget.Value < cost then
-		return false
-	end
-	budget.Value -= cost
-	return true
-end
-
--- The chain step a record claims, or nil if the weapon has no such step.
-local function readStep(weaponConfig, record: any): number?
-	local step = record.ChainStep
-	if step == nil then
-		return 1
-	end
-	if typeof(step) ~= "number" or step % 1 ~= 0 or step < 1 or step > WeaponStats.ChainLength(weaponConfig) then
-		return nil
-	end
-	return step
-end
-
--- The weapon config and chain step the record may use, or nil if the record
--- doesn't count.
-local function acceptRecord(player: Player, record: any): (any?, number?)
-	if typeof(record) ~= "table" or typeof(record.Seq) ~= "number" or typeof(record.WeaponId) ~= "string" then
-		return nil, nil
-	end
-	if record.Seq <= (lastSeq[player] or 0) then
-		return nil, nil
-	end
-	lastSeq[player] = record.Seq
-
-	local weaponId, equippedAt = WeaponService.GetEquipped(player)
-	if record.WeaponId ~= weaponId or not WeaponService.CanAttack(player) then
-		return nil, nil
-	end
-	if os.clock() - equippedAt < CombatConfig.EQUIP_DELAY then
-		return nil, nil
-	end
-
-	local weaponConfig = WeaponsConfig.Items[weaponId]
-	local step = weaponConfig and readStep(weaponConfig, record)
-	if not step or not spendBudget(player, WeaponStats.Get(weaponConfig, "Cooldown", step)) then
-		return nil, nil
-	end
-	return weaponConfig, step
 end
 
 local function readTargets(record: any, limit: number): { number }
@@ -200,7 +139,7 @@ local function onSoloHits(player: Player, encounterId: any, records: any)
 			break
 		end
 
-		local weaponConfig, step = acceptRecord(player, record)
+		local weaponConfig, step = WeaponValidator.Accept(player, record)
 		if not weaponConfig or not step then
 			for _, id in readTargets(record, MAX_RECORDS_PER_BATCH) do
 				resync[id] = true
@@ -240,7 +179,9 @@ local function onSoloHits(player: Player, encounterId: any, records: any)
 end
 
 local function onSpawnTestEnemies(player: Player)
-	if not RunService:IsStudio() then
+	-- A world boss participant is already in a fight; zombies spawned around
+	-- them would steal their combat context from the boss.
+	if not RunService:IsStudio() or player:GetAttribute(IN_WORLD_BOSS_ATTRIBUTE) then
 		return
 	end
 	local character = player.Character
@@ -293,8 +234,6 @@ function SoloEncounterService.Start()
 			end
 		end
 		encounters[player] = nil
-		lastSeq[player] = nil
-		budgets[player] = nil
 	end)
 end
 

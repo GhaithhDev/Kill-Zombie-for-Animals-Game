@@ -30,6 +30,10 @@ CombatConfig.EQUIP_DELAY = 0.2
 -- the same window for the rise-out-of-the-ground spawn.
 CombatConfig.HITTABLE_AFTER = 0.35
 
+-- How quickly the character turns to face what it's swinging at. Higher is
+-- snappier; around 25 turns it most of the way within a couple of frames.
+CombatConfig.FACE_TURN_RATE = 25
+
 -- How long a swing's juice keeps running after its hit lands (trail, facing).
 CombatConfig.SWING_FOLLOW_THROUGH = 0.12
 

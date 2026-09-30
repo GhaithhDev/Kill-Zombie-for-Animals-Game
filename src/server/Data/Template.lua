@@ -27,7 +27,7 @@ local Template = {
 	DiscoveredAnimals = {},
 	ClaimedIndexRewards = {}, -- keyed by animal name, one Cash/Speed claim each
 
-	TutorialCompleted = false,
+	TutorialCompleted = true,
 
 	-- Days claimed in the current 7-day cycle (0..7) and os.time() of the last
 	-- claim (0 = never). Both scalar so they replicate to Player.PlayerData.

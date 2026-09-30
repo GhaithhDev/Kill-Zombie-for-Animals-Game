@@ -120,6 +120,20 @@ return {
 		CycleWeapon = { Name = "CombatCycleWeapon", Type = "Event" },
 	},
 
+	WorldBoss = {
+		Join = { Name = "WorldBossJoin", Type = "Event" }, -- Client to server, no args
+		Leave = { Name = "WorldBossLeave", Type = "Event" }, -- Client to server, no args
+		-- Client to server ({ Seq, WeaponId, ChainStep }): one swing that the
+		-- client saw hit the boss.
+		Attack = { Name = "WorldBossAttack", Type = "Event" },
+		-- Server to client (seq, damage): the server counted that swing.
+		HitConfirmed = { Name = "WorldBossHitConfirmed", Type = "Event" },
+		-- Server to participants (top: { { Name, Damage } }).
+		Leaderboard = { Name = "WorldBossLeaderboard", Type = "Event" },
+		-- Studio-only test command, client to server, no args.
+		SpawnNow = { Name = "WorldBossSpawnNow", Type = "Event" },
+	},
+
 	Bats = {
 		-- Function (not Event) so the index panel can await the outcome before
 		-- relabelling its button - same reasoning as Inventory.EquipItem.

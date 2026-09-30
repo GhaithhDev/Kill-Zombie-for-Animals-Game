@@ -1,10 +1,11 @@
 --[[
 	CombatDevController
 
-	Studio-only test keys for combat. The server ignores both remotes outside
+	Studio-only test keys for combat. The server ignores these remotes outside
 	Studio too.
 	  Z  spawn a group of test enemies around the player
 	  Q  cycle the equipped weapon
+	  B  spawn the world boss now, skipping the schedule and countdown
 ]]
 
 --//Services
@@ -20,19 +21,21 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 
 local CombatDevController = {}
 
+local KEYS = {
+	[Enum.KeyCode.Z] = RemoteConfig.Combat.SpawnTestEnemies.Name,
+	[Enum.KeyCode.Q] = RemoteConfig.Combat.CycleWeapon.Name,
+	[Enum.KeyCode.B] = RemoteConfig.WorldBoss.SpawnNow.Name,
+}
+
 function CombatDevController.Start()
 	if not RunService:IsStudio() then
 		return
 	end
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed then
-			return
-		end
-		if input.KeyCode == Enum.KeyCode.Z then
-			Net:RemoteEvent(RemoteConfig.Combat.SpawnTestEnemies.Name):FireServer()
-		elseif input.KeyCode == Enum.KeyCode.Q then
-			Net:RemoteEvent(RemoteConfig.Combat.CycleWeapon.Name):FireServer()
+		local remoteName = not gameProcessed and KEYS[input.KeyCode]
+		if remoteName then
+			Net:RemoteEvent(remoteName):FireServer()
 		end
 	end)
 end

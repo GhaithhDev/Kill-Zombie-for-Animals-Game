@@ -53,7 +53,6 @@ local localPlayer = Players.LocalPlayer
 
 local WEAPON_ID_ATTRIBUTE = "WeaponId"
 local ATTACK_ACTION = "WeaponAttack"
-local FACE_TURN_RATE = 25
 
 local FireModes = {}
 for _, module in Combat.FireModes:GetChildren() do
@@ -113,6 +112,10 @@ local function resolveAttack(attackWeapon, attack)
 		attackWeapon.Events.HitPredicted:Fire(hit)
 		if hit.Confirmed then
 			attackWeapon.Events.HitConfirmed:Fire(hit)
+		else
+			hit.OnConfirmed = function()
+				attackWeapon.Events.HitConfirmed:Fire(hit)
+			end
 		end
 		if hit.Killed then
 			attackWeapon.Events.Kill:Fire(hit)
@@ -177,7 +180,7 @@ local function updateFacing(dt: number)
 		return
 	end
 	local goal = CFrame.lookAt(position, position + flat)
-	rootPart.CFrame = rootPart.CFrame:Lerp(goal, math.min(1, dt * FACE_TURN_RATE))
+	rootPart.CFrame = rootPart.CFrame:Lerp(goal, math.min(1, dt * CombatConfig.FACE_TURN_RATE))
 end
 
 local function onHeartbeat(dt: number)
