@@ -107,5 +107,10 @@ return {
 	--Other animations
 	PlayerTreadmillRun = "rbxassetid://913376220",
 	Carry = "rbxassetid://140504368597624",
-	BatSwing = "rbxassetid://86249763798042"
+	BatSwing = "rbxassetid://86249763798042",
+	Slash1 = "rbxassetid://79542385645488",
+	Slash2 = "rbxassetid://87226383517500",
+	KatanaSwing1 = "rbxassetid://135350835022735",
+	KatanaSwing2 = "rbxassetid://127826090184614",
+	KatanaIdle = "rbxassetid://97739953084237"
 }

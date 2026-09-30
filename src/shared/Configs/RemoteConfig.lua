@@ -106,6 +106,20 @@ return {
 		AdminAnnouncement = { Name = "AdminAnnouncement", Type = "Event" },
 	},
 
+	Combat = {
+		-- Client to server (encounterId, records): batched solo hits, each
+		-- record { Seq, WeaponId, Targets = { enemyId } }.
+		SoloHits = { Name = "CombatSoloHits", Type = "Event" },
+		-- Server to client (encounterId, enemies): each { Id, Type, Position, SpawnAt }.
+		-- The first batch for a new encounterId starts that encounter.
+		EnemiesSpawned = { Name = "CombatEnemiesSpawned", Type = "Event" },
+		EncounterEnded = { Name = "CombatEncounterEnded", Type = "Event" }, -- Server to client (encounterId)
+		EnemyResync = { Name = "CombatEnemyResync", Type = "Event" }, -- Server to client (encounterId, enemyId, health)
+		-- Studio-only test commands, client to server, no args.
+		SpawnTestEnemies = { Name = "CombatSpawnTestEnemies", Type = "Event" },
+		CycleWeapon = { Name = "CombatCycleWeapon", Type = "Event" },
+	},
+
 	Bats = {
 		-- Function (not Event) so the index panel can await the outcome before
 		-- relabelling its button - same reasoning as Inventory.EquipItem.

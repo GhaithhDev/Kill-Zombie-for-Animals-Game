@@ -1,0 +1,68 @@
+--[[
+	WeaponStats
+
+	Reads weapon config values that can vary by chain step or come as a set of
+	random variants (see WeaponsConfig). Shared, so the client and server read
+	a step's stats the same way.
+]]
+
+local WeaponStats = {}
+
+function WeaponStats.ChainLength(weaponConfig): number
+	return if weaponConfig.ChainAttack then #weaponConfig.SwingAnimations else 1
+end
+
+-- A stat's value for a chain step. Steps outside the chain are nil, so a
+-- caller validating a client-sent step gets nothing back rather than a
+-- neighbouring step's value.
+function WeaponStats.Get(weaponConfig, stat: string, step: number): any
+	local value = weaponConfig[stat]
+	if typeof(value) == "table" then
+		return value[step]
+	end
+	return value
+end
+
+-- Picks one name from a Variants value: a string is itself, a table gives a
+-- random entry that isn't the one picked last time from that same table.
+-- `memory` remembers the last pick per table and belongs to the caller.
+function WeaponStats.PickVariant(variants: any, memory: { [any]: number }): string?
+	if typeof(variants) ~= "table" then
+		return variants
+	end
+	local count = #variants
+	if count <= 1 then
+		return variants[1]
+	end
+
+	local last = memory[variants]
+	local index
+	if last then
+		-- Drawn from every index but the last one picked.
+		index = math.random(count - 1)
+		if index >= last then
+			index += 1
+		end
+	else
+		index = math.random(count)
+	end
+	memory[variants] = index
+	return variants[index]
+end
+
+-- The name to use for a swing's animation or sound. On a chain weapon a table
+-- lists one entry per step (wrapping when it's shorter than the chain), and
+-- each entry can itself be a set of variants; otherwise the whole value is one
+-- set of variants.
+function WeaponStats.Pick(weaponConfig, field: string, step: number, memory: { [any]: number }): string?
+	local value = weaponConfig[field]
+	if value == nil then
+		return nil
+	end
+	if weaponConfig.ChainAttack and typeof(value) == "table" then
+		value = value[(step - 1) % #value + 1]
+	end
+	return WeaponStats.PickVariant(value, memory)
+end
+
+return WeaponStats
