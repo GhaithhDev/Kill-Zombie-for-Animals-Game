@@ -1,0 +1,4 @@
+return{
+	ZOOM_ANIMATION_RANGE = 20,
+	ZOOM_SPEED = 140
+}
