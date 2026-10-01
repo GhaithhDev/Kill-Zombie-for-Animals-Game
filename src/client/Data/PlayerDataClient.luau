@@ -35,14 +35,13 @@ local PlayerDataClient = {}
 -- collections the server exposes through their own remotes.
 local NEVER_REPLICATED: { [string]: string } = {
 	Cash = "read the CashMantissa/CashExponent attributes on the Player instead",
-	InventoryEggs = "server-owned collection - use the Inventory remotes",
-	GrowingEggs = "server-owned collection - use the GrowingEggs remotes",
 	InventoryAnimals = "server-owned collection - use the Inventory remotes",
 	BaseAnimals = "server-owned collection - use the Inventory remotes",
 	OwnedPasses = "server-owned collection - use the Shop remotes",
 	DiscoveredAnimals = "server-owned collection - use the AnimalIndex remotes",
 	ClaimedIndexRewards = "server-owned collection - use the AnimalIndex remotes",
 	UnlockedAreas = "server-owned collection - use the Areas remotes",
+	PendingCages = "server-owned collection - use the Cages remotes",
 }
 
 local function Guard(valueName: string): boolean

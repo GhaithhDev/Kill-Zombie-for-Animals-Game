@@ -4,13 +4,9 @@ local EventsConfig = {}
 -- (Assets.EventModels.<id>, Assets.EventSkies.<id>, Assets.EventIcons.<id>,
 -- Assets.EventEnvironments.<id>) and for the module names EventsService /
 -- EventsController resolve: <id>Event (server) and <id>EventController (client).
-EventsConfig.Events = {
-	UFO = {
-		Name = "UFO Event",
-		Description = "UFOs abduct players and give Speed!",
-		DefaultDuration = 3 * 60, -- seconds
-	},
-}
+-- Empty for now: the only event (UFO) gave Speed and was removed with it.
+-- An entry needs Name, Description and DefaultDuration (seconds).
+EventsConfig.Events = {}
 
 EventsConfig.SECONDS_BETWEEN_TICKS = 1
 

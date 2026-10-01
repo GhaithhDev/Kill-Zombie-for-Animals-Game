@@ -3,9 +3,8 @@
 
 	Generic Shop-side Game Pass purchasing glue - kept separate from
 	MonetizationService (which stays a reusable core, not Shop-specific).
-	Currently only Treadmills are sold through the Shop this way, but
 	RequestGamePassPurchase/GetShopStatus are written generically over
-	MonetizationConfig.GamePasses categories, not hardcoded to Treadmills.
+	MonetizationConfig.GamePasses categories, not hardcoded to one.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

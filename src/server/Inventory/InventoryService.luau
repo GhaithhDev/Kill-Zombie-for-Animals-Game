@@ -17,8 +17,6 @@ local PartUtils = require(ReplicatedStorage.Shared.Packages.PartUtils)
 
 --//Services
 local DataManager = require(ServerScriptService.Server.Data.Manager)
-local SpawnsEggsService = require(ServerScriptService.Server.Eggs.SpawnsEggsService)
-local TutorialService = require(ServerScriptService.Server.Tutorial.TutorialService)
 -- Injected in Start() from Services rather than require()d here - IndexService
 -- pulls in CurrencyService -> AnimalsService -> this module, so a require
 -- would cycle. Only read from GrantAnimal, which can't run before a profile
@@ -38,7 +36,7 @@ local InventoryService = {}
 -- pointing at a destroyed part and pile up a new one on every re-equip.
 local GRIP_WELD_NAME = "AnimalGrip"
 
--- Weight per animal per scale, so a Tool can be named before its model exists.
+-- Weight per animal per size, so a Tool can be named before its model exists.
 --
 -- Measured off a real scaled clone rather than the template's bounding box times
 -- the scale, because ScaleTo is NOT a plain geometric scale on these templates:
@@ -51,12 +49,12 @@ local GRIP_WELD_NAME = "AnimalGrip"
 -- The probe clone is never parented, so this costs a little server CPU and
 -- replicates nothing - which is the whole point: it is the models left sitting
 -- in the Backpack that cost the client, not the measuring. Keyed by name and
--- scale, both fixed for a granted animal, so a player's respawn rebuild is all
+-- size, both fixed for a granted animal, so a player's respawn rebuild is all
 -- cache hits.
 local weightCache: { [string]: number } = {}
 
-function InventoryService.GetAnimalWeight(animalName: string, scale: number): number?
-	local key = `{animalName}|{scale}`
+function InventoryService.GetAnimalWeight(animalName: string, size: string): number?
+	local key = `{animalName}|{size}`
 	local cached = weightCache[key]
 	if cached then
 		return cached
@@ -68,7 +66,7 @@ function InventoryService.GetAnimalWeight(animalName: string, scale: number): nu
 	end
 
 	local probe = template:Clone()
-	probe:ScaleTo(scale)
+	probe:ScaleTo(AnimalsConfig.GetModelScale(animalName, size))
 	local _, size = probe:GetBoundingBox()
 	probe:Destroy()
 
@@ -100,9 +98,9 @@ end
 -- to exist, so only the held one is built.
 local function BuildAnimalModel(tool: Tool)
 	local animalName = tool:GetAttribute("AnimalName")
-	local scale = tool:GetAttribute("Scale")
+	local size = tool:GetAttribute("Size")
 	local handle = tool:FindFirstChild("Handle") :: BasePart?
-	if typeof(animalName) ~= "string" or typeof(scale) ~= "number" or not handle then
+	if typeof(animalName) ~= "string" or not AnimalsConfig.IsSize(size) or not handle then
 		return
 	end
 
@@ -141,11 +139,11 @@ local function BuildAnimalModel(tool: Tool)
 	local character = tool.Parent
 	local player = character and Players:GetPlayerFromCharacter(character)
 	if player and AnimalsService then
-		tool:SetAttribute("MoneyPerSecond", AnimalsService.GetAnimalMoneyPerSecond(player, animalName, scale))
+		tool:SetAttribute("MoneyPerSecond", AnimalsService.GetAnimalMoneyPerSecond(player, animalName, size))
 	end
-	local guiRoot = AnimalStatsGui.Attach(animalModel, animalName, tool, primaryPart)
+	local guiRoot = AnimalStatsGui.Attach(animalModel, animalName, size, tool, primaryPart)
 
-	animalModel:ScaleTo(scale)
+	animalModel:ScaleTo(AnimalsConfig.GetModelScale(animalName, size))
 
 	--Weld model to itself
     for _, part in animalModel:GetDescendants() do
@@ -209,10 +207,8 @@ local function BuildAnimalModel(tool: Tool)
 		part.Parent = tool
 	end
 	animalModel:Destroy()
-	-- Same Handle -> model join the egg tool builds (SpawnsEggsService.CreateEggTool):
-	-- pivot the model into place relative to the Handle, then WeldConstraint it
-	-- there. Both tool types now hang off their Handle identically, so the
-	-- RightGrip the engine welds on equip carries them the same way.
+	-- Pivoted into place relative to the Handle above, then WeldConstraint'd
+	-- there, so the RightGrip the engine welds on equip carries it.
 
 	local newWeld = Instance.new("WeldConstraint", handle)
 	newWeld.Name = GRIP_WELD_NAME
@@ -224,19 +220,19 @@ end
 -- attributes everything downstream actually reads (SellService, GiftingService,
 -- AnimalsService.ValidatePlaceAnimal and Satchel's slot rendering all work off
 -- these, never off the model). The animal itself arrives on equip.
-local function CreateAnimalTool(animalName: string, scale: number, animalId: string): Tool?
+local function CreateAnimalTool(animalName: string, size: string, animalId: string): Tool?
 	local entry = AnimalsConfig.Pets[animalName]
-	local weight = InventoryService.GetAnimalWeight(animalName, scale)
+	local weight = InventoryService.GetAnimalWeight(animalName, size)
 	if not entry or not weight then
 		return nil
 	end
 
 	local tool = Instance.new("Tool")
-	tool.Name = `{animalName} ({NumberFormat.Format(weight)} Kg)`
+	tool.Name = `{AnimalsConfig.GetDisplayName(animalName, size)} ({NumberFormat.Format(weight)} Kg)`
 	tool.RequiresHandle = true
 	tool.TextureId = entry.Image
 	tool:SetAttribute("AnimalName", animalName)
-	tool:SetAttribute("Scale", scale)
+	tool:SetAttribute("Size", size)
 	tool:SetAttribute("AnimalId", animalId)
 	tool:SetAttribute("Category", "Pets")
 	tool:SetAttribute(InventoryConfig.RARITY_ATTRIBUTE, AnimalsConfig.GetRarity(animalName))
@@ -272,104 +268,46 @@ function InventoryService.SwitchCategory(player: Player, category: string)
 	player:SetAttribute(InventoryConfig.ACTIVE_CATEGORY_ATTRIBUTE, category)
 end
 
--- Grants a claimed egg to the player: recorded in their profile under
--- InventoryEggs keyed by a fresh id, and handed over as an equivalent Tool
+-- Grants an animal to the player: recorded in their profile under
+-- InventoryAnimals keyed by a fresh id, and handed over as an equivalent Tool
 -- sharing that same id, so any action performed on the Tool can be matched
--- back to its InventoryEggs entry.
-function InventoryService.GrantEgg(player: Player, eggName: string, eggScale: number)
-	InventoryService.GrantEggWithId(player, HttpService:GenerateGUID(false), eggName, eggScale)
-end
-
--- Same as GrantEgg, but the caller supplies eggId instead of a fresh one being
--- minted - used by GiftingService so the id stays the same as the egg moves
--- between two players' InventoryEggs.
-function InventoryService.GrantEggWithId(player: Player, eggId: string, eggName: string, eggScale: number)
-	local backpack = player:FindFirstChildOfClass("Backpack")
-	if not backpack then
-		return
+-- back to its InventoryAnimals entry. Returns whether it was granted.
+function InventoryService.GrantAnimal(player: Player, animalName: string, size: string): boolean
+	if not InventoryService.GrantAnimalWithId(player, HttpService:GenerateGUID(false), animalName, size) then
+		return false
 	end
-
-	local inventoryEggs = DataManager.Get(player, "InventoryEggs")
-	if not inventoryEggs then
-		return -- profile isn't loaded (yet)
-	end
-
-	local tool = SpawnsEggsService.CreateEggTool(eggName, eggScale, eggId)
-	if not tool then
-		return
-	end
-
-	inventoryEggs[eggId] = { EggName = eggName, EggScale = eggScale }
-	tool.Parent = backpack
-end
-
--- Mirror of GrantEgg: pulls an egg back out of the player's profile and
--- destroys its matching Tool - checking both the Backpack and the character
--- (a Tool being placed is typically still equipped, i.e. parented to the
--- character, not sitting in the Backpack). Returns the removed entry so the
--- caller knows what was taken (e.g. to spawn its world representation
--- elsewhere), or nil if eggId didn't match anything (already removed /
--- stale tool - up to the caller to treat that as a no-op).
-function InventoryService.RemoveEgg(player: Player, eggId: string): { EggName: string, EggScale: number }?
-	local inventoryEggs = DataManager.Get(player, "InventoryEggs")
-	if not inventoryEggs or not inventoryEggs[eggId] then
-		return nil
-	end
-
-	local removed = inventoryEggs[eggId]
-	inventoryEggs[eggId] = nil
-
-	local containers = { player:FindFirstChildOfClass("Backpack"), player.Character }
-	for _, container in containers do
-		if not container then
-			continue
-		end
-		for _, tool in container:GetChildren() do
-			if tool:IsA("Tool") and tool:GetAttribute("EggId") == eggId then
-				tool:Destroy()
-			end
-		end
-	end
-
-	return removed
-end
-
--- Grants a hatched-and-showcased animal to the player: recorded in their
--- profile under InventoryAnimals keyed by a fresh id, and handed over as an
--- equivalent Tool sharing that same id - same shape as GrantEgg.
-function InventoryService.GrantAnimal(player: Player, animalName: string, scale: number)
 	IndexService.MarkDiscovered(player, animalName)
-	InventoryService.GrantAnimalWithId(player, HttpService:GenerateGUID(false), animalName, scale)
-	TutorialService.CompleteSection(player, "HatchEgg")
+	return true
 end
 
 -- Same as GrantAnimal, but the caller supplies animalId instead of a fresh
 -- one being minted - used by AnimalsService.UnequipBaseAnimal so the id stays
 -- the same across the BaseAnimals -> InventoryAnimals round trip (a fresh id
 -- here would desync it from anything else still referencing the old one).
-function InventoryService.GrantAnimalWithId(player: Player, animalId: string, animalName: string, scale: number)
-	local backpack = player:FindFirstChildOfClass("Backpack")
-	if not backpack then
-		return
-	end
-
+-- Saved even without a Backpack (a player on their way out); the Tool comes
+-- with their next GiveInventoryTools.
+function InventoryService.GrantAnimalWithId(player: Player, animalId: string, animalName: string, size: string): boolean
 	local inventoryAnimals = DataManager.Get(player, "InventoryAnimals")
-	if not inventoryAnimals then
-		return -- profile isn't loaded (yet)
+	if not inventoryAnimals or not AnimalsConfig.Pets[animalName] or not AnimalsConfig.IsSize(size) then
+		return false -- profile isn't loaded (yet), or not a real animal
 	end
 
-	local tool = CreateAnimalTool(animalName, scale, animalId)
-	if not tool then
-		return
-	end
+	inventoryAnimals[animalId] = { AnimalName = animalName, Size = size }
 
-	inventoryAnimals[animalId] = { AnimalName = animalName, Scale = scale }
-	tool.Parent = backpack
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	local tool = backpack and CreateAnimalTool(animalName, size, animalId)
+	if tool then
+		tool.Parent = backpack
+	end
+	return true
 end
 
 -- Mirror of GrantAnimal: pulls an animal back out of the player's profile
--- and destroys its matching Tool - same shape as RemoveEgg.
-function InventoryService.RemoveAnimal(player: Player, animalId: string): { AnimalName: string, Scale: number }?
+-- and destroys its matching Tool - checking both the Backpack and the
+-- character (a Tool being placed is typically still equipped). Returns the
+-- removed entry, or nil if animalId didn't match anything (already removed /
+-- stale tool - up to the caller to treat that as a no-op).
+function InventoryService.RemoveAnimal(player: Player, animalId: string): { AnimalName: string, Size: string }?
 	local inventoryAnimals = DataManager.Get(player, "InventoryAnimals")
 	if not inventoryAnimals or not inventoryAnimals[animalId] then
 		return nil
@@ -394,9 +332,9 @@ function InventoryService.RemoveAnimal(player: Player, animalId: string): { Anim
 end
 
 -- Backpack contents aren't guaranteed to survive a respawn, so every
--- CharacterAdded re-derives the player's Tools from their saved InventoryEggs
--- (the source of truth) instead of relying on the old Tools having stuck
--- around. Tools already present (matched by EggId) are left alone so this is
+-- CharacterAdded re-derives the player's Tools from their saved
+-- InventoryAnimals (the source of truth) instead of relying on the old Tools
+-- having stuck around. Existing animal Tools are cleared first, so this is
 -- safe to call repeatedly without duplicating anything.
 --
 -- Cheap to repeat, because an animal Tool is a Handle and some attributes until
@@ -414,33 +352,21 @@ function InventoryService.GiveInventoryTools(player: Player)
 		return
 	end
 
-	local inventoryEggs = DataManager.Get(player, "InventoryEggs")
 	local inventoryAnimals = DataManager.Get(player, "InventoryAnimals")
-	if not inventoryEggs and not inventoryAnimals then
+	if not inventoryAnimals then
 		return
 	end
 
 	for _, tool in backpack:GetChildren() do
-		if tool:IsA("Tool") and (tool:GetAttribute("EggId") or tool:GetAttribute("AnimalId")) then
+		if tool:IsA("Tool") and tool:GetAttribute("AnimalId") then
 			tool:Destroy()
 		end
 	end
 
-	if inventoryEggs then
-		for eggId, eggData in inventoryEggs do
-			local tool = SpawnsEggsService.CreateEggTool(eggData.EggName, eggData.EggScale, eggId)
-			if tool then
-				tool.Parent = backpack
-			end
-		end
-	end
-
-	if inventoryAnimals then
-		for animalId, animalData in inventoryAnimals do
-			local tool = CreateAnimalTool(animalData.AnimalName, animalData.Scale, animalId)
-			if tool then
-				tool.Parent = backpack
-			end
+	for animalId, animalData in inventoryAnimals do
+		local tool = CreateAnimalTool(animalData.AnimalName, animalData.Size, animalId)
+		if tool then
+			tool.Parent = backpack
 		end
 	end
 end

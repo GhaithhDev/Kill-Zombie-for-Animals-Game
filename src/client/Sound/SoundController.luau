@@ -43,8 +43,7 @@ function SoundController.PlayLocalSound(sourceSound: Sound?): Sound?
 	return sound
 end
 
--- Lets the server cue a UI/feedback sound for one player by SFX name (e.g.
--- EggGuardsService's alert when a guard wakes up on them).
+-- Lets the server cue a UI/feedback sound for one player by SFX name.
 function SoundController.Start()
 	Net:Connect(RemoteConfig.Sounds.PlayLocalSound.Name, function(sfxName: string)
 		SoundController.PlayLocalSound(SoundService.SFX:FindFirstChild(sfxName))

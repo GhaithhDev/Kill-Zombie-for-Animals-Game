@@ -41,8 +41,8 @@ local icon: any = nil
 local playerData: Instance
 local cards: { [number]: Frame } = {}
 
--- The concrete egg / pet the server has already decided each area day will
--- pay, by day. Cash / Speed days never appear here: they stay scaled and are
+-- The concrete pet the server has already decided each area day will pay, by
+-- day. Cash days never appear here: they stay scaled and are
 -- re-resolved from PlayerProgress on every refill.
 local rolledRewards: { [number]: DailyRewardsConfig.DailyReward } = {}
 -- Cards paint only once those rolls have landed, so one can never flash a
@@ -130,7 +130,7 @@ local function refreshStatus()
 		local reward = DailyRewardsConfig.Rewards[entry.Day]
 		if reward and entry.Name then
 			rolledRewards[entry.Day] = {
-				Type = if reward.Type == "AreaPet" then "Pet" else "Egg",
+				Type = "Pet",
 				Name = entry.Name,
 			}
 		end
@@ -158,7 +158,7 @@ local function onClaimPressed(day: number, confettiController)
 	refreshStatus()
 end
 
--- Cash / Speed days show what they'd pay right now, so cards are refilled
+-- Cash days show what they'd pay right now, so cards are refilled
 -- whenever the published PlayerProgress changes. The area days are fixed for
 -- the session by then - the server's roll wins over the config entry.
 local function fillCard(card: Frame, day: number, progress: PlayerProgress.Progress)

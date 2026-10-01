@@ -24,7 +24,7 @@ local consumableConfirmsSave: { [number]: boolean } = {}
 -- service can react to the same grant.
 local passGrantedHandlers: { [string]: { (Player) -> () } } = {}
 
--- Ownership keys are namespaced by category ("Treadmills_Gold", "Trails_Ember")
+-- Ownership keys are namespaced by category ("Boosts_Money2x", "Trails_Green")
 -- so the same bare pass name can be reused across categories without colliding
 -- in the flat OwnedPasses store.
 local function buildOwnedKey(category: string, passId: string): string
@@ -75,9 +75,8 @@ end
 -- opens can fire PromptProductPurchaseFinished, which is the one thing that
 -- takes the client's loading overlay back down - announcing it first meant a
 -- prompt that never opened left the player's screen dimmed for the session.
--- Every caller already screens out 0 placeholders; this is the backstop for the
--- ones reading MonetizationConfig straight (GrowingEggsService) and for ids
--- Roblox itself refuses.
+-- Every caller already screens out 0 placeholders; this is the backstop for
+-- any that read MonetizationConfig straight and for ids Roblox itself refuses.
 function MonetizationService.PromptPurchaseById(player: Player, productId: number)
 	if typeof(productId) ~= "number" or productId <= 0 then
 		warn(`MonetizationService: PromptPurchaseById called with an invalid ProductId ({tostring(productId)}) - ignoring`)

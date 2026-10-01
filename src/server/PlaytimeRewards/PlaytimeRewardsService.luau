@@ -36,10 +36,10 @@ local PlaytimeRewardsService = {}
 
 local sessionStartedAt: { [Player]: number } = {}
 local claimed: { [Player]: { [number]: boolean } } = {}
--- The concrete egg / pet each AreaEgg / AreaPet tier will pay, decided up front
--- so the card can show exactly what is coming. Session-only like the two above:
--- a new join re-rolls everything. Only the area kinds appear here - Cash and
--- Speed tiers stay scaled and are resolved client-side against PlayerProgress.
+-- The concrete pet each AreaPet tier will pay, decided up front so the card can
+-- show exactly what is coming. Session-only like the two above: a new join
+-- re-rolls everything. Only AreaPet tiers appear here - Cash tiers stay scaled
+-- and are resolved client-side against PlayerProgress.
 local rolled: { [Player]: { [number]: PlaytimeRewardsConfig.PlaytimeReward } } = {}
 
 local function getStartedAt(player: Player): number?
@@ -59,7 +59,7 @@ local function getElapsed(player: Player): number
 end
 
 local function isAreaReward(reward: PlaytimeRewardsConfig.PlaytimeReward): boolean
-	return reward.Type == "AreaEgg" or reward.Type == "AreaPet"
+	return reward.Type == "AreaPet"
 end
 
 -- (Re)rolls every area tier the player hasn't claimed yet, from the area they
@@ -96,8 +96,8 @@ local function getStatus(player: Player)
 	for tierIndex in claimed[player] or {} do
 		table.insert(claimedTiers, tierIndex)
 	end
-	-- Only the name travels - the client already knows from the config whether
-	-- a tier is an egg or a pet.
+	-- Only the name travels - the client knows from the config that the tier is
+	-- a pet.
 	local rolledTiers = {}
 	for tierIndex, reward in rolled[player] or {} do
 		table.insert(rolledTiers, { Tier = tierIndex, Name = reward.Name })

@@ -2,10 +2,9 @@
 --[[
 	ZoneController
 
-	The client mirror of the server's ZoneTrackerService: which side of
-	workspace.Functional.ZoneBorders.AnimalsBasesAreas the local player is on,
-	polled every ZoneConfig.CHECK_INTERVAL with the same rule the server uses
-	(Z below the border = Animals, otherwise Bases).
+	Which side of workspace.Functional.ZoneBorders.AnimalsBasesAreas the local
+	player is on, polled every ZoneConfig.CHECK_INTERVAL (Z below the border =
+	Animals, otherwise Bases).
 
 	GetZone lets client-only UI gate itself on where the player is (e.g.
 	PlaytimeRewardsController only auto-opens in Bases) without a round trip.
@@ -39,8 +38,6 @@ ZoneController.ZoneChanged = zoneChanged.Event
 local borderPart: BasePart? = nil
 local currentZone: string? = nil
 
--- Same split as ZoneTrackerService.GetZone, so the client and server never
--- disagree about which side a player is on.
 local function GetZoneAtZ(z: number, borderZ: number): string
 	if z < borderZ then
 		return ZoneConfig.Zones.Animals

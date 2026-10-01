@@ -46,6 +46,18 @@ function AreaUnlockService.IsUnlocked(player: Player, areaName: string): boolean
 	return DataManager.Owns(player, DATA_KEY, areaName)
 end
 
+-- The furthest area along AreasConfig.Order the player has unlocked: how far
+-- they've got, which progress-scaled rewards and offers are sized from.
+function AreaUnlockService.GetBestArea(player: Player): string
+	for index = #AreasConfig.Order, 2, -1 do
+		local areaName = AreasConfig.Order[index]
+		if AreaUnlockService.IsUnlocked(player, areaName) then
+			return areaName
+		end
+	end
+	return AreasConfig.Order[1]
+end
+
 local function sendUnlocked(player: Player, areaNames: { string }, isNew: boolean)
 	Net:RemoteEvent(RemoteConfig.Areas.Unlocked.Name):FireClient(player, areaNames, isNew)
 end

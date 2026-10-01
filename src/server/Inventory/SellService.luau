@@ -2,8 +2,8 @@
 	SellService
 
 	Backend for the sell booth. Owns both sell remotes SellAnimalsController
-	fires: SellHoldingTool (the equipped egg or pet) and SellAll (every egg and
-	pet in the backpack inventory). Neither takes arguments - what's held comes
+	fires: SellHoldingTool (the equipped pet) and SellAll (every pet in the
+	backpack inventory). Neither takes arguments - what's held comes
 	from EquipService, what's in the inventory comes off the profile.
 
 	Placed BaseAnimals are out of scope: the booth says "in Inventory", and
@@ -29,7 +29,6 @@ local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 
 --//Services
-local AnimalsService = require(ServerScriptService.Server.NPCs.AnimalsService)
 local CurrencyService = require(ServerScriptService.Server.Currency.CurrencyService)
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 local EquipService = require(ServerScriptService.Server.Inventory.EquipService)
@@ -40,30 +39,15 @@ local SellService = {}
 -- Uses the raw species rate rather than AnimalsService.GetAnimalMoneyPerSecond:
 -- that applies Money2x, which is confined to passive income, and this pays
 -- through CurrencyService.Add.
-function SellService.GetAnimalValue(animalName: string, scale: number): number
+function SellService.GetAnimalValue(animalName: string, size: string): number
 	local petConfig = AnimalsConfig.Pets[animalName]
 	if not petConfig then
 		return 0
 	end
 
 	return petConfig.MoneyPerSecond
-		* AnimalsService.GetSizeMoneyMultiplier(animalName, scale)
+		* AnimalsConfig.GetIncomeMultiplier(size)
 		* SellConfig.PET_SECONDS_OF_INCOME
-end
-
--- EggScale is the same roll GetSizeMoneyMultiplier recovers out of a hatched
--- animal's Scale, so it stands in for the size multiplier directly here.
-function SellService.GetEggValue(eggName: string, eggScale: number): number
-	local animalName = AnimalsConfig.PetForEgg[eggName]
-	local petConfig = animalName and AnimalsConfig.Pets[animalName]
-	if not petConfig then
-		return 0
-	end
-
-	return petConfig.MoneyPerSecond
-		* eggScale
-		* SellConfig.PET_SECONDS_OF_INCOME
-		* SellConfig.EGG_FRACTION_OF_PET
 end
 
 -- Under Server Authority a fired remote proves nothing about where the player
@@ -94,34 +78,22 @@ local function OnSellHoldingTool(player: Player)
 	end
 
 	local tool = EquipService.GetEquippedTool(player)
-	local eggId = tool and tool:GetAttribute("EggId")
 	local animalId = tool and tool:GetAttribute("AnimalId")
 
-	-- Neither id means it isn't inventory stock - an equipped bat, or nothing.
-	if not eggId and not animalId then
+	-- No id means it isn't inventory stock - some other Tool, or nothing.
+	if not animalId then
 		Notify.Send(player, "error", "You're not holding anything to sell!")
 		return
 	end
 
-	local value: number
-	local itemName: string
-	if eggId then
-		-- RemoveEgg drops the profile entry, destroys the Tool, and hands back
-		-- what it took. A nil return is a stale Tool - bail without paying.
-		local removed = InventoryService.RemoveEgg(player, eggId)
-		if not removed then
-			return
-		end
-		value = SellService.GetEggValue(removed.EggName, removed.EggScale)
-		itemName = removed.EggName
-	else
-		local removed = InventoryService.RemoveAnimal(player, animalId)
-		if not removed then
-			return
-		end
-		value = SellService.GetAnimalValue(removed.AnimalName, removed.Scale)
-		itemName = removed.AnimalName
+	-- RemoveAnimal drops the profile entry, destroys the Tool, and hands back
+	-- what it took. A nil return is a stale Tool - bail without paying.
+	local removed = InventoryService.RemoveAnimal(player, animalId)
+	if not removed then
+		return
 	end
+	local value = SellService.GetAnimalValue(removed.AnimalName, removed.Size)
+	local itemName = AnimalsConfig.GetDisplayName(removed.AnimalName, removed.Size)
 
 	CurrencyService.Add(player, value)
 	Notify.Send(player, "success", `Sold your {itemName} for ${NumberFormat.Format(value)}!`)
@@ -133,17 +105,9 @@ local function OnSellAll(player: Player)
 		return
 	end
 
-	local inventoryEggs = DataManager.Get(player, "InventoryEggs")
 	local inventoryAnimals = DataManager.Get(player, "InventoryAnimals")
 
-	-- Snapshot the ids first: RemoveEgg/RemoveAnimal mutate these very tables.
-	local eggIds = {}
-	if inventoryEggs then
-		for eggId in inventoryEggs do
-			table.insert(eggIds, eggId)
-		end
-	end
-
+	-- Snapshot the ids first: RemoveAnimal mutates this very table.
 	local animalIds = {}
 	if inventoryAnimals then
 		for animalId in inventoryAnimals do
@@ -154,18 +118,10 @@ local function OnSellAll(player: Player)
 	local total = 0
 	local sold = 0
 
-	for _, eggId in eggIds do
-		local removed = InventoryService.RemoveEgg(player, eggId)
-		if removed then
-			total += SellService.GetEggValue(removed.EggName, removed.EggScale)
-			sold += 1
-		end
-	end
-
 	for _, animalId in animalIds do
 		local removed = InventoryService.RemoveAnimal(player, animalId)
 		if removed then
-			total += SellService.GetAnimalValue(removed.AnimalName, removed.Scale)
+			total += SellService.GetAnimalValue(removed.AnimalName, removed.Size)
 			sold += 1
 		end
 	end

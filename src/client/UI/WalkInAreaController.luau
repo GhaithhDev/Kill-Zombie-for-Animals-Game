@@ -4,7 +4,7 @@
 	Shows the matching Main.Notifications.AreasIndicator.<AreaName> banner
 	whenever the local player crosses into a new farming area. Area spans are
 	Z-bands: each area's own workspace.Functional.AreaEndAt marker and the
-	previous area's marker (in EggsConfig.AreaOrder) bound its zone, with
+	previous area's marker (in AreasConfig.Order) bound its zone, with
 	workspace.Functional.ZoneBorders.AnimalsBasesAreas standing in as the
 	"previous marker" for the first area (GreenFields).
 ]]
@@ -17,7 +17,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
-local EggsConfig = require(ReplicatedStorage.Shared.Configs.EggsConfig)
+local AreasConfig = require(ReplicatedStorage.Shared.Configs.AreasConfig)
 
 --//Packages
 local GuiFadeUtils = require(ReplicatedStorage.Shared.Packages.GuiFadeUtils)
@@ -120,7 +120,7 @@ local function GetAreaAtPosition(
 ): string?
 	local previousBoundaryZ = animalsBasesBorder.Position.Z
 
-	for _, areaName in EggsConfig.AreaOrder do
+	for _, areaName in AreasConfig.Order do
 		local boundary = areaEndAtFolder:FindFirstChild(areaName)
 		if boundary then
 			local boundaryZ = (boundary :: BasePart).Position.Z
@@ -145,7 +145,7 @@ function WalkInAreaController.Start()
 	local frames: { [string]: Frame } = {}
 	local allFrameData: { [Frame]: FrameData } = {}
 
-	for _, areaName in EggsConfig.AreaOrder do
+	for _, areaName in AreasConfig.Order do
 		local frame = areasIndicatorFolder:WaitForChild(areaName) :: Frame
 		frames[areaName] = frame
 		allFrameData[frame] = { restPosition = frame.Position, fadableProps = GuiFadeUtils.CollectFadableProperties(frame) }

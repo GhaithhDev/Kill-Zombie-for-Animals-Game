@@ -1,16 +1,14 @@
 --[[
 	AnimalsService
 
-	Spawns and wanders the animal a hatched egg turns into, inside the
-	hatching player's own base. Animals are never persisted as world
-	Instances between sessions - only PlayerData.BaseAnimals (species, scale,
-	offset from the base's Root part) is saved, and SpawnBaseAnimal re-derives
-	the world Model from that data every time a player's base is (re)assigned,
-	exactly like GrowingEggsService.SpawnGrowingEgg re-derives growing eggs
-	from PlayerData.GrowingEggs.
+	Spawns and wanders the animals a player has placed in their own base.
+	Animals are never persisted as world Instances between sessions - only
+	PlayerData.BaseAnimals (species, size, offset from the base's Root part)
+	is saved, and SpawnBaseAnimal re-derives the world Model from that data
+	every time a player's base is (re)assigned.
 
 	Movement/spawn/despawn/loop plumbing lives in PathfindingAgent (shared
-	with EggGuardsService and any future pathfinding NPC service); everything
+	with any future pathfinding NPC service); everything
 	below is base-animal-specific: a plain 2-state Idle/Wandering FSM with a
 	single Walk animation (there's deliberately no Run track wired up here at
 	all - a base animal only ever walks).
@@ -27,7 +25,6 @@ local PathfindingAgent = require(script.Parent.PathfindingAgent)
 local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
 local BaseUpgradesConfig = require(ReplicatedStorage.Shared.Configs.BaseUpgradesConfig)
 local BoostPassesConfig = require(ReplicatedStorage.Shared.Configs.BoostPassesConfig)
-local GrowingEggsConfig = require(ReplicatedStorage.Shared.Configs.GrowingEggsConfig)
 local PlotConfig = require(ReplicatedStorage.Shared.Configs.PlotConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local WeightConfig = require(ReplicatedStorage.Shared.Configs.WeightConfig)
@@ -39,7 +36,6 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 
 --//Modules
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
-local ReplicatedTween = require(ReplicatedStorage.Shared.Modules.ReplicatedTween)
 
 --//Services
 local AnimationService = require(ServerScriptService.Server.Animation.AnimationService)
@@ -50,15 +46,12 @@ local MonetizationService = require(ServerScriptService.Server.Monetization.Mone
 -- Safe to require outright: MoneyBoostService takes AnimalsService through its
 -- Start(Services) injection rather than requiring it back, so this stays one-way.
 local MoneyBoostService = require(ServerScriptService.Server.Currency.MoneyBoostService)
-local SpawnsEggsService = require(ServerScriptService.Server.Eggs.SpawnsEggsService)
-local TutorialService = require(ServerScriptService.Server.Tutorial.TutorialService)
 
 local AnimalModels = ReplicatedStorage.Shared.Assets.Animals
 local plotSpawns = Workspace:WaitForChild("Functional"):WaitForChild("Spawns"):WaitForChild("Plots")
 
 -- Offset is stored as plain X/Y/Z numbers, not a Vector3 - DataStores can
--- only hold UTF-8/JSON-safe data, same reasoning as GrowingEggsService's
--- GrowingEggData.
+-- only hold UTF-8/JSON-safe data.
 --
 -- OffsetIsLocal: true means Offset is base.PrimaryPart.CFrame:PointToObjectSpace(position)
 -- (rotation-safe - restores to the same relative spot no matter which way the
@@ -69,7 +62,8 @@ local plotSpawns = Workspace:WaitForChild("Functional"):WaitForChild("Spawns"):W
 -- likely relocating) it under the new one.
 type BaseAnimalData = {
 	AnimalName: string,
-	Scale: number,
+	-- AnimalsConfig.SIZES key.
+	Size: string,
 	Offset: { X: number, Y: number, Z: number },
 	OffsetIsLocal: boolean?,
 }
@@ -92,20 +86,6 @@ local function GetBaseAnimalsFolder(plotFolder: Instance): Folder
 	if not folder then
 		folder = Instance.new("Folder")
 		folder.Name = "BaseAnimals"
-		folder.Parent = plotFolder
-	end
-	return folder :: Folder
-end
-
--- Transient holding folder for a hatch showcase's temporary model - kept
--- separate from GetBaseAnimalsFolder/GrowingEggs so this throwaway prop is
--- never mistaken for a real growing egg or base animal by either's own scan
--- loop.
-local function GetShowcaseFolder(plotFolder: Instance): Folder
-	local folder = plotFolder:FindFirstChild("HatchShowcase")
-	if not folder then
-		folder = Instance.new("Folder")
-		folder.Name = "HatchShowcase"
 		folder.Parent = plotFolder
 	end
 	return folder :: Folder
@@ -165,85 +145,16 @@ local function GetRig(player: Player): Model?
 end
 
 -- Is `position` inside `base`'s bounding box, kept back from the edge by
--- GrowingEggsConfig.EDGE_PADDING (X/Z only) - identical check to
--- GrowingEggsService.IsWithinBase, duplicated here rather than requiring
--- that service (which would create a require cycle, since GrowingEggsService
--- already requires AnimalsService).
+-- AnimalsConfig.BASE_EDGE_PADDING (X/Z only).
 local function IsWithinBase(base: Model, position: Vector3): boolean
 	local cframe, size = base:GetBoundingBox()
 	local relative = cframe:PointToObjectSpace(position)
-	return math.abs(relative.X) <= size.X / 2 - GrowingEggsConfig.EDGE_PADDING
-		and math.abs(relative.Z) <= size.Z / 2 - GrowingEggsConfig.EDGE_PADDING
-end
-
--- Glues a Trail to `part` (own copy of GrowingEggsService.AddPartTrail's
--- Attachment+Trail technique - Attachments at its top/bottom so the trail
--- reads as a streak behind it, not a single point).
-local function AddPartTrail(part: BasePart, lifetime: number): Trail
-	local halfHeight = part.Size.Y / 2
-
-	local attachment0 = Instance.new("Attachment")
-	attachment0.Name = "TrailAttachment0"
-	attachment0.Position = Vector3.new(0, halfHeight, 0)
-	attachment0.Parent = part
-
-	local attachment1 = Instance.new("Attachment")
-	attachment1.Name = "TrailAttachment1"
-	attachment1.Position = Vector3.new(0, -halfHeight, 0)
-	attachment1.Parent = part
-
-	local trail = Instance.new("Trail")
-	trail.Attachment0 = attachment0
-	trail.Attachment1 = attachment1
-	trail.Lifetime = lifetime
-	trail.Color = ColorSequence.new(Color3.new(1, 1, 1))
-	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.2),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	trail.WidthScale = NumberSequence.new(1, 0)
-	trail.Parent = part
-
-	return trail
-end
-
--- White highlight so the showcase model reads clearly against its
--- surroundings while it spins/flies - Adornee'd to the whole model rather
--- than one part.
-local function AddShowcaseHighlight(model: Model): Highlight
-	local highlight = Instance.new("Highlight")
-	highlight.FillColor = Color3.new(1, 1, 1)
-	highlight.OutlineColor = Color3.new(1, 1, 1)
-	highlight.FillTransparency = AnimalsConfig.SHOWCASE_HIGHLIGHT_FILL_TRANSPARENCY
-	highlight.OutlineTransparency = AnimalsConfig.SHOWCASE_HIGHLIGHT_OUTLINE_TRANSPARENCY
-	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	highlight.Adornee = model
-	highlight.Parent = model
-	return highlight
-end
-
--- Chains `stepsLeft` partial Y-axis turns via ReplicatedTween (each covering
--- SHOWCASE_SPIN_SPEED * stepTime degrees), calling onDone() once they've all
--- played - see AnimalsConfig.SHOWCASE_SPIN_SPEED for why a single step's
--- rotation has to stay well under 360°. Position-preserving, same
--- "CFrame * CFrame.Angles(...)" trick GrowingEggsService's wiggle animations
--- already use.
-local function SpinInPlace(primaryPart: BasePart, stepsLeft: number, stepTime: number, onDone: () -> ())
-	if stepsLeft <= 0 or not primaryPart.Parent then
-		onDone()
-		return
-	end
-
-	local target = primaryPart.CFrame * CFrame.Angles(0, math.rad(AnimalsConfig.SHOWCASE_SPIN_SPEED * stepTime), 0)
-	ReplicatedTween.Tween(primaryPart, TweenInfo.new(stepTime, Enum.EasingStyle.Linear), { CFrame = target })
-	task.delay(stepTime, function()
-		SpinInPlace(primaryPart, stepsLeft - 1, stepTime, onDone)
-	end)
+	return math.abs(relative.X) <= size.X / 2 - AnimalsConfig.BASE_EDGE_PADDING
+		and math.abs(relative.Z) <= size.Z / 2 - AnimalsConfig.BASE_EDGE_PADDING
 end
 
 -- Never trust a computed wander point's raw Y - raycast straight down from
--- well above it to find the real floor there (same technique as
--- GrowingEggsService.SnapToGround / CarryEggsService.GetGroundPosition).
+-- well above it to find the real floor there.
 local function SnapToGround(position: Vector3, excludeModel: Instance): Vector3?
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -254,64 +165,8 @@ local function SnapToGround(position: Vector3, excludeModel: Instance): Vector3?
 	return result and result.Position or nil
 end
 
--- (egg's overall size / animal template's own overall size) * SCALE_MULTIPLIER -
--- overall size is the cube root of bounding-box volume (ModelUtils.GetOverallSize),
--- not a footprint radius - a footprint-radius match only guarantees the animal's
--- longest horizontal axis equals the egg's diameter, leaving an elongated animal
--- (e.g. a Scorpion) badly undersized on its other two axes. Matching volume instead
--- is the closest a single uniform scale factor can get two differently-shaped
--- models to read as the same overall size.
-local function ComputeAnimalScale(eggName: string, eggScale: number, animalName: string): number?
-	local eggSize = SpawnsEggsService.GetEggOverallSize(eggName, eggScale)
-	local template = AnimalModels:FindFirstChild(animalName)
-	if not (eggSize and template and template:IsA("Model")) then
-		return nil
-	end
-
-	local _, size = template:GetBoundingBox()
-	local animalSize = ModelUtils.GetOverallSize(size)
-	if animalSize <= 0 then
-		return nil
-	end
-
-	return (eggSize / animalSize) * AnimalsConfig.SCALE_MULTIPLIER
-end
-
--- Memoized: a pure function of static replicated assets (egg/animal template
--- bounding boxes never change at runtime), so it only ever needs computing
--- once per species.
-local baselineScaleCache: { [string]: number } = {}
-
-local function GetBaselineScale(animalName: string): number?
-	local cached = baselineScaleCache[animalName]
-	if cached then
-		return cached
-	end
-
-	local petConfig = AnimalsConfig.Pets[animalName]
-	local baseline = petConfig and ComputeAnimalScale(petConfig.HatchesFrom, 1, animalName)
-	if baseline then
-		baselineScaleCache[animalName] = baseline
-	end
-	return baseline
-end
-
--- 1 at a common (EggScale = 1) roll, growing linearly with how much bigger
--- than that baseline this specific animal's roll turned out - mathematically
--- equal to the animal's raw EggScale roll (ComputeAnimalScale is linear in
--- eggScale, so the species-specific egg/animal-size-ratio constant cancels
--- out of this ratio), recovered here from the persisted Scale without
--- needing to persist EggScale separately.
-function AnimalsService.GetSizeMoneyMultiplier(animalName: string, scale: number): number
-	local baseline = GetBaselineScale(animalName)
-	if not baseline or baseline <= 0 then
-		return 1
-	end
-	return scale / baseline
-end
-
--- What one placed animal earns per second: its species rate, scaled by how big
--- this particular animal rolled and by its owner's Money2x pass. The single
+-- What one placed animal earns per second: its species rate, scaled by its
+-- size (AnimalsConfig.SIZES) and by its owner's Money2x pass. The single
 -- source of truth for both CurrencyService.Tick's real payout and the model's
 -- MoneyPerSecond attribute, so the client's floating popup can't drift from
 -- what's actually being paid.
@@ -325,13 +180,13 @@ end
 -- (CurrencyService.GetIncomePerSecond) is boosted too - and that figure sizes
 -- every progress-scaled reward and pack. CurrencyService.GetBaseIncomePerSecond
 -- is what divides it back out; see the note there.
-function AnimalsService.GetAnimalMoneyPerSecond(player: Player, animalName: string, scale: number): number
+function AnimalsService.GetAnimalMoneyPerSecond(player: Player, animalName: string, size: string): number
 	local petConfig = AnimalsConfig.Pets[animalName]
 	if not petConfig then
 		return 0
 	end
 
-	local perSecond = petConfig.MoneyPerSecond * AnimalsService.GetSizeMoneyMultiplier(animalName, scale)
+	local perSecond = petConfig.MoneyPerSecond * AnimalsConfig.GetIncomeMultiplier(size)
 
 	local money2x = BoostPassesConfig.Money2x
 	if MonetizationService.OwnsPass(player, "Boosts", money2x.PassId) then
@@ -344,16 +199,16 @@ function AnimalsService.GetAnimalMoneyPerSecond(player: Player, animalName: stri
 end
 
 -- Picks a uniform-random point inside `base`'s own bounding box, inset by
--- GrowingEggsConfig.EDGE_PADDING on X/Z (the same "3 studs from the edge"
--- padding GrowingEggsService.IsWithinBase uses for egg placement) - a
+-- AnimalsConfig.BASE_EDGE_PADDING on X/Z (the same padding IsWithinBase uses
+-- for placement) - a
 -- bigger/upgraded base naturally gives more room to roam since this is
 -- computed straight from the base's real bounding box, not a fixed radius.
 -- Retries a few times if a pick fails to ground-snap (e.g. lands over a
 -- hole/prop), falling back to `fallback` if every attempt fails.
 local function PickWanderTarget(base: Model, excludeModel: Instance, fallback: Vector3): Vector3
 	local cframe, size = base:GetBoundingBox()
-	local halfX = math.max(size.X / 2 - GrowingEggsConfig.EDGE_PADDING, 0)
-	local halfZ = math.max(size.Z / 2 - GrowingEggsConfig.EDGE_PADDING, 0)
+	local halfX = math.max(size.X / 2 - AnimalsConfig.BASE_EDGE_PADDING, 0)
+	local halfZ = math.max(size.Z / 2 - AnimalsConfig.BASE_EDGE_PADDING, 0)
 
 	for _ = 1, AnimalsConfig.WANDER_MAX_ATTEMPTS do
 		local localPoint = Vector3.new((math.random() * 2 - 1) * halfX, 0, (math.random() * 2 - 1) * halfZ)
@@ -375,8 +230,7 @@ local function getAgentHeight(model: Model): number
 	return model:GetExtentsSize().Y
 end
 
--- Ignores Y, same reasoning as EggGuardsService.horizontalDistance - the
--- animal's root sits at a different height than the ground target it's
+-- Ignores Y: the animal's root sits at a different height than the ground target it's
 -- walking toward.
 local function horizontalDistance(a: Vector3, b: Vector3): number
 	return Vector2.new(a.X - b.X, a.Z - b.Z).Magnitude
@@ -447,17 +301,17 @@ end
 -- A base animal's own billboard reads its own MoneyPerSecond attribute, so the
 -- model is both the thing measured and the rate source. The held-Tool twin
 -- (InventoryService.BuildAnimalModel) passes the Tool instead.
-local function AddStatsGui(model: Model, animalName: string)
-	AnimalStatsGui.Attach(model, animalName, model)
+local function AddStatsGui(model: Model, animalName: string, size: string)
+	AnimalStatsGui.Attach(model, animalName, size, model)
 
 	local humanoid = model:FindFirstChildWhichIsA("Humanoid")
 	if humanoid then
 		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	end
 end
--- Reusable spawn function used both for a fresh hatch and session-restore.
+-- Reusable spawn function used both for a fresh placement and session-restore.
 -- `data.Offset` (base.PrimaryPart.CFrame:PointToObjectSpace(spawnPosition),
--- captured once at hatch time) is the sole source of truth for where the
+-- captured once at placement time) is the sole source of truth for where the
 -- animal belongs, so both call sites resolve to the same spot regardless of
 -- which way the assigned plot happens to be facing.
 function AnimalsService.SpawnBaseAnimal(plotFolder: Instance, player: Player, animalId: string, data: BaseAnimalData): Model?
@@ -479,14 +333,18 @@ function AnimalsService.SpawnBaseAnimal(plotFolder: Instance, player: Player, an
 
 	local model = template:Clone()
 
-	model:SetAttribute("MoneyPerSecond", AnimalsService.GetAnimalMoneyPerSecond(player, data.AnimalName, data.Scale))
+	model:SetAttribute("MoneyPerSecond", AnimalsService.GetAnimalMoneyPerSecond(player, data.AnimalName, data.Size))
 
-	if data.Scale >= 1 then
-		AddStatsGui(model, data.AnimalName)
+	-- A label attached before ScaleTo grows with the model, one attached after
+	-- keeps its size: a big animal gets a big label, a small one a readable one.
+	local scale = AnimalsConfig.GetModelScale(data.AnimalName, data.Size)
+	local growing = scale >= model:GetScale()
+	if growing then
+		AddStatsGui(model, data.AnimalName, data.Size)
 	end
-	model:ScaleTo(data.Scale)
-	if data.Scale < 1 then
-		AddStatsGui(model, data.AnimalName)
+	model:ScaleTo(scale)
+	if not growing then
+		AddStatsGui(model, data.AnimalName, data.Size)
 	end
 	ModelUtils.AlignModelBottom(model, spawnPosition)
 
@@ -504,11 +362,10 @@ function AnimalsService.SpawnBaseAnimal(plotFolder: Instance, player: Player, an
 	-- after the model is already in the world replicates as its own delta, and
 	-- WeightHoverController's ChildAdded gate reads AnimalId the moment the
 	-- model appears with no retry if it isn't there yet. None of these depend on
-	-- the model being parented - GetBoundingBox works unparented - so this is
-	-- the same order SpawnBareEgg already uses for EggName/WeightKg.
+	-- the model being parented - GetBoundingBox works unparented.
 	model:SetAttribute("AnimalId", animalId)
 
-	-- Computed once here (covers both a fresh hatch-placement and every
+	-- Computed once here (covers both a fresh placement and every
 	-- rejoin's RestoreBaseAnimals respawn) and cached as an Attribute so the
 	-- client hover controller never has to touch GetBoundingBox() itself.
 	local _, size = model:GetBoundingBox()
@@ -558,108 +415,7 @@ function AnimalsService.SpawnBaseAnimal(plotFolder: Instance, player: Player, an
 	return model
 end
 
--- Flight phase of the showcase: replicates a bezier from the spot the
--- animal just finished spinning at to a point in front of the player's
--- torso (see HatchShowcaseController.luau for the client-side evaluator),
--- then once the flight's had time to finish, destroys the temporary model
--- and actually grants the animal - InventoryService.GrantAnimal, not
--- BaseAnimals, since it's the player's to place from their inventory now.
-local function StartShowcaseFlight(model: Model, primaryPart: BasePart, player: Player, animalName: string, scale: number)
-	if not model.Parent then
-		return
-	end
-
-	local rig = player.Character
-	local hrp = rig and rig:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local startCFrame = primaryPart.CFrame
-	local targetCFrame = if hrp
-		then hrp.CFrame * CFrame.new(AnimalsConfig.SHOWCASE_TARGET_OFFSET)
-		else startCFrame -- player left mid-animation; just hold in place, still finishes/grants below
-
-	local peakPosition = (startCFrame.Position + targetCFrame.Position) / 2
-		+ Vector3.new(0, AnimalsConfig.SHOWCASE_ARC_PEAK_HEIGHT, 0)
-	local peakCFrame = CFrame.new(peakPosition) * (startCFrame - startCFrame.Position)
-
-	AddPartTrail(primaryPart, AnimalsConfig.SHOWCASE_TRAIL_LIFETIME)
-
-	primaryPart:SetAttribute("ShowcaseStart", startCFrame)
-	primaryPart:SetAttribute("ShowcasePeak", peakCFrame)
-	primaryPart:SetAttribute("ShowcaseTarget", targetCFrame)
-	primaryPart:SetAttribute("ShowcaseStartTime", Workspace:GetServerTimeNow())
-
-	task.delay(AnimalsConfig.SHOWCASE_FLIGHT_TIME, function()
-		model:Destroy()
-		InventoryService.GrantAnimal(player, animalName, scale)
-	end)
-end
-
--- "It hatched!": a temporary, non-wandering copy of the animal appears at
--- the egg's explosion point, spins in place, then flies to the player and
--- (once the flight's finished) is granted as an inventory Tool - see
--- StartShowcaseFlight. This model is never a real NPC (no PathfindingAgent,
--- no Humanoid) - it's a static prop being tweened/bezier-flown, exactly like
--- ExplodeEgg's own scattering parts.
-local function PlayHatchShowcase(plotFolder: Instance, player: Player, animalName: string, scale: number, spawnPosition: Vector3)
-	local template = AnimalModels:FindFirstChild(animalName)
-	if not template or not template:IsA("Model") then
-		warn(`AnimalsService: no template found for animal "{animalName}" - skipping showcase`)
-		return
-	end
-
-	local model = template:Clone()
-	model:ScaleTo(scale)
-	ModelUtils.DisableDescendantsCollision(model, true)
-
-	local primaryPart = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not primaryPart then
-		model:Destroy()
-		return
-	end
-	model.PrimaryPart = primaryPart
-
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		humanoid:Destroy()
-	end
-
-	
-	-- while it's mid-spin.
-	ModelUtils.AlignModelCenter(model, spawnPosition)
-	model.PrimaryPart.Anchored = true
-	model.Parent = GetShowcaseFolder(plotFolder)
-	AddShowcaseHighlight(model)
-
-	local stepTime = AnimalsConfig.SHOWCASE_SPIN_TIME / AnimalsConfig.SHOWCASE_SPIN_STEPS
-	SpinInPlace(primaryPart, AnimalsConfig.SHOWCASE_SPIN_STEPS, stepTime, function()
-		StartShowcaseFlight(model, primaryPart, player, animalName, scale)
-	end)
-end
-
--- Kicks off the hatch showcase for a freshly-hatched egg - called from
--- GrowingEggsService.ExplodeEgg's reward hook - `eggModel` is still parented
--- at that point (about to fade), so its EggName/EggScale attributes are read
--- directly off it; `explodeCenter` is ExplodeEgg's own `center` local
--- (the egg's bounding-box center, captured before it scattered).
-function AnimalsService.SpawnAnimalFromHatch(eggModel: Model, plotFolder: Instance, player: Player, explodeCenter: Vector3)
-	local eggName = eggModel:GetAttribute("EggName")
-	local eggScale = eggModel:GetAttribute("EggScale")
-	local animalName = eggName and AnimalsConfig.PetForEgg[eggName]
-	if not (animalName and eggScale) then
-		warn(`AnimalsService: no pet configured for egg "{tostring(eggName)}" - skipping animal spawn`)
-		return
-	end
-
-	local scale = ComputeAnimalScale(eggName, eggScale, animalName)
-	if not scale then
-		return
-	end
-
-	local spinPosition = explodeCenter + AnimalsConfig.SHOWCASE_SPIN_POSITION_OFFSET
-	PlayHatchShowcase(plotFolder, player, animalName, scale, spinPosition)
-end
-
--- Equip-tool-and-click-in-base transfer: the animal-side twin of
--- GrowingEggsService.ValidatePlaceEgg. Moves the animal from
+-- Equip-tool-and-click-in-base transfer. Moves the animal from
 -- PlayerData.InventoryAnimals (+ its Tool) to PlayerData.BaseAnimals (+ a
 -- wandering NPC), reusing the same animalId across both so nothing new
 -- needs generating.
@@ -713,13 +469,12 @@ function AnimalsService.ValidatePlaceAnimal(player: Player, clickedPosition: Vec
 	local offset = base.PrimaryPart.CFrame:PointToObjectSpace(position)
 	local data: BaseAnimalData = {
 		AnimalName = removed.AnimalName,
-		Scale = removed.Scale,
+		Size = removed.Size,
 		Offset = { X = offset.X, Y = offset.Y, Z = offset.Z },
 		OffsetIsLocal = true,
 	}
 	baseAnimals[animalId] = data
 
-	TutorialService.CompleteSection(player,"PlacePet")
 	AnimalsService.SpawnBaseAnimal(plotFolder, player, animalId, data)
 end
 
@@ -751,7 +506,7 @@ function AnimalsService.RefreshMoneyPerSecond(player: Player)
 	if heldAnimalName then
 		heldTool:SetAttribute(
 			"MoneyPerSecond",
-			AnimalsService.GetAnimalMoneyPerSecond(player, heldAnimalName, heldTool:GetAttribute("Scale"))
+			AnimalsService.GetAnimalMoneyPerSecond(player, heldAnimalName, heldTool:GetAttribute("Size"))
 		)
 	end
 
@@ -764,7 +519,7 @@ function AnimalsService.RefreshMoneyPerSecond(player: Player)
 	for animalId, data in baseAnimals do
 		local model = FindBaseAnimalModel(plotFolder, animalId)
 		if model then
-			model:SetAttribute("MoneyPerSecond", AnimalsService.GetAnimalMoneyPerSecond(player, data.AnimalName, data.Scale))
+			model:SetAttribute("MoneyPerSecond", AnimalsService.GetAnimalMoneyPerSecond(player, data.AnimalName, data.Size))
 		end
 	end
 end
@@ -806,7 +561,7 @@ function AnimalsService.EquipAnimalFromInventory(player: Player, animalId: strin
 	local offset = base.PrimaryPart.CFrame:PointToObjectSpace(position)
 	local data: BaseAnimalData = {
 		AnimalName = removed.AnimalName,
-		Scale = removed.Scale,
+		Size = removed.Size,
 		Offset = { X = offset.X, Y = offset.Y, Z = offset.Z },
 		OffsetIsLocal = true,
 	}
@@ -837,7 +592,7 @@ function AnimalsService.UnequipBaseAnimal(player: Player, animalId: string)
 		DespawnBaseAnimalModel(model)
 	end
 
-	InventoryService.GrantAnimalWithId(player, animalId, data.AnimalName, data.Scale)
+	InventoryService.GrantAnimalWithId(player, animalId, data.AnimalName, data.Size)
 end
 
 -- "Unequip All" button: snapshots BaseAnimals' keys first since
@@ -858,8 +613,8 @@ function AnimalsService.UnequipAllBaseAnimals(player: Player)
 	end
 end
 
--- "Equip Best" button: ranks InventoryAnimals by AnimalsConfig's
--- MoneyPerSecond (highest first) and equips down the list until the base's
+-- "Equip Best" button: ranks InventoryAnimals by what each would earn (species
+-- rate times size, highest first) and equips down the list until the base's
 -- capacity for the player's current BaseLevel is reached.
 function AnimalsService.EquipBestAnimals(player: Player)
 	AnimalsService.UnequipAllBaseAnimals(player)
@@ -872,8 +627,7 @@ function AnimalsService.EquipBestAnimals(player: Player)
 
 	local candidates = {}
 	for animalId, data in inventoryAnimals do
-		local petConfig = AnimalsConfig.Pets[data.AnimalName]
-		table.insert(candidates, { Id = animalId, MoneyPerSecond = petConfig and petConfig.MoneyPerSecond or 0 })
+		table.insert(candidates, { Id = animalId, MoneyPerSecond = AnimalsService.GetAnimalMoneyPerSecond(player, data.AnimalName, data.Size) })
 	end
 	if #candidates == 0 then
 		Notify.Send(player, "error", "You don't have any pets to equip!")

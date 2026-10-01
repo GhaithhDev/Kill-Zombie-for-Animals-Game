@@ -83,6 +83,8 @@ local function canUseWeapon(): boolean
 	return weapon ~= nil
 		and humanoid ~= nil
 		and humanoid.Health > 0
+		-- Knocked down (KnockbackService).
+		and not humanoid.PlatformStand
 		and rootPart ~= nil
 		and character ~= nil
 		and character:FindFirstChildOfClass("Tool") == nil
@@ -163,7 +165,8 @@ end
 -- ends. AutoRotate is off meanwhile, or the Humanoid would turn it back to the
 -- walking direction every frame.
 local function updateFacing(dt: number)
-	if not humanoid or not rootPart then
+	-- Knocked down: turning would stand them back up.
+	if not humanoid or not rootPart or humanoid.PlatformStand then
 		return
 	end
 	if os.clock() >= facingUntil or not facingTarget or not facingTarget.Alive then

@@ -40,6 +40,20 @@ CombatConfig.SWING_FOLLOW_THROUGH = 0.12
 -- How long a killed enemy stays in the world for its death effects.
 CombatConfig.CORPSE_TIME = 0.35
 
+-- Taking damage, from anything (HurtController). Every character that loses
+-- health flashes FLASH_COLOR, fading over FLASH_TIME. For the local player the
+-- screen's corners (Main.HurtCorners) also flash, from CORNERS_TRANSPARENCY to
+-- clear over CORNERS_FADE_TIME, the camera shakes and SOUND plays (a sound
+-- under SoundService.SFX).
+CombatConfig.HURT = {
+	FLASH_COLOR = Color3.fromRGB(255, 40, 40),
+	FLASH_TIME = 0.3,
+	CORNERS_TRANSPARENCY = 0.2,
+	CORNERS_FADE_TIME = 0.5,
+	SHAKE = 0.3,
+	SOUND = "SlashHit2",
+}
+
 -- Where a weapon sits in the hand, on top of the hand's RightGripAttachment.
 -- Identity holds it the way a Tool is held: weapon models are built with the
 -- blade along the Handle's +Y, which the grip attachment points forward.

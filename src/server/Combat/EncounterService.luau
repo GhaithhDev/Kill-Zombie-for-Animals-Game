@@ -21,6 +21,15 @@
 	MEMBER), live: when someone walks in or out, every enemy keeps its health
 	percentage under the new maximum.
 
+	Enemies hit back with their Attacks (EnemiesConfig), each run by its kind
+	(Shared.Combat.EnemyAttacks). This does what all attacks share: an enemy
+	not attacking picks one that's off cooldown and whose kind has a plan
+	(by Weight), stops, and every viewer is told (EnemyAttack) so they can
+	show it. Windup seconds later the kind says who the hit lands on, and they
+	take its Damage and Knockback; the enemy walks again after Recovery.
+	Only members standing in the area are attacked. Damage doesn't scale with
+	the party.
+
 	Hits arrive batched from clients. WeaponValidator decides whether each
 	swing could have happened; this checks each target is a living, hittable
 	enemy of the attacker's party within reach, then applies the damage and
@@ -56,12 +65,14 @@ local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 --//Modules
 local DamageMath = require(ReplicatedStorage.Shared.Combat.DamageMath)
 local EncounterSnapshot = require(ReplicatedStorage.Shared.Combat.EncounterSnapshot)
+local EnemyAttacks = require(ReplicatedStorage.Shared.Combat.EnemyAttacks)
 local EnemyBrain = require(ReplicatedStorage.Shared.Combat.EnemyBrain)
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
 
 --//Services
 local AreaPresence = require(ServerScriptService.Server.Combat.AreaPresence)
+local KnockbackService = require(ServerScriptService.Server.Combat.KnockbackService)
 local PartyService = require(ServerScriptService.Server.Party.PartyService)
 local WeaponValidator = require(ServerScriptService.Server.Combat.WeaponValidator)
 
@@ -87,7 +98,27 @@ type Enemy = {
 	HittableAt: number,
 	Alive: boolean,
 	IsBoss: boolean,
+	-- The attack it's in the middle of, if any; it's Rooted while it is.
+	Attack: ActiveAttack?,
+	-- [attack name] = when it's off cooldown (from HittableAt until used).
+	AttackReadyAt: { [string]: number },
+	Rooted: boolean,
 }
+
+type ActiveAttack = {
+	Name: string,
+	Config: EnemiesConfig.Attack,
+	Kind: any,
+	Plan: any,
+	StartAt: number,
+	LandsAt: number,
+	-- LandsAt plus its Recovery.
+	EndsAt: number,
+	Landed: boolean,
+}
+
+-- A party member standing in the area, alive.
+type Target = { Player: Player, Root: BasePart }
 
 type Encounter = {
 	Id: number,
@@ -399,6 +430,9 @@ local function spawnEnemies(encounter: Encounter, types: { string }, isBoss: boo
 			HittableAt = spawnAt + CombatConfig.HITTABLE_AFTER,
 			Alive = true,
 			IsBoss = isBoss,
+			Attack = nil,
+			AttackReadyAt = {},
+			Rooted = false,
 		}
 		encounter.Enemies[enemy.Id] = enemy
 		enemies[enemy.Id] = enemy
@@ -521,6 +555,106 @@ local function warnLeaver(encounter: Encounter, inside: { Player })
 	Notify.Send(leaver, EncounterConfig.LEAVE_WARNING.COUNTDOWN_KIND, leaveWarning(encounter, "COUNTDOWN_TEXT", seconds))
 end
 
+-- Studs from the enemy's edge to a point, on the ground plane.
+local function gapTo(enemy: Enemy, position: Vector3): number
+	return ((position - enemy.Position) * FLAT).Magnitude - (enemy.Config.Radius or 0)
+end
+
+local function landAttack(enemy: Enemy, attack: ActiveAttack, context)
+	attack.Landed = true
+	local config = attack.Config
+	enemy.AttackReadyAt[attack.Name] = context.Now + config.Cooldown
+
+	for _, player in attack.Kind.Hits(enemy, attack, context) do
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if not humanoid then
+			continue
+		end
+		humanoid:TakeDamage(config.Damage)
+		local knockback = config.Knockback
+		if knockback then
+			KnockbackService.RagdollAndKnockback(character, enemy.Position, knockback.Force, knockback.Up, knockback.Stun)
+		end
+	end
+end
+
+-- One of the enemy's attacks that's off cooldown and whose kind has a plan
+-- for right now, picked at random by Weight.
+local function chooseAttack(enemy: Enemy, context): { Name: string, Plan: any }?
+	local options = {}
+	local total = 0
+	for name, config in enemy.Config.Attacks :: { [string]: EnemiesConfig.Attack } do
+		if context.Now < (enemy.AttackReadyAt[name] or enemy.HittableAt) then
+			continue
+		end
+		local plan = EnemyAttacks[config.Kind].Plan(enemy, config, context)
+		if plan then
+			local weight = config.Weight or 1
+			total += weight
+			table.insert(options, { Name = name, Plan = plan, Weight = weight })
+		end
+	end
+
+	local roll = math.random() * total
+	for _, option in options do
+		roll -= option.Weight
+		if roll <= 0 then
+			return option
+		end
+	end
+	return options[#options]
+end
+
+local function startAttack(encounter: Encounter, enemy: Enemy, name: string, plan: any, now: number)
+	local config = (enemy.Config.Attacks :: { [string]: EnemiesConfig.Attack })[name]
+	local landsAt = now + config.Windup
+	enemy.Attack = {
+		Name = name,
+		Config = config,
+		Kind = EnemyAttacks[config.Kind],
+		Plan = plan,
+		StartAt = now,
+		LandsAt = landsAt,
+		EndsAt = landsAt + (config.Recovery or 0),
+		Landed = false,
+	}
+	enemy.Rooted = true
+	fireViewers(encounter, RemoteConfig.Combat.EnemyAttack.Name, encounter.Id, enemy.Id, name, now, landsAt, plan)
+end
+
+-- Moves every attack along: its kind's Step until the hit, the hit when it's
+-- due, and the end after Recovery. An enemy not attacking starts one if it
+-- can.
+local function tickAttacks(encounter: Encounter, moving: { Enemy }, context)
+	for _, enemy in moving do
+		if not enemy.Alive or not enemy.Config.Attacks then
+			continue
+		end
+		local attack = enemy.Attack
+		if not attack then
+			local option = chooseAttack(enemy, context)
+			if option then
+				startAttack(encounter, enemy, option.Name, option.Plan, context.Now)
+			end
+			continue
+		end
+
+		if not attack.Landed then
+			if attack.Kind.Step then
+				attack.Kind.Step(enemy, attack, context.Now)
+			end
+			if context.Now >= attack.LandsAt then
+				landAttack(enemy, attack, context)
+			end
+		end
+		if attack.Landed and context.Now >= attack.EndsAt then
+			enemy.Attack = nil
+			enemy.Rooted = false
+		end
+	end
+end
+
 local function tickEncounter(encounter: Encounter, dt: number)
 	local inside = membersInside(encounter)
 	if #inside == 0 then
@@ -538,13 +672,15 @@ local function tickEncounter(encounter: Encounter, dt: number)
 		return
 	end
 
-	-- Enemies chase only members standing in the area; someone who just
-	-- stepped out still counts as inside, but isn't followed out.
-	local targets = {}
+	-- Enemies chase and attack only members standing in the area; someone who
+	-- just stepped out still counts as inside, but isn't followed out.
+	local targets: { Target } = {}
+	local targetPositions = {}
 	for _, member in inside do
 		local root = livingRoot(member)
 		if root and AreaPresence.IsStandingIn(member, encounter.Area.Name) then
-			table.insert(targets, root.Position)
+			table.insert(targets, { Player = member, Root = root })
+			table.insert(targetPositions, root.Position)
 		end
 	end
 
@@ -557,11 +693,13 @@ local function tickEncounter(encounter: Encounter, dt: number)
 	end
 
 	local area = encounter.Area
-	EnemyBrain.Step(moving, targets, dt, {
+	local bounds = {
 		CFrame = area.CFrame,
 		Size = area.Size,
 		Margin = EncounterConfig.SPAWN_EDGE_MARGIN / 2,
-	})
+	}
+	EnemyBrain.Step(moving, targetPositions, dt, bounds)
+	tickAttacks(encounter, moving, { Now = now, Targets = targets, Bounds = bounds })
 	sendSnapshot(encounter, moving)
 end
 
@@ -664,8 +802,7 @@ local function onHits(player: Player, records: any)
 				and enemy.Encounter.PartyId == party.Id
 				and now >= enemy.HittableAt
 			if valid then
-				local gap = ((enemy.Position - root.Position) * FLAT).Magnitude - (enemy.Config.Radius or 0)
-				valid = gap <= reach
+				valid = gapTo(enemy, root.Position) <= reach
 			end
 			if not valid then
 				table.insert(rejected, { Seq = seq, Id = id })
@@ -740,6 +877,9 @@ local function copy(encounter: Encounter, partyId: number)
 		nextEnemyId += 1
 		local duplicate = table.clone(enemy)
 		duplicate.Id = nextEnemyId
+		-- Its own attack state, not the original's.
+		duplicate.Attack = if enemy.Attack then table.clone(enemy.Attack) else nil
+		duplicate.AttackReadyAt = table.clone(enemy.AttackReadyAt)
 		duplicate.Encounter = clone
 		clone.Enemies[duplicate.Id] = duplicate
 		enemies[duplicate.Id] = duplicate

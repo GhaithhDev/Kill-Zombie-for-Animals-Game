@@ -10,20 +10,12 @@
 -- entry still at 0.
 return {
 	GamePasses = {
-		SpeedPass = {
-			Tier2 = 3712827501,
-			Tier4 = 3712827520,
-			Tier8 = 3712827542,
-			Tier16 = 3712827577,
-		},
-
 		-- Permanent multiplier unlocks sold in the Shop's Gamepasses section.
 		-- Keys must stay in sync with BoostPassesConfig.
 		Boosts = {
 			Money2x = 3711171394,
-			HatchSpeed2x = 3711171430,
 		},
-		
+
 		Trails = {
 			Green = 3712827136,
 			Blue = 3712827158,
@@ -41,21 +33,6 @@ return {
 	},
 
 	DevProducts = {
-
-		ServerBoost = {
-			3712826906, --2x
-			3712826931, --4x
-			3712826948, -- 6x
-			3712826967, --8x
-			3712826998, --10x
-		},
-
-		SpeedBoost = {
-			3712826652, -- 10 minutes
-			3712826674, -- 30 minutes
-			3712826690, -- 60 minutes
-		},
-		
 		MoneyPack = {
 			3712826366,
 			3712826385,
@@ -63,14 +40,5 @@ return {
 			3712826422,
 			3712826445,
 		},
-
-		SpeedPack = { 3711171220, 3711171252, 3711171274, 3711171298, 3711171324 },
-
-		GrowAllEggs = 3710092607,
-		GrowOneEgg = 3710092651,
-
-		-- Freezes every egg guard server-wide for EggGuardsConfig.FREEZE_DURATION
-		-- (FreezeGuardsService). PLACEHOLDER - create in the Creator Dashboard.
-		FreezeGuards = 3715332837,
 	},
 }

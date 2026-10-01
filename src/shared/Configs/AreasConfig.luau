@@ -52,8 +52,18 @@ AreasConfig.Items = {
 
 -- Areas unlock in this order: the first is always open, and clearing an area
 -- unlocks the next one for every party member inside at the clear. An area
--- missing from this list is always open.
-AreasConfig.Order = { "GreenFields", "WetLands", "SandLands" }
+-- missing from this list is always open. Areas listed here without a box or
+-- an Items entry yet are the ones still to be built.
+AreasConfig.Order = {
+	"GreenFields",
+	"WetLands",
+	"SandLands",
+	"WildWoods",
+	"FrozenLands",
+	"LavaLands",
+	"OceanDepths",
+	"AncientLands",
+}
 
 -- The NotUnlockedWall (Assets) each player sees across the entrance of every
 -- area they haven't unlocked: the front (+Z) side of the area's box, as wide

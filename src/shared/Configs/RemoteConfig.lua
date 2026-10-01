@@ -2,16 +2,10 @@ return {
 	Notifications = {
 		Notify = { Name = "Notify", Type = "Event" },
 		Confetti = { Name = "Conffeti", Type = "Event"},
-		SecretEggSpawned = { Name = "SecretEggSpawned", Type = "Event" }, -- Server to all clients (eggName, areaName) - Secret or Eternal egg
 	},
 
 	Monetization = {
 		ShowPurchaseLoading = { Name = "ShowPurchaseLoading", Type = "Event" },
-		-- Server to one client (packIndex, amount): a guard caught them, so show
-		-- the Speed pack offer as HUD.PurchaseSpeedPopup instead of a Robux
-		-- dialog mid-chase. Tapping it fires Shop.RequestPackPurchase like any
-		-- Shop tile, so nothing here fulfils a purchase.
-		ShowSpeedOffer = { Name = "ShowSpeedOffer", Type = "Event" },
 	},
 
 	GroupRewards = {
@@ -51,26 +45,12 @@ return {
 		SellAll = {Name = "SellAll", Type = "Event"}
 	},
 
-	Eggs = {
-		CarryEgg = { Name = "CarryEgg", Type = "Event" }, -- Client to server
-		DropEgg = { Name = "DropEgg", Type = "Event" }, -- Client to server
-		PlaceEgg = { Name = "PlaceEgg", Type = "Event" }, -- Client to server
-		HatchEgg = { Name = "HatchEgg", Type = "Event" }, -- Client to server (eggId)
-		RequestSkipEggGrowth = { Name = "RequestSkipEggGrowth", Type = "Event" }, -- Client to server (eggId) - prompts the GrowOneEgg dev product
-		RequestGrowAllEggs = { Name = "RequestGrowAllEggs", Type = "Event" }, -- Client to server - prompts the GrowAllEggs dev product
-	},
-
 	Animals = {
 		PlaceAnimal = { Name = "PlaceAnimal", Type = "Event" }, -- Client to server
 		EquipAnimal = { Name = "EquipAnimal", Type = "Event" }, -- Client to server (animalId)
 		UnequipAnimal = { Name = "UnequipAnimal", Type = "Event" }, -- Client to server (animalId)
 		EquipBestAnimals = { Name = "EquipBestAnimals", Type = "Event" }, -- Client to server
 		UnequipAllAnimals = { Name = "UnequipAllAnimals", Type = "Event" }, -- Client to server
-	},
-
-	Treadmill = {
-		RequestUpgrade = { Name = "RequestTreadmillUpgrade", Type = "Event" }, -- Client to server
-		RequestX2Boost = { Name = "RequestTreadmillX2Boost", Type = "Event" }, -- Client to server; answered via PlayerData.TreadmillX2Active
 	},
 
 	Base = {
@@ -80,19 +60,13 @@ return {
 	Shop = {
 		RequestGamePassPurchase = { Name = "RequestGamePassPurchase", Type = "Event" },
 		-- Function (not Event) so the client can await the answer before
-		-- marking Treadmill tiles owned - same reasoning as Inventory's
+		-- marking Gamepass tiles owned - same reasoning as Inventory's
 		-- GetInventoryStatus.
 		GetShopStatus = { Name = "GetShopStatus", Type = "Function" },
-		RequestSpeedBoost = { Name = "RequestSpeedBoost", Type = "Event" },
-		RequestServerBoost = { Name = "RequestServerBoost", Type = "Event" },
-		-- Client to server (packType "Money"|"Speed", index) - one remote for
-		-- both pack sections, the way RequestGamePassPurchase is generic over
+		-- Client to server (packType "Money", index) - one remote for every
+		-- pack section, the way RequestGamePassPurchase is generic over
 		-- GamePasses categories.
 		RequestPackPurchase = { Name = "RequestPackPurchase", Type = "Event" },
-		-- Client to server (no args) - prompts the FreezeGuards dev product. An
-		-- Event, not a Function: the server answers with the purchase prompt or
-		-- a Notify toast, and the freeze itself is visible to everyone anyway.
-		RequestFreezeGuards = { Name = "RequestFreezeGuards", Type = "Event" },
 	},
 
 	Admin = {
@@ -129,6 +103,11 @@ return {
 		EnemyHealth = { Name = "CombatEnemyHealth", Type = "Event" },
 		-- Server to party members (buffer): enemy positions, see EncounterSnapshot.
 		EnemySnapshot = { Name = "CombatEnemySnapshot", Type = "UnreliableEvent" },
+		-- Server to party members (encounterId, enemyId, attackName, startAt,
+		-- landsAt, plan): the enemy started one of its attacks (EnemiesConfig
+		-- Attacks) at server time startAt; its hit lands at landsAt. `plan` is
+		-- what its kind decided at the start, e.g. where it will land.
+		EnemyAttack = { Name = "CombatEnemyAttack", Type = "Event" },
 		-- Studio-only test command, client to server, no args.
 		CycleWeapon = { Name = "CombatCycleWeapon", Type = "Event" },
 	},
@@ -147,6 +126,14 @@ return {
 		-- Server to client ({ [userId] = expiresAt }): who the local player's
 		-- party has invited, for the Invite buttons.
 		OutgoingInvites = { Name = "PartyOutgoingInvites", Type = "Event" },
+	},
+
+	Cages = {
+		-- Server to client (id, cages: { { Animal, Size, MoneyPerSecond } }):
+		-- the player cleared an area, drop these cages for them.
+		Dropped = { Name = "CagesDropped", Type = "Event" },
+		-- Client to server (id, index): the cage they opened.
+		Pick = { Name = "CagesPick", Type = "Event" },
 	},
 
 	Areas = {
@@ -172,13 +159,6 @@ return {
 		SpawnNow = { Name = "WorldBossSpawnNow", Type = "Event" },
 	},
 
-	Bats = {
-		-- Function (not Event) so the index panel can await the outcome before
-		-- relabelling its button - same reasoning as Inventory.EquipItem.
-		-- (batId, "" for the default bat) -> boolean
-		EquipBat = { Name = "EquipBat", Type = "Function" },
-	},
-
 	AnimalIndex = {
 		-- Function so the client can await the result before building the
 		-- panel - same reasoning as GroupRewards.GetStatus (named
@@ -190,15 +170,6 @@ return {
 		-- Function () -> number claimed, so the client can await the payout
 		-- before refreshing - same reasoning as ClaimAnimalReward.
 		ClaimAllAnimalRewards = { Name = "ClaimAllAnimalRewards", Type = "Function" },
-	},
-
-	Tutorial = {
-		GetTutorialData = { Name = "GetTutorialData", Type = "Function" },
-		TutorialInfoUpdated = { Name = "TutorialInfoUpdated", Type = "Event"}
-	},
-
-	Events = {
-		AbductionStarted = { Name = "AbductionStarted", Type = "Event" }, -- Server to client (suckedWorldPosition)
 	},
 
 	DailyRewards = {

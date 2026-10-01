@@ -1,0 +1,161 @@
+--[[
+	CageService
+
+	The reward for clearing an area. Every party member inside at the clear
+	(EncounterService.Cleared) gets their own CagesConfig.CAGE_COUNT cages,
+	each holding an animal rolled from the area's animals
+	(AnimalsConfig.RollAnimal) at a rolled size. They open one and get its
+	animal; the others are gone.
+
+	The cages exist only on that player's client (CagesController: the drop
+	cutscene, the bars bursting, the animal flying to them). The server rolls
+	them and keeps them in the profile (PendingCages). The pick is saved at
+	once, and the animal is granted CagesConfig.GetOpenTime() later, as the
+	client's animation brings it to the player.
+
+	Cages are never lost: a new clear, or joining with cages still saved (they
+	left before the animal arrived), grants the picked one, or a random one if
+	they never picked.
+]]
+
+--//Services
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+--//Configs
+local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
+local CagesConfig = require(ReplicatedStorage.Shared.Configs.CagesConfig)
+local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
+
+--//Packages
+local Net = require(ReplicatedStorage.Shared.Packages.Net)
+
+--//Modules
+local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
+
+--//Services
+local DataManager = require(ServerScriptService.Server.Data.Manager)
+-- Taken from Start's Services, like AreaUnlockService does.
+local AnimalsService
+local InventoryService
+
+local PENDING_KEY = "PendingCages"
+
+type Cage = { Animal: string, Size: string }
+-- Picked: the index of the cage they opened, once they have.
+type Pending = { Id: string, Area: string, Cages: { Cage }, Picked: number? }
+
+local CageService = {}
+
+local function fill(template: string, values: { [string]: any }): string
+	return (string.gsub(template, "{(%w+)}", function(key)
+		local value = values[key]
+		return if value ~= nil then tostring(value) else nil
+	end))
+end
+
+local function getPending(player: Player): Pending?
+	local pending = DataManager.Get(player, PENDING_KEY)
+	return if pending and pending.Id then pending else nil
+end
+
+-- Grants the cage they picked once its animation has had time to finish.
+local function finishPick(player: Player, id: string)
+	local pending = getPending(player)
+	if not pending or pending.Id ~= id or not pending.Picked then
+		return -- already granted (a new clear came first), or they left
+	end
+	DataManager.Set(player, PENDING_KEY, {})
+	local cage = pending.Cages[pending.Picked]
+	InventoryService.GrantAnimal(player, cage.Animal, cage.Size)
+end
+
+-- Grants the player's waiting cages when they didn't get to finish opening
+-- them: the one they picked, or one at random if they never picked.
+local function openForThem(player: Player)
+	local pending = getPending(player)
+	if not pending then
+		return
+	end
+	DataManager.Set(player, PENDING_KEY, {})
+	local cage = pending.Cages[pending.Picked or math.random(#pending.Cages)]
+	if cage and InventoryService.GrantAnimal(player, cage.Animal, cage.Size) then
+		Notify.Send(player, CagesConfig.AUTO_OPENED_KIND, fill(CagesConfig.AUTO_OPENED_TEXT, {
+			animal = AnimalsConfig.GetDisplayName(cage.Animal, cage.Size),
+		}))
+	end
+end
+
+local function drop(player: Player, areaName: string)
+	if player.Parent ~= Players or not DataManager.GetData(player) then
+		return
+	end
+	openForThem(player)
+
+	local cages = {}
+	for i = 1, CagesConfig.CAGE_COUNT do
+		local animal = AnimalsConfig.RollAnimal(areaName)
+		if not animal then
+			warn(`CageService: area "{areaName}" has no animals in AnimalsConfig, so it drops no cages`)
+			return
+		end
+		cages[i] = { Animal = animal, Size = AnimalsConfig.RollSize() }
+	end
+
+	local pending: Pending = { Id = HttpService:GenerateGUID(false), Area = areaName, Cages = cages }
+	DataManager.Set(player, PENDING_KEY, pending)
+
+	-- What the client shows on each cage's label, worked out here so it
+	-- includes the player's own boosts.
+	local shown = {}
+	for i, cage in cages do
+		shown[i] = {
+			Animal = cage.Animal,
+			Size = cage.Size,
+			MoneyPerSecond = AnimalsService.GetAnimalMoneyPerSecond(player, cage.Animal, cage.Size),
+		}
+	end
+	Net:RemoteEvent(RemoteConfig.Cages.Dropped.Name):FireClient(player, pending.Id, shown)
+end
+
+local function onPick(player: Player, id: any, index: any)
+	if typeof(id) ~= "string" or typeof(index) ~= "number" then
+		return
+	end
+	local pending = getPending(player)
+	local cage = pending and pending.Id == id and not pending.Picked and pending.Cages[index]
+	if not cage then
+		return
+	end
+	pending.Picked = index
+	task.delay(CagesConfig.GetOpenTime(), finishPick, player, id)
+end
+
+function CageService.Start(Services)
+	AnimalsService = Services.AnimalsService
+	InventoryService = Services.InventoryService
+
+	Services.EncounterService.Cleared:Connect(function(areaName: string, players: { Player })
+		for _, player in players do
+			task.spawn(drop, player, areaName)
+		end
+	end)
+
+	Net:Connect(RemoteConfig.Cages.Pick.Name, onPick)
+
+	-- Cages saved from a session that ended before the pick.
+	local function onPlayerAdded(player: Player)
+		DataManager.YieldUntilLoadedOrReleased(player)
+		if player:IsDescendantOf(Players) then
+			openForThem(player)
+		end
+	end
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
+	Players.PlayerAdded:Connect(onPlayerAdded)
+end
+
+return CageService

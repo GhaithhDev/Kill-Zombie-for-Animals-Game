@@ -2,14 +2,12 @@
 	IndexService
 
 	Backs the AnimalIndex UI: reports which animals a player has ever
-	discovered (hatched at least once - see InventoryService.GrantAnimal) and
-	which per-animal Cash/Speed rewards they've claimed, then validates and
-	pays out a claim - one animal at a time, or every unclaimed one at once
-	for the header's Claim All. Biome completion (every animal in the biome
-	discovered) is what unlocks that biome's bat - BatsService asks
-	IsBiomeComplete, and IndexConfig.GetAnimalsForArea derives "what animals
-	live in this biome" from EggsConfig's egg pools, so this service never
-	needs its own copy of that list.
+	discovered (owned at least once - see InventoryService.GrantAnimal) and
+	which per-animal Cash rewards they've claimed, then validates and pays out
+	a claim - one animal at a time, or every unclaimed one at once for the
+	header's Claim All. IndexConfig.GetAnimalsForArea derives "what animals
+	live in this biome" from AnimalsConfig, so this service never needs its
+	own copy of that list.
 
 	DiscoveredAnimals / ClaimedIndexRewards are tables, so Manager.SyncToClient
 	never replicates them and the client can only pull them through GetStatus
@@ -25,7 +23,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 --//Configs
-local EggsConfig = require(ReplicatedStorage.Shared.Configs.EggsConfig)
 local IndexConfig = require(ReplicatedStorage.Shared.Configs.IndexConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
@@ -37,7 +34,6 @@ local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 --//Services
 local CurrencyService = require(ServerScriptService.Server.Currency.CurrencyService)
 local DataManager = require(ServerScriptService.Server.Data.Manager)
-local TreadmillService = require(ServerScriptService.Server.Plot.TreadmillService)
 
 local OWNED_CATEGORY = "ClaimedIndexRewards"
 local DISCOVERED_CATEGORY = "DiscoveredAnimals"
@@ -74,39 +70,9 @@ local function pushUnclaimed(player: Player)
 	DataManager.SyncToClient(player, UNCLAIMED_KEY, #getUnclaimed(player))
 end
 
--- Exported: BatsService derives which bats a player can equip from this rather
--- than storing an unlock set, so the two can never disagree.
-function IndexService.IsBiomeComplete(player: Player, area: string): boolean
-	local animals = IndexConfig.GetAnimalsForArea(area)
-	if #animals == 0 then
-		return false
-	end
-	for _, animalName in animals do
-		if not DataManager.Owns(player, DISCOVERED_CATEGORY, animalName) then
-			return false
-		end
-	end
-	return true
-end
-
--- Exported: the furthest EggsConfig.AreaOrder area the player has discovered
--- at least one animal from - "how far they've got", which AreaEgg / AreaPet
--- rewards roll from (PlayerProgress). The first area before any discovery.
-function IndexService.GetBestArea(player: Player): string
-	for index = #EggsConfig.AreaOrder, 1, -1 do
-		local area = EggsConfig.AreaOrder[index]
-		for _, animalName in IndexConfig.GetAnimalsForArea(area) do
-			if DataManager.Owns(player, DISCOVERED_CATEGORY, animalName) then
-				return area
-			end
-		end
-	end
-	return EggsConfig.AreaOrder[1]
-end
-
 -- Exported: the one way an animal gets marked discovered (InventoryService.
--- GrantAnimal on hatch, GiftingService on receiving a pet), so the badge count
--- is re-pushed whenever a new reward becomes claimable.
+-- GrantAnimal, GiftingService on receiving a pet), so the badge count is
+-- re-pushed whenever a new reward becomes claimable.
 function IndexService.MarkDiscovered(player: Player, animalName: string)
 	if DataManager.Owns(player, DISCOVERED_CATEGORY, animalName) then
 		return
@@ -115,18 +81,14 @@ function IndexService.MarkDiscovered(player: Player, animalName: string)
 	pushUnclaimed(player)
 end
 
--- Both claim paths pay out through here and nothing else calls it, so the two
--- toasts live here rather than being duplicated at each call site. A claim
--- grants two different things, so it says so - a single "claimed!" line left
--- the player with no idea what they'd just got. Unthrottled on purpose:
--- claiming two animals worth the same amount back to back has to show both.
-local function grantRewards(player: Player, cash: number, speed: number)
+-- Both claim paths pay out through here and nothing else calls it, so the
+-- toast lives here rather than being duplicated at each call site.
+-- Unthrottled on purpose: claiming two animals worth the same amount back to
+-- back has to show both.
+local function grantRewards(player: Player, cash: number)
 	CurrencyService.Add(player, cash)
-	DataManager.Add(player, "Speed", speed)
-	TreadmillService.ApplySpeed(player)
 
 	Notify.Send(player, "success", `+{NumberFormat.Format(cash)} Cash!`)
-	Notify.Send(player, "success", `+{NumberFormat.Format(speed)} Speed!`)
 end
 
 local function claimAnimalReward(player: Player, animalName: string): boolean
@@ -146,7 +108,7 @@ local function claimAnimalReward(player: Player, animalName: string): boolean
 	end
 
 	DataManager.SetOwned(player, OWNED_CATEGORY, animalName, true)
-	grantRewards(player, reward.Cash, reward.Speed)
+	grantRewards(player, reward.Cash)
 	pushUnclaimed(player)
 
 	return true
@@ -163,15 +125,14 @@ local function claimAllAnimalRewards(player: Player): number
 		return 0
 	end
 
-	local totalCash, totalSpeed = 0, 0
+	local totalCash = 0
 	for _, animalName in unclaimed do
 		local reward = IndexConfig.GetAnimalReward(animalName)
 		DataManager.SetOwned(player, OWNED_CATEGORY, animalName, true)
 		totalCash += reward.Cash
-		totalSpeed += reward.Speed
 	end
 
-	grantRewards(player, totalCash, totalSpeed)
+	grantRewards(player, totalCash)
 	pushUnclaimed(player)
 
 	return #unclaimed
@@ -186,7 +147,6 @@ local function setupPlayer(player: Player)
 end
 
 function IndexService.Start(Services)
-	TreadmillService = Services.TreadmillService
 	CurrencyService = Services.CurrencyService
 
 	for _, player in Players:GetPlayers() do

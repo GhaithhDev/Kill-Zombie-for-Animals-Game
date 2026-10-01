@@ -20,37 +20,9 @@ export type BoostEntry = {
 -- Assets.BoostsIcon - no controller changes needed.
 return {
 	{
-		Id = "SpeedBoost",
-		DisplayName = "2x Speed",
-		Scope = "Player",
-		ValueName = "SpeedBoostRemainingSeconds",
-	},
-	{
 		Id = "MoneyBoost",
 		DisplayName = "2x Money (Gift)",
 		Scope = "Player",
 		ValueName = "MoneyBoostRemainingSeconds",
-	},
-	{
-		Id = "ServerBoost",
-		DisplayName = "Server Boost",
-		Scope = "Server",
-		ValueName = "ServerBoostRemainingSeconds",
-		MultiplierValueName = "ServerBoostMultiplier",
-	},
-	{
-		Id = "AdminXpBoost",
-		DisplayName = "Admin Speed Boost",
-		Scope = "Server",
-		ValueName = "AdminXpRemainingSeconds",
-		MultiplierValueName = "AdminXpMultiplier",
-	},
-	-- Not a multiplier, but the same "server-wide, timed" shape: the FreezeGuards
-	-- dev product (FreezeGuardsService syncs the attribute).
-	{
-		Id = "GuardsFrozen",
-		DisplayName = "Guards Frozen",
-		Scope = "Server",
-		ValueName = "GuardsFrozenRemainingSeconds",
 	},
 } :: { BoostEntry }

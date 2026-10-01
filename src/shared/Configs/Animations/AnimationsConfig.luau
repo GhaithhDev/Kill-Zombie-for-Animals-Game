@@ -1,42 +1,21 @@
 return {
-	-- Egg Guards: each guard species has its own pair, keyed as
-	-- "<GuardName>Idle"/"<GuardName>Walk", where <GuardName> matches the
-	-- template's name under ReplicatedStorage.Shared.Assets.EggGuard (and the
-	-- spawn point's Name in workspace.Functional.EggGuardsSpawnPositions).
-	-- Add one pair per guard species the same way. TODO: replace with real ids.
-	
-	--Guard animals
-	ChickenSleep = "rbxassetid://123805411962115",
-	ChickenRun = "rbxassetid://127346686508387",
+	-- Animal animations: "<AnimalName>Walk" is what a base animal plays while
+	-- it wanders (AnimalsService). <AnimalName> matches the template's name under
+	-- ReplicatedStorage.Shared.Assets.Animals.
+
 	ChickenWalk = "rbxassetid://89314794293205",
-	ChickenWakeup = "rbxassetid://98794031033780",
 
-	GooseSleep = "rbxassetid://132507461742914",
-	GooseRun = "rbxassetid://97311932099911",
 	GooseWalk = "rbxassetid://92562249533167",
-	GooseWakeup = "rbxassetid://80611330529724",
 
-	ScorpionSleep = "rbxassetid://76653541607925",
-	ScorpionRun = "rbxassetid://127045807381593",
 	ScorpionWalk = "rbxassetid://126679924517905",
-	ScorpionWakeup = "rbxassetid://137100289381571",
 
-	TigerSleep = "rbxassetid://133622648465689",
 	TigerWalk = "rbxassetid://131736577635272",
-	TigerRun = "rbxassetid://131736577635272",
-	TigerWakeup = "rbxassetid://80803788413090",
 
-	YetiSleep = "rbxassetid://112106601156118",
-	YetiWakeup = "rbxassetid://123727758699322",
 	YetiWalk = "rbxassetid://103228858799786",
-	YetiRun = "rbxassetid://79776862736848",
 
 	
 
-	["Lava TurtleSleep"] = "rbxassetid://133444673612194",
-	["Lava TurtleWakeup"] = "rbxassetid://130102214357890",
 	["Lava TurtleWalk"] = "rbxassetid://125034382972428",
-	["Lava TurtleRun"] = "rbxassetid://85394999503769",
 
 	--Normal animals
 
@@ -89,9 +68,6 @@ return {
 	["Tralalero TralalaWalk"] = "rbxassetid://78810466822487",
 	["MantaRayWalk"] = "rbxassetid://130602678723017",
 	["KrakenWalk"] = "rbxassetid://87306538755114",
-	["KrakenRun"] = "rbxassetid://127045765014987",
-	["KrakenSleep"] = "rbxassetid://71472416338574",
-	["KrakenWakeup"] = "rbxassetid://86971885621270",
 
 	--AncientLands
 	["DodoWalk"] = "rbxassetid://80399196900145",
@@ -100,14 +76,14 @@ return {
 	["StegosaurusWalk"] = "rbxassetid://118127086922715",
 	["TriceratopsWalk"] = "rbxassetid://73323356439553",
 	["T-RexWalk"] = "rbxassetid://82810469463644",
-	["T-RexRun"] = "rbxassetid://124848199457737",
-	["T-RexSleep"] = "rbxassetid://135628195496590",
-	["T-RexWakeup"] = "rbxassetid://136460691300675",
+
+	--Enemies
+	ZombieIdle = "rbxassetid://114239750670806",
+	ZombieWalk = "rbxassetid://102752811536327",
+	ZombieAttack = "rbxassetid://123339647968676",
 
 	--Other animations
-	PlayerTreadmillRun = "rbxassetid://913376220",
-	Carry = "rbxassetid://140504368597624",
-	BatSwing = "rbxassetid://86249763798042",
+	BatSwing = "rbxassetid://86249763798042", 
 	Slash1 = "rbxassetid://79542385645488",
 	Slash2 = "rbxassetid://87226383517500",
 	KatanaSwing1 = "rbxassetid://135350835022735",

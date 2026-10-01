@@ -3,7 +3,8 @@
 
 	Hit and death effects on an enemy model, shared by the weapon juice
 	components (HitFlash, DeathPop) and by EncounterContext, which plays them
-	for hits other party members land.
+	for hits other party members land. Burst is also used for the dust when a
+	reward cage lands (CagesController).
 ]]
 
 local RunService = game:GetService("RunService")
@@ -38,7 +39,8 @@ function Effects.Flash(model: Model, color: Color3, duration: number)
 	}):Play()
 end
 
-local function burst(position: Vector3, color: Color3, count: number)
+-- `count` particles of `color` bursting out from `position`.
+function Effects.Burst(position: Vector3, color: Color3, count: number)
 	local anchor = Instance.new("Attachment")
 	anchor.WorldPosition = position
 	anchor.Parent = Workspace.Terrain
@@ -69,7 +71,7 @@ function Effects.DeathPop(model: Model, position: Vector3, color: Color3, count:
 	if not model.Parent then
 		return
 	end
-	burst(position, color, count)
+	Effects.Burst(position, color, count)
 
 	local baseScale = model:GetScale()
 	local start = os.clock()

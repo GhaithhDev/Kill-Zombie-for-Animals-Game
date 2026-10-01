@@ -24,7 +24,6 @@ local UserInputService = game:GetService("UserInputService")
 local AdminConfig = require(ReplicatedStorage.Shared.Configs.AdminConfig)
 local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
 local AurasConfig = require(ReplicatedStorage.Shared.Configs.AurasConfig)
-local EggsConfig = require(ReplicatedStorage.Shared.Configs.EggsConfig)
 local EventsConfig = require(ReplicatedStorage.Shared.Configs.Events.EventsConfig)
 local MonetizationConfig = require(ReplicatedStorage.Shared.Configs.MonetizationConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
@@ -47,7 +46,7 @@ local INACTIVE_TAB_COLOR = Color3.fromRGB(74, 74, 78)
 local DISABLED_TRANSPARENCY = 0.6
 
 -- Irreversible or all-server actions take two presses.
-local CONFIRM_COMMANDS = { SetCash = true, InstantNight = true, GrowAllEggs = true }
+local CONFIRM_COMMANDS = { SetCash = true }
 local CONFIRM_WINDOW = 3
 
 -- Rows whose server handler doesn't exist yet stay inert instead of firing a
@@ -74,17 +73,10 @@ end
 -- Every picker list is a shared config the client can read directly, so
 -- choosing an item needs no remote at all.
 local PICKER_SOURCES: { [string]: () -> { { Id: string, Title: string, Hint: string } } } = {
-	Eggs = function()
-		local list = {}
-		for name, egg in EggsConfig.Eggs do
-			table.insert(list, { Id = name, Title = name, Hint = egg.Rarity or "" })
-		end
-		return sortedByTitle(list)
-	end,
 	Animals = function()
 		local list = {}
 		for name, pet in AnimalsConfig.Pets do
-			table.insert(list, { Id = name, Title = name, Hint = `${pet.MoneyPerSecond}/s` })
+			table.insert(list, { Id = name, Title = name, Hint = `{pet.Rarity}  ${pet.MoneyPerSecond}/s` })
 		end
 		return sortedByTitle(list)
 	end,
@@ -103,14 +95,14 @@ local PICKER_SOURCES: { [string]: () -> { { Id: string, Title: string, Hint: str
 	Trails = function()
 		local list = {}
 		for id, item in TrailsConfig.Items do
-			table.insert(list, { Id = id, Title = item.Name, Hint = `x{item.Multiplier} Speed` })
+			table.insert(list, { Id = id, Title = item.Name, Hint = "" })
 		end
 		return sortedByTitle(list)
 	end,
 	Auras = function()
 		local list = {}
 		for id, item in AurasConfig.Items do
-			table.insert(list, { Id = id, Title = item.Name, Hint = `x{item.Multiplier} Speed` })
+			table.insert(list, { Id = id, Title = item.Name, Hint = "" })
 		end
 		return sortedByTitle(list)
 	end,

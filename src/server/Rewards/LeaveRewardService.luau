@@ -60,7 +60,7 @@ end
 --
 -- The gate exists only to make rejoin-farming cost more time than it pays, and
 -- this player cannot be a rejoin-farmer: TutorialCompleted is persisted and set
--- exactly once ever (TutorialService), so "not done at join" is only ever true
+-- exactly once ever (by a tutorial, once there is one), so "not done at join" is only ever true
 -- on a profile's very first session. The waiver is therefore once per account
 -- for all time, and the anti-farm guarantee is untouched.
 --
@@ -154,7 +154,7 @@ local function setupPlayer(player: Player)
 	claimed[player] = false
 
 	-- Has to wait for the profile: the whole point is the value as it was on
-	-- arrival, before TutorialService has had any chance to flip it.
+	-- arrival, before a tutorial has had any chance to flip it.
 	DataManager.YieldUntilLoadedOrReleased(player)
 	if not player:IsDescendantOf(Players) then
 		return

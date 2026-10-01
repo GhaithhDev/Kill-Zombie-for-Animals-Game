@@ -13,9 +13,7 @@
 	The hidden state is "disabled, everything back at its resting position", not
 	"disabled, everything parked off screen". Snapping the elements home as the
 	slide out finishes is what keeps this from fighting everyone else who owns a
-	HUD element's Position: ActiveIconsBar retimes Night/Morning between its
-	two authored attributes whenever an event or boost icon shows, and elements
-	replicate at any time. All of that lands normally while the HUD is away, and the next slide out reads
+	HUD element's Position, and elements replicate at any time. All of that lands normally while the HUD is away, and the next slide out reads
 	each element's live Position as its resting spot - so what comes back is
 	where the owner wants it, not a stale copy taken at boot.
 ]]
@@ -86,9 +84,9 @@ local generation = 0
 ------------------------------------------------------------------------
 
 -- Taken from the element's rendered size rather than its authored Size, which is
--- what makes it right for the ones under a UIAspectRatioConstraint
--- (SpeedBackground, Night/Morning), for ActiveBoosts, whose height is entirely
--- AutomaticSize, and for anything sized in offsets.
+-- what makes it right for the ones under a UIAspectRatioConstraint, for
+-- ActiveBoosts, whose height is entirely AutomaticSize, and for anything sized
+-- in offsets.
 --
 -- Only meaningful while the HUD is enabled and laid out, so the last good
 -- reading is kept rather than overwritten with zeroes - a freshly replicated
@@ -191,8 +189,7 @@ end
 
 -- Floaty rewrites Position every Heartbeat, so it and a slide tween would fight
 -- over the same property. Taken off for the transition and given back once the
--- element is home, the same bracket PurchaseSpeedPopupController puts around its
--- own slide. Removing the tag runs Floaty's cleanup, which puts the element back
+-- element is home. Removing the tag runs Floaty's cleanup, which puts the element back
 -- on its base position - which is why resting is read after this, not before.
 local function holdFloaty(entry: Entry)
 	if entry.floatyHeld or not CollectionService:HasTag(entry.element, Tags.Floaty) then

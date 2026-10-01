@@ -7,7 +7,7 @@
 	exists), and WeaponValidator asks it whether a hit could have come
 	from that weapon.
 
-	While the player holds any Tool (an animal, an egg) the weapon is hidden
+	While the player holds any Tool (an animal) the weapon is hidden
 	and can't hit anything.
 ]]
 

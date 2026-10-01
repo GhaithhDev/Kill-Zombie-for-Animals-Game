@@ -1,15 +1,12 @@
 --[[
 	PlayerProgress
 
-	The three numbers every progress-scaled amount is sized from - the scaled
-	daily/playtime rewards (DailyRewardsConfig.Resolve) and the Shop's Cash and
-	Speed packs (PacksConfig.GetAmount):
+	The numbers every progress-scaled amount is sized from - the scaled
+	daily/playtime rewards (DailyRewardsConfig.Resolve) and the Shop's Cash
+	packs (PacksConfig.GetAmount):
 	  IncomePerSecond - Cash/s the player's base animals pay (CurrencyService)
-	  SpeedPerSecond  - Speed/s their treadmill gives with its permanent
-	                    multipliers only: level, Speed Pass, trail, aura - no
-	                    timed boosts, no x2 tap (TreadmillService)
-	  BestArea        - the furthest EggsConfig.AreaOrder area they've discovered
-	                    an animal from, DEFAULT_AREA before any (IndexService)
+	  BestArea        - the furthest AreasConfig.Order area they've unlocked
+	                    (AreaUnlockService)
 
 	RewardsService computes them fresh for every grant and also publishes each
 	one as a never-saved PlayerData value, so a label the client draws with Read
@@ -20,14 +17,13 @@ local PlayerProgress = {}
 
 export type Progress = {
 	IncomePerSecond: number,
-	SpeedPerSecond: number,
 	BestArea: string,
 }
 
 PlayerProgress.DEFAULT_AREA = "GreenFields"
 
 -- The PlayerData value names RewardsService publishes (also the Progress keys).
-PlayerProgress.KEYS = { "IncomePerSecond", "SpeedPerSecond", "BestArea" }
+PlayerProgress.KEYS = { "IncomePerSecond", "BestArea" }
 
 -- The published values under a player's PlayerData folder - zeros and
 -- DEFAULT_AREA until the server's first push lands.
@@ -38,7 +34,6 @@ function PlayerProgress.Read(playerData: Instance): Progress
 	end
 	return {
 		IncomePerSecond = value("IncomePerSecond", 0),
-		SpeedPerSecond = value("SpeedPerSecond", 0),
 		BestArea = value("BestArea", PlayerProgress.DEFAULT_AREA),
 	}
 end

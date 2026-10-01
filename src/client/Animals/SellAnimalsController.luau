@@ -20,10 +20,9 @@ local ENABLE_SHOP_RANGE = 8
 
 local SELL_THIS_TEXT = {
 	[InventoryConfig.Categories.Pets] = "Sell this pet!",
-	[InventoryConfig.Categories.Eggs] = "Sell this egg!",
 }
 local SELL_THIS_EMPTY_TEXT = "Sell what you're holding!"
-local SELL_ALL_TEXT = "Sell All Pets & Eggs in Inventory!"
+local SELL_ALL_TEXT = "Sell All Pets in Inventory!"
 
 -- Resolved on first use, not at module scope: init.client.luau requires every
 -- controller synchronously, so a wait out here stalls every controller queued
@@ -48,8 +47,8 @@ local standingOnHitbox = false
 local ZoomController = nil
 local SellAnimalsController = {}
 
--- Both Tool builders stamp a Category ("Eggs" in SpawnsEggsService.CreateEggTool,
--- "Pets" in InventoryService.CreateAnimalTool); a bat has neither.
+-- Animal Tools carry a Category ("Pets", InventoryService.CreateAnimalTool);
+-- other Tools have none.
 local function GetHeldCategory(): string?
 	local character = localPlayer and localPlayer.Character
 	local tool = character and character:FindFirstChildWhichIsA("Tool")
@@ -65,8 +64,8 @@ local function RefreshSellText()
 	sellThisLabel.Text = (category and SELL_THIS_TEXT[category]) or SELL_THIS_EMPTY_TEXT
 end
 
--- Mirrors SellAll's server-side scope (InventoryEggs + InventoryAnimals): every
--- entry in those has a matching Tool, sitting in the Backpack or - if it's the
+-- Mirrors SellAll's server-side scope (InventoryAnimals): every entry in it has
+-- a matching Tool, sitting in the Backpack or - if it's the
 -- equipped one - under the character.
 local function HasSellableItems(): boolean
 	if not localPlayer then
@@ -79,7 +78,7 @@ local function HasSellableItems(): boolean
 			continue
 		end
 		for _, child in container:GetChildren() do
-			if child:IsA("Tool") and (child:GetAttribute("EggId") or child:GetAttribute("AnimalId")) then
+			if child:IsA("Tool") and child:GetAttribute("AnimalId") then
 				return true
 			end
 		end

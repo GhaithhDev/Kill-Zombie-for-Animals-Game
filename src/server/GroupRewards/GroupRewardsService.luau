@@ -7,7 +7,8 @@ local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local GroupRewardsConfig = require(ReplicatedStorage.Shared.Configs.GroupRewardsConfig)
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 local GroupService = game:GetService("GroupService")
-local TreadmillService = require(ServerScriptService.Server.Plot.TreadmillService)
+-- Injected in Start() from Services rather than required, like IndexService.
+local CurrencyService
 
 local OWNED_CATEGORY = "GroupRewards"
 local REWARD_ID = "GroupJoinLike"
@@ -26,13 +27,12 @@ local function getStatus(player: Player)
 end
 
 local function rewardPlayer(player: Player)
-	DataManager.Add(player, "Speed", GroupRewardsConfig.SpeedRewardAmount)
+	CurrencyService.Add(player, GroupRewardsConfig.CashRewardAmount)
 	Notify.Send(
 		player,
 		"success",
-		`+{NumberFormat.Format(GroupRewardsConfig.SpeedRewardAmount)} Speed! Thanks for joining the group!`
+		`+{NumberFormat.Format(GroupRewardsConfig.CashRewardAmount)} Cash! Thanks for joining the group!`
 	)
-	TreadmillService.ApplySpeed(player)
 end
 
 local function claimReward(player: Player)
@@ -51,7 +51,7 @@ local function claimReward(player: Player)
 end
 
 function GroupRewardsService.Start(Services)
-	TreadmillService = Services.TreadmillService
+	CurrencyService = Services.CurrencyService
 	if GroupRewardsConfig.GroupId == 0 then
 		warn(
 			"GroupRewardsService: GroupId has a placeholder value (0) - replace it in GroupRewardsConfig before shipping"

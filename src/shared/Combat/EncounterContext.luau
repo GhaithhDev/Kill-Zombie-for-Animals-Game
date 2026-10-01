@@ -16,6 +16,12 @@
 
 	Hits by other party members arrive as health updates and get the same
 	flash, damage number and death pop.
+
+	Enemy attacks on players are the server's (EncounterService); this only
+	shows them. When one starts, its kind (Shared.Combat.EnemyAttacks) draws
+	it every frame, on the same delayed clock as the enemy's movement. Each
+	enemy plays its idle or walk animation as it stands or moves
+	(EnemyAnimations).
 ]]
 
 --//Services
@@ -39,6 +45,8 @@ local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 --//Modules
 local DamageMath = require(script.Parent.DamageMath)
 local EncounterSnapshot = require(script.Parent.EncounterSnapshot)
+local EnemyAnimations = require(script.Parent.EnemyAnimations)
+local EnemyAttacks = require(script.Parent.EnemyAttacks)
 local EnemyBrain = require(script.Parent.EnemyBrain)
 local Effects = require(script.Parent.Juice.Effects)
 local JuiceDirector = require(script.Parent.Juice.JuiceDirector)
@@ -49,6 +57,9 @@ local EnemyModels = ReplicatedStorage.Shared.Assets.Enemies
 local ENEMY_ID_ATTRIBUTE = "EnemyId"
 local MAX_SAMPLES = 6
 local GROUND_PROBE_EXTRA = 10
+-- How quickly the speed that picks idle or walk follows the real one (per
+-- second), so a nudge doesn't flicker the animation.
+local SPEED_SMOOTHING = 10
 local JUICE = EncounterConfig.JUICE
 
 local localPlayer = Players.LocalPlayer
@@ -78,6 +89,15 @@ end
 -- The server's health minus this player's hits it hasn't answered yet.
 function Enemy:GetHealth(): number
 	return self.ServerHealth - self.PendingDamage
+end
+
+-- The ground height at a point of its area, for attacks' effects.
+function Enemy:GroundAt(x: number, z: number): number
+	local encounter = self.Context.Encounters[self.EncounterId]
+	if not encounter then
+		return self.RenderPosition.Y - self.HipHeight
+	end
+	return self.Context:_GroundY(encounter, x, z)
 end
 
 ------------------------------------------------------------------------
@@ -198,10 +218,19 @@ function EncounterContext:_AddEnemy(encounterId: number, data)
 		KnockOffset = Vector3.zero,
 		KnockVelocity = Vector3.zero,
 		KnockHoldUntil = 0,
+		-- The attack being drawn: Name, Config, Kind, Plan, StartAt, LandsAt
+		-- and State (the kind's own).
+		Attack = nil,
 		Model = nil,
 		Root = nil,
+		-- From the root's centre down to the model's lowest point.
 		HipHeight = 0,
+		Animations = nil :: EnemyAnimations.EnemyAnimations?,
+		-- Smoothed ground speed and last drawn spot, for idle or walk.
+		Speed = 0,
+		LastPosition = nil :: Vector3?,
 		CorpseThread = nil,
+		Context = self,
 	}, Enemy)
 	self.Enemies[data.Id] = enemy
 	self:_AddSample(enemy, data.SpawnAt, data.X, data.Z, 0)
@@ -216,11 +245,29 @@ function EncounterContext:_BuildModel(enemy)
 	model.Parent = self.Folder
 	enemy.Model = model
 	enemy.Root = model.PrimaryPart
-	enemy.HipHeight = enemy.Root.Size.Y / 2
+	-- To the lowest point, not the root's bottom, so a rig's legs reach the
+	-- ground.
+	local boxCFrame, boxSize = model:GetBoundingBox()
+	enemy.HipHeight = enemy.Root.Position.Y - (boxCFrame.Position.Y - boxSize.Y / 2)
 	enemy.RenderPosition = position + Vector3.new(0, enemy.HipHeight, 0)
+	enemy.LastPosition = nil
+	enemy.Animations = EnemyAnimations.new(model, enemy.Config)
+end
+
+-- Stops the attack being drawn: it finished, the enemy died or is going.
+function EncounterContext:_EndAttack(enemy)
+	local attack = enemy.Attack
+	if not attack then
+		return
+	end
+	enemy.Attack = nil
+	if attack.Kind.Stop then
+		attack.Kind.Stop(enemy, attack)
+	end
 end
 
 function EncounterContext:_DestroyModel(enemy)
+	self:_EndAttack(enemy)
 	if enemy.CorpseThread then
 		task.cancel(enemy.CorpseThread)
 		enemy.CorpseThread = nil
@@ -229,6 +276,7 @@ function EncounterContext:_DestroyModel(enemy)
 		enemy.Model:Destroy()
 		enemy.Model = nil
 		enemy.Root = nil
+		enemy.Animations = nil
 	end
 end
 
@@ -246,6 +294,7 @@ end
 function EncounterContext:_Kill(enemy, effects: boolean)
 	enemy.Alive = false
 	enemy.KnockVelocity = Vector3.zero
+	self:_EndAttack(enemy)
 	if effects and enemy.Model then
 		Effects.DeathPop(enemy.Model, enemy.RenderPosition, JUICE.DEATH_COLOR, JUICE.DEATH_PARTICLES)
 	end
@@ -258,6 +307,7 @@ function EncounterContext:_Kill(enemy, effects: boolean)
 			enemy.Model:Destroy()
 			enemy.Model = nil
 			enemy.Root = nil
+			enemy.Animations = nil
 		end
 		-- A dead enemy only leaves for good once the server agrees it's dead.
 		if enemy.ServerHealth <= 0 and self.Enemies[enemy.Id] == enemy then
@@ -408,6 +458,27 @@ function EncounterContext:_OnRejected(list)
 	end
 end
 
+function EncounterContext:_OnAttack(encounterId: number, enemyId: number, name: string, startAt: number, landsAt: number, plan)
+	local enemy = self.Enemies[enemyId]
+	if not enemy or enemy.EncounterId ~= encounterId or not enemy.Alive then
+		return
+	end
+	local config = enemy.Config.Attacks and enemy.Config.Attacks[name]
+	if not config then
+		return
+	end
+	self:_EndAttack(enemy)
+	enemy.Attack = {
+		Name = name,
+		Config = config,
+		Kind = EnemyAttacks[config.Kind],
+		Plan = plan,
+		StartAt = startAt,
+		LandsAt = landsAt,
+		State = {},
+	}
+end
+
 function EncounterContext:_OnSnapshot(packet)
 	local t, encounterId, entries = EncounterSnapshot.Decode(packet)
 	if not t or not entries then
@@ -452,6 +523,9 @@ function EncounterContext:_Listen()
 	end)
 	self.Trove:Connect(Net:UnreliableRemoteEvent(combat.EnemySnapshot.Name).OnClientEvent, function(packet)
 		self:_OnSnapshot(packet)
+	end)
+	self.Trove:Connect(Net:RemoteEvent(combat.EnemyAttack.Name).OnClientEvent, function(encounterId, enemyId, name, startAt, landsAt, plan)
+		self:_OnAttack(encounterId, enemyId, name, startAt, landsAt, plan)
 	end)
 end
 
@@ -505,8 +579,30 @@ function EncounterContext:_Draw(enemy, clock: number, now: number, dt: number, f
 	local emerge = math.clamp((now - enemy.SpawnAt) / CombatConfig.HITTABLE_AFTER, 0, 1)
 	local sink = (1 - emerge) * enemy.HipHeight * 2
 	local center = position + enemy.KnockOffset + Vector3.new(0, enemy.HipHeight - sink, 0)
-	enemy.Root.CFrame = CFrame.new(center) * CFrame.Angles(0, yaw, 0)
+	local pose = CFrame.new(center) * CFrame.Angles(0, yaw, 0)
+	local attack = enemy.Attack
+	if attack then
+		local offset, done = attack.Kind.Draw(enemy, attack, clock, now)
+		if offset then
+			pose *= offset
+		end
+		if done then
+			self:_EndAttack(enemy)
+		end
+	end
+	enemy.Root.CFrame = pose
 	enemy.RenderPosition = center
+
+	if enemy.Animations and not frozen and dt > 0 then
+		-- Only moving forward counts: enemies walk the way they face, while
+		-- knockback and crowding shove them backward or sideways.
+		local last = enemy.LastPosition or position
+		local forward = CFrame.Angles(0, yaw, 0).LookVector
+		local speed = math.max(0, (position - last):Dot(forward)) / dt
+		enemy.Speed += (speed - enemy.Speed) * math.min(1, dt * SPEED_SMOOTHING)
+		enemy.Animations:SetMoving(enemy.Speed > JUICE.WALK_ANIMATION_MIN_SPEED)
+	end
+	enemy.LastPosition = position
 end
 
 function EncounterContext:_Step(dt: number)

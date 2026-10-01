@@ -8,43 +8,33 @@
 
 	Two delivery shapes:
 
-	  Server commands (Instant Night, Grow All Eggs, Speed Boost, Spawn Event,
-	  Freeze Guards) run locally and broadcast to every other live server via
-	  MessagingService, JobId-guarded so a server never re-processes its own
-	  broadcast.
+	  Server commands (Announce, Spawn Event) run locally and broadcast to
+	  every other live server via MessagingService, JobId-guarded so a server
+	  never re-processes its own broadcast.
 
-	  Player commands (cash, speed, levels, grants) target one player who may
+	  Player commands (cash, base level, grants) target one player who may
 	  be in another server or offline entirely. They are appended to a
 	  DataStore queue keyed by UserId and a broadcast nudge is published;
 	  whichever server holds that player drains the queue with UpdateAsync,
 	  which hands back the entries and clears them in a single atomic
 	  operation. That atomicity - not the broadcast - is what makes delivery
 	  exactly-once. Offline targets drain the same queue on their next join.
-
-	The Speed multiplier is server-wide rather than per-player, so its state
-	lives as plain module-level variables (the same treatment
-	ServerBoostService uses) and is synced to Workspace attributes for
-	ActiveBoostsConfig's "AdminXpBoost" entry to render.
 ]]
 
 local DataStoreService = game:GetService("DataStoreService")
 local MessagingService = game:GetService("MessagingService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
 
 --//Configs
 local AdminConfig = require(ReplicatedStorage.Shared.Configs.AdminConfig)
 local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
 local AurasConfig = require(ReplicatedStorage.Shared.Configs.AurasConfig)
 local BaseUpgradesConfig = require(ReplicatedStorage.Shared.Configs.BaseUpgradesConfig)
-local EggGuardsConfig = require(ReplicatedStorage.Shared.Configs.EggGuardsConfig)
-local EggsConfig = require(ReplicatedStorage.Shared.Configs.EggsConfig)
 local EventsConfig = require(ReplicatedStorage.Shared.Configs.Events.EventsConfig)
 local MonetizationConfig = require(ReplicatedStorage.Shared.Configs.MonetizationConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local TrailsConfig = require(ReplicatedStorage.Shared.Configs.TrailsConfig)
-local TreadmillConfig = require(ReplicatedStorage.Shared.Configs.TreadmillConfig)
 
 --//Modules
 local BigNumber = require(ReplicatedStorage.Shared.Modules.BigNumber)
@@ -55,36 +45,20 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 
 local TOPIC = "AdminAction"
-local SYNC_INTERVAL = 1
 local PENDING_PREFIX = "Pending_"
-local MAX_SCALE = 100
 
 local AdminService = {}
 
 local pendingStore = DataStoreService:GetDataStore("AdminPendingCommands")
 
-local xpMultiplier = 1
-local xpExpiresAt = 0
-local lastSyncedXpMultiplier: number? = nil
-local lastSyncedXpRemaining: number? = nil
-
--- Injected in Start() from the Services table rather than require()d here,
--- the same way TreadmillService takes its own dependencies. Several of these
--- sit downstream of AdminService in the require graph.
+-- Injected in Start() from the Services table rather than require()d here.
+-- Several of these sit downstream of AdminService in the require graph.
 local CurrencyService
 local DataManager
-local EggGuardsService
 local EventsService
-local GrowingEggsService
 local InventoryService
 local MonetizationService
-local NestResetService
 local PlotAssignment
-local TreadmillService
-
-function AdminService.GetXpMultiplier(): number
-	return (os.time() < xpExpiresAt) and xpMultiplier or 1
-end
 
 ------------------------------------------------------------------
 -- Player commands
@@ -111,12 +85,18 @@ local function parseLevel(raw: any, maxLevel: number): (number?, string?)
 	return math.clamp(math.floor(level), 1, maxLevel)
 end
 
-local function parseScale(raw: any): (number?, string?)
-	local scale = tonumber(raw)
-	if not scale or scale <= 0 then
-		return nil, "Enter a valid scale (e.g. 1.5)."
+-- An AnimalsConfig.SIZES name, any case; blank means the default size.
+local function parseSize(raw: any): (string?, string?)
+	local text = if typeof(raw) == "string" then raw:gsub("%s", "") else ""
+	if text == "" then
+		return AnimalsConfig.DEFAULT_SIZE
 	end
-	return math.min(scale, MAX_SCALE)
+	for _, size in AnimalsConfig.SIZE_ORDER do
+		if size:lower() == text:lower() then
+			return size
+		end
+	end
+	return nil, `Enter a size: {table.concat(AnimalsConfig.SIZE_ORDER, ", ")}.`
 end
 
 PLAYER_COMMANDS.AddCash = {
@@ -145,46 +125,6 @@ PLAYER_COMMANDS.SetCash = {
 	end,
 }
 
-PLAYER_COMMANDS.AddSpeed = {
-	Parse = function(args)
-		local amount, err = parsePositiveAmount(args.A, "speed")
-		if not amount then return nil, err end
-		return { Amount = amount }
-	end,
-	Apply = function(player, data)
-		DataManager.Add(player, "Speed", data.Amount)
-		TreadmillService.ApplySpeed(player)
-		return `Gave {NumberFormat.Format(data.Amount)} Speed`
-	end,
-}
-
-PLAYER_COMMANDS.SetSpeed = {
-	Parse = function(args)
-		local amount = AdminConfig.ParseAmount(args.A)
-		if not amount or amount < 1 then
-			return nil, "Enter a valid speed (1 or higher)."
-		end
-		return { Amount = amount }
-	end,
-	Apply = function(player, data)
-		DataManager.Set(player, "Speed", data.Amount)
-		TreadmillService.ApplySpeed(player)
-		return `Set Speed to {NumberFormat.Format(data.Amount)}`
-	end,
-}
-
-PLAYER_COMMANDS.UpgradeTreadmill = {
-	Parse = function(args)
-		local level, err = parseLevel(args.A, TreadmillConfig.MAX_LEVEL)
-		if not level then return nil, err end
-		return { Level = level }
-	end,
-	Apply = function(player, data)
-		DataManager.Set(player, "TreadmillLevel", data.Level)
-		return `Set treadmill to level {data.Level}`
-	end,
-}
-
 PLAYER_COMMANDS.UpgradeBase = {
 	Parse = function(args)
 		local level, err = parseLevel(args.A, BaseUpgradesConfig.MAX_LEVEL)
@@ -198,33 +138,18 @@ PLAYER_COMMANDS.UpgradeBase = {
 	end,
 }
 
-PLAYER_COMMANDS.GrantEgg = {
-	Parse = function(args)
-		if not EggsConfig.Eggs[args.A] then
-			return nil, "Pick an egg first."
-		end
-		local scale, err = parseScale(args.B)
-		if not scale then return nil, err end
-		return { EggName = args.A, Scale = scale }
-	end,
-	Apply = function(player, data)
-		InventoryService.GrantEgg(player, data.EggName, data.Scale)
-		return `Gave {data.EggName} (scale {data.Scale})`
-	end,
-}
-
 PLAYER_COMMANDS.GrantAnimal = {
 	Parse = function(args)
 		if not AnimalsConfig.Pets[args.A] then
 			return nil, "Pick an animal first."
 		end
-		local scale, err = parseScale(args.B)
-		if not scale then return nil, err end
-		return { AnimalName = args.A, Scale = scale }
+		local size, err = parseSize(args.B)
+		if not size then return nil, err end
+		return { AnimalName = args.A, Size = size }
 	end,
 	Apply = function(player, data)
-		InventoryService.GrantAnimal(player, data.AnimalName, data.Scale)
-		return `Gave {data.AnimalName} (scale {data.Scale})`
+		InventoryService.GrantAnimal(player, data.AnimalName, data.Size)
+		return `Gave {AnimalsConfig.GetDisplayName(data.AnimalName, data.Size)}`
 	end,
 }
 
@@ -341,25 +266,8 @@ local function handleAction(action: string, data: { [string]: any })
 		if player then
 			task.spawn(drainQueue, player)
 		end
-	elseif action == "SpeedBoost" then
-		xpMultiplier = data.Multiplier
-		xpExpiresAt = os.time() + data.Duration
-		Notify.All("success", `An admin activated a {data.Multiplier}x Speed boost!`)
-	elseif action == "InstantNight" then
-		task.spawn(NestResetService.RunNightEvent)
 	elseif action == "SpawnEvent" then
 		task.spawn(EventsService.StartEvent, data.Id, data.Duration)
-	elseif action == "GrowAllEggs" then
-		for _, player in Players:GetPlayers() do
-			task.spawn(GrowingEggsService.GrowAllEggsNow, player)
-		end
-		Notify.All("info", "An admin grew everyone's eggs!")
-	elseif action == "FreezeGuards" then
-		-- Same effect as buying the FreezeGuards dev product, minus the Robux -
-		-- the way to exercise the freeze while its ProductId is still a
-		-- placeholder. FreezeGuardsService's sync loop picks up the countdown.
-		EggGuardsService.FreezeAll(data.Duration)
-		Notify.All("info", `An admin froze every guard for {data.Duration}s!`)
 	end
 end
 
@@ -381,29 +289,9 @@ end
 ------------------------------------------------------------------
 
 local SERVER_COMMANDS = {
-	InstantNight = function()
-		return {}
-	end,
-	GrowAllEggs = function()
-		return {}
-	end,
-	FreezeGuards = function()
-		return { Duration = EggGuardsConfig.FREEZE_DURATION }
-	end,
 	Announce = function(args, player: Player )
 		Net:RemoteEvent("AdminAnnouncement"):FireAllClients(player.Name, player.UserId, args.A)
 		return {}
-	end,
-	SpeedBoost = function(args)
-		local multiplier = tonumber(args.A)
-		local minutes = tonumber(args.B)
-		if not multiplier or multiplier < 1 then
-			return nil, "Enter a valid multiplier (1 or higher)."
-		end
-		if not minutes or minutes <= 0 then
-			return nil, "Enter a valid duration in minutes."
-		end
-		return { Multiplier = multiplier, Duration = minutes * 60 }
 	end,
 	-- A is the event id from the Events picker; B is an optional duration in
 	-- minutes, falling back to the event's DefaultDuration when left blank.
@@ -511,14 +399,10 @@ end
 function AdminService.Start(Services)
 	CurrencyService = Services.CurrencyService
 	DataManager = Services.Manager
-	EggGuardsService = Services.EggGuardsService
 	EventsService = Services.EventsService
-	GrowingEggsService = Services.GrowingEggsService
 	InventoryService = Services.InventoryService
 	MonetizationService = Services.MonetizationService
-	NestResetService = Services.NestResetService
 	PlotAssignment = Services.PlotAssignment
-	TreadmillService = Services.TreadmillService
 
 	Net:Handle(RemoteConfig.Admin.GetStatus.Name, isAdmin)
 	Net:Handle(RemoteConfig.Admin.ResolveTarget.Name, onResolveTarget)
@@ -551,27 +435,6 @@ function AdminService.Start(Services)
 	for _, player in Players:GetPlayers() do
 		task.spawn(drainQueue, player)
 	end
-
-	task.spawn(function()
-		while true do
-			task.wait(SYNC_INTERVAL)
-
-			local currentMultiplier = AdminService.GetXpMultiplier()
-			if lastSyncedXpMultiplier ~= currentMultiplier then
-				lastSyncedXpMultiplier = currentMultiplier
-				Workspace:SetAttribute("AdminXpMultiplier", currentMultiplier)
-			end
-
-			-- Remaining-seconds attribute for ActiveBoostsConfig's "Server"
-			-- scope entries - the same pattern ServerBoostService uses for
-			-- its own countdown.
-			local remaining = math.max(0, xpExpiresAt - os.time())
-			if lastSyncedXpRemaining ~= remaining then
-				lastSyncedXpRemaining = remaining
-				Workspace:SetAttribute("AdminXpRemainingSeconds", remaining)
-			end
-		end
-	end)
 end
 
 return AdminService

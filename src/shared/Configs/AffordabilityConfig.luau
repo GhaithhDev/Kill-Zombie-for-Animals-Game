@@ -13,8 +13,8 @@
 	rather than a boolean so the client can re-pop the mark when the target
 	moves on after a purchase without the attribute ever going nil in between.
 
-	Keys in use: "TreadmillUpgrade", "BaseUpgrade" (TreadmillService /
-	PlotUpgradeService), "Trail", "Aura" (TrailsAndAurasService).
+	Keys in use: "BaseUpgrade" (PlotUpgradeService), "Trail", "Aura"
+	(TrailsAndAurasService).
 ]]
 
 local AffordabilityConfig = {}
@@ -26,8 +26,8 @@ function AffordabilityConfig.AttributeName(key: string): string
 end
 
 -- "!" billboard (AffordNoticeController). Side length in studs - BillboardGui
--- Size.Scale is plain studs regardless of the adornee (see
--- GuardAlertController's header), so each anchor family gets its own size:
+-- Size.Scale is plain studs regardless of the adornee, so each anchor family
+-- gets its own size:
 -- the Hub shop signs' Anchor is ~18x8 studs, the plot upgrade signs' ~5x3.
 AffordabilityConfig.NOTICE_SIZE_SHOP = 6
 AffordabilityConfig.NOTICE_SIZE_PLOT_SIGN = 3.5
@@ -36,7 +36,7 @@ AffordabilityConfig.NOTICE_SIZE_PLOT_SIGN = 3.5
 AffordabilityConfig.NOTICE_GAP = 0.5
 
 -- Seconds the "!" takes to pop in (0 -> full size, Back easing) whenever a
--- new target becomes affordable - same feel as EggGuardsConfig.ALERT_NOTICE_POP_TIME.
+-- new target becomes affordable.
 AffordabilityConfig.NOTICE_POP_TIME = 0.25
 
 return AffordabilityConfig

@@ -2,8 +2,7 @@
 	MoneyBoostService
 
 	A temporary multiplier on passive pet income, granted by the "MoneyBoost"
-	reward type (see DailyRewardsConfig / RewardsService.Grant). The Speed twin
-	of this is SpeedBoostService, and this follows it deliberately: a wall-clock
+	reward type (see DailyRewardsConfig / RewardsService.Grant): a wall-clock
 	expiry stamp in DataManager ("MoneyBoostExpiresAt") rather than a session
 	timer, so the boost survives a disconnect and grants stack additively on top
 	of whatever time is already left instead of discarding it.
@@ -59,8 +58,7 @@ end
 -- Deliberately silent: every caller reaches this through RewardsService.Grant,
 -- and each of those flows already sends its own summary toast naming the whole
 -- reward. A toast here would stack a second one on top of it. A future purchase
--- path that grants a boost on its own should notify at its own call site, the
--- way SpeedBoostService does.
+-- path that grants a boost on its own should notify at its own call site.
 function MoneyBoostService.Grant(player: Player, durationMinutes: number)
 	if type(durationMinutes) ~= "number" or durationMinutes <= 0 then
 		warn(`MoneyBoostService: refusing a {tostring(durationMinutes)}-minute grant for {player.Name}`)

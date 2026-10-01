@@ -2,10 +2,9 @@
 	KnockbackService
 
 	The one "ragdoll this rig and throw it away from something" effect, shared
-	by every source of it: an EggGuard catching its target
-	(EggGuardsService.catchTarget) and a player connecting with a bat
-	(BatsService). Each caller passes its own force/stun numbers, so guards and
-	bats stay independently tunable.
+	by every source of it (today the world boss's attacks, WorldBossService).
+	Each caller passes its own force/stun numbers, so every source stays
+	independently tunable.
 ]]
 
 local KnockbackService = {}
@@ -95,18 +94,6 @@ function KnockbackService.RagdollAndKnockback(
 	task.delay(stunDuration, function()
 		restore(rig, humanoid)
 	end)
-end
-
--- Rewrites the WalkSpeed a running stun will restore. For whoever owns a rig's
--- WalkSpeed (TreadmillService, for players): while a stun is up, the Humanoid's
--- own WalkSpeed is 0 and about to be overwritten by the snapshot, so a new
--- value has to land here instead of on the Humanoid or the restore throws it
--- away. No-op on a rig that isn't stunned.
-function KnockbackService.UpdateStunnedWalkSpeed(rig: Model, walkSpeed: number)
-	local stun = stunnedRigs[rig]
-	if stun then
-		stun.walkSpeed = walkSpeed
-	end
 end
 
 -- True while the rig is mid-stun - lets callers skip re-hitting someone who's

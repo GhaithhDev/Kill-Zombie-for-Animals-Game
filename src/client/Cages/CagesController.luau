@@ -1,0 +1,611 @@
+--[[
+	CagesController
+
+	The cage reward, all on this client. When the server says the local player
+	cleared an area (Cages.Dropped, from CageService), CagesConfig.CAGE_COUNT
+	cages drop from the sky in front of them, each with its animal standing
+	inside and its name, rarity and income over it, while the camera looks up
+	and follows them down. Each cage's OpenPrompt (authored on Assets.Cage)
+	opens it: the other cages shrink away, the picked one pops up a little
+	bigger and its parts burst outward, and the animal spins, then flies into
+	the player.
+
+	The server already decided what's in every cage; the pick is the only thing
+	sent back, and the server grants the animal once it has reached the player
+	(CagesConfig.GetOpenTime). Everything here is local, so nobody else sees
+	these cages.
+]]
+
+--//Services
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+--//Configs
+local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
+local CagesConfig = require(ReplicatedStorage.Shared.Configs.CagesConfig)
+local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
+
+--//Packages
+local AnimalStatsGui = require(ReplicatedStorage.Shared.Packages.AnimalStatsGui)
+local Net = require(ReplicatedStorage.Shared.Packages.Net)
+
+--//Combat
+local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
+local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
+
+--//Controllers
+local NotificationController = require(script.Parent.Parent.UI.NotificationController)
+local SoundController = require(script.Parent.Parent.Sound.SoundController)
+
+local localPlayer = Players.LocalPlayer
+
+local CUTSCENE = CagesConfig.CUTSCENE
+local OPEN = CagesConfig.OPEN
+local CAMERA_STEP = "CageCutsceneCamera"
+-- Bounce Out easing first touches down at this point of its curve.
+local FIRST_BOUNCE = 1 / 2.75
+
+type Shown = { Animal: string, Size: string, MoneyPerSecond: number }
+type Drop = {
+	Info: Shown,
+	Cage: Model,
+	Animal: Model,
+	Prompt: ProximityPrompt?,
+	-- Where the cage's bottom centre rests, facing the player.
+	Rest: CFrame,
+	-- Each model's pivot relative to Rest.
+	CageOffset: CFrame,
+	AnimalOffset: CFrame,
+	Landed: boolean,
+}
+
+local CagesController = {}
+
+local session = 0
+local folder: Folder? = nil
+local drops: { Drop } = {}
+local cameraTarget: CFrame? = nil
+local savedMovement: { Humanoid: Humanoid, WalkSpeed: number, JumpPower: number, JumpHeight: number }? = nil
+
+local function fill(template: string, values: { [string]: any }): string
+	return (string.gsub(template, "{(%w+)}", function(key)
+		local value = values[key]
+		return if value ~= nil then tostring(value) else nil
+	end))
+end
+
+local function playSound(name: string)
+	SoundController.PlayLocalSound(SoundService.SFX:FindFirstChild(name) :: Sound?)
+end
+
+local function eased(alpha: number, style: Enum.EasingStyle, direction: Enum.EasingDirection?): number
+	return TweenService:GetValue(alpha, style, direction or Enum.EasingDirection.Out)
+end
+
+-- Calls step(alpha) every frame for `duration` seconds, alpha 0 to 1, and
+-- returns once it has run with 1. Stops early (returning false) if a newer
+-- drop has replaced this one.
+local function animate(mySession: number, duration: number, step: (number) -> ()): boolean
+	local start = os.clock()
+	while true do
+		if session ~= mySession then
+			return false
+		end
+		local alpha = if duration > 0 then math.min(1, (os.clock() - start) / duration) else 1
+		step(alpha)
+		if alpha >= 1 then
+			return true
+		end
+		RunService.RenderStepped:Wait()
+	end
+end
+
+local function livingRoot(): BasePart?
+	local character = localPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if humanoid and humanoid.Health > 0 and root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function prepare(model: Model)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+		end
+	end
+end
+
+-- The model's bottom centre, as a CFrame facing the way its pivot faces.
+local function bottomOf(model: Model): CFrame
+	local box, size = model:GetBoundingBox()
+	return box * CFrame.new(0, -size.Y / 2, 0)
+end
+
+------------------------------------------------------------------------
+-- Movement and camera
+------------------------------------------------------------------------
+
+local function lockMovement()
+	local character = localPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or savedMovement then
+		return
+	end
+	savedMovement = {
+		Humanoid = humanoid,
+		WalkSpeed = humanoid.WalkSpeed,
+		JumpPower = humanoid.JumpPower,
+		JumpHeight = humanoid.JumpHeight,
+	}
+	humanoid.WalkSpeed = 0
+	humanoid.JumpPower = 0
+	humanoid.JumpHeight = 0
+end
+
+local function unlockMovement()
+	local saved = savedMovement
+	savedMovement = nil
+	if saved and saved.Humanoid.Parent then
+		saved.Humanoid.WalkSpeed = saved.WalkSpeed
+		saved.Humanoid.JumpPower = saved.JumpPower
+		saved.Humanoid.JumpHeight = saved.JumpHeight
+	end
+end
+
+-- The cutscene writes cameraTarget; this puts it on the camera at the
+-- camera's own render priority, so JuiceDirector's shake still lands on top.
+local function takeCamera()
+	local camera = Workspace.CurrentCamera
+	cameraTarget = camera.CFrame
+	camera.CameraType = Enum.CameraType.Scriptable
+	RunService:UnbindFromRenderStep(CAMERA_STEP)
+	RunService:BindToRenderStep(CAMERA_STEP, Enum.RenderPriority.Camera.Value, function()
+		if cameraTarget then
+			Workspace.CurrentCamera.CFrame = cameraTarget
+		end
+	end)
+end
+
+local function releaseCamera()
+	RunService:UnbindFromRenderStep(CAMERA_STEP)
+	cameraTarget = nil
+	Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+end
+
+------------------------------------------------------------------------
+-- Building
+------------------------------------------------------------------------
+
+local function clear()
+	session += 1
+	if cameraTarget then
+		releaseCamera()
+	end
+	unlockMovement()
+	if folder then
+		folder:Destroy()
+		folder = nil
+	end
+	table.clear(drops)
+end
+
+local function build(info: Shown, parent: Instance): Drop?
+	local animalTemplate = ReplicatedStorage.Shared.Assets.Animals:FindFirstChild(info.Animal)
+	local cageTemplate = ReplicatedStorage.Shared.Assets:FindFirstChild("Cage")
+	if not (animalTemplate and animalTemplate:IsA("Model") and cageTemplate and cageTemplate:IsA("Model")) then
+		warn(`CagesController: missing model for {info.Animal} or Assets.Cage`)
+		return nil
+	end
+
+	local animal = animalTemplate:Clone()
+	prepare(animal)
+	animal:ScaleTo(AnimalsConfig.GetModelScale(info.Animal, info.Size))
+	local humanoid = animal:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	end
+	animal:SetAttribute("MoneyPerSecond", info.MoneyPerSecond)
+
+	local cage = cageTemplate:Clone()
+	prepare(cage)
+	local _, animalSize = animal:GetBoundingBox()
+	local _, cageSize = cage:GetBoundingBox()
+	local fit = math.max(animalSize.X / cageSize.X, animalSize.Y / cageSize.Y, animalSize.Z / cageSize.Z)
+	cage:ScaleTo(cage:GetScale() * math.max(CagesConfig.MIN_SCALE, fit * CagesConfig.FIT_MARGIN))
+
+	cage.Parent = parent
+	animal.Parent = parent
+
+	return {
+		Info = info,
+		Cage = cage,
+		Animal = animal,
+		Prompt = cage:FindFirstChild("OpenPrompt", true) :: ProximityPrompt?,
+		Rest = CFrame.new(),
+		CageOffset = CFrame.new(),
+		AnimalOffset = CFrame.new(),
+		Landed = false,
+	}
+end
+
+-- Lines the cages up in front of the player, standing on the ground and
+-- facing them, and works out where each model sits relative to its spot.
+local function layOut(root: BasePart)
+	local forward = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if forward.Magnitude < 0.01 then
+		forward = Vector3.new(0, 0, -1)
+	end
+	forward = forward.Unit
+	local right = forward:Cross(Vector3.yAxis)
+
+	local widths = {}
+	local total = 0
+	for i, drop in drops do
+		local _, size = drop.Cage:GetBoundingBox()
+		widths[i] = math.max(size.X, size.Z)
+		total += widths[i]
+	end
+	total += CagesConfig.SPACING * (#drops - 1)
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude = { folder :: Instance }
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(exclude, player.Character)
+		end
+	end
+	params.FilterDescendantsInstances = exclude
+
+	local centre = root.Position + forward * CagesConfig.DISTANCE
+	local cursor = -total / 2
+	for i, drop in drops do
+		local along = cursor + widths[i] / 2
+		cursor += widths[i] + CagesConfig.SPACING
+		local spot = centre + right * along
+		local hit = Workspace:Raycast(spot + Vector3.yAxis * 50, Vector3.yAxis * -200, params)
+		local ground = if hit then hit.Position else Vector3.new(spot.X, root.Position.Y - 3, spot.Z)
+		local facing = Vector3.new(root.Position.X, ground.Y, root.Position.Z)
+		drop.Rest = if (facing - ground).Magnitude > 0.01 then CFrame.lookAt(ground, facing) else CFrame.new(ground)
+
+		-- Cage on its spot, then the animal standing on the cage's floor.
+		local cageBottom = bottomOf(drop.Cage)
+		drop.Cage:PivotTo(drop.Rest * cageBottom:ToObjectSpace(drop.Cage:GetPivot()))
+		local floorPart = drop.Cage:FindFirstChild("Bottom") :: BasePart?
+		local floorTop = if floorPart then floorPart.Position.Y + floorPart.Size.Y / 2 else drop.Rest.Y
+		local animalBottom = bottomOf(drop.Animal)
+		local animalRest = drop.Rest.Rotation + Vector3.new(drop.Rest.X, floorTop, drop.Rest.Z)
+		drop.Animal:PivotTo(animalRest * animalBottom:ToObjectSpace(drop.Animal:GetPivot()))
+
+		drop.CageOffset = drop.Rest:ToObjectSpace(drop.Cage:GetPivot())
+		drop.AnimalOffset = drop.Rest:ToObjectSpace(drop.Animal:GetPivot())
+
+		AnimalStatsGui.Attach(drop.Cage, drop.Info.Animal, drop.Info.Size, drop.Animal, floorPart)
+	end
+end
+
+local function placeAt(drop: Drop, rest: CFrame)
+	drop.Cage:PivotTo(rest * drop.CageOffset)
+	drop.Animal:PivotTo(rest * drop.AnimalOffset)
+end
+
+------------------------------------------------------------------------
+-- Opening
+------------------------------------------------------------------------
+
+local function addTrail(part: BasePart, lifetime: number)
+	local halfHeight = part.Size.Y / 2
+	local top = Instance.new("Attachment")
+	top.Position = Vector3.new(0, halfHeight, 0)
+	top.Parent = part
+	local bottom = Instance.new("Attachment")
+	bottom.Position = Vector3.new(0, -halfHeight, 0)
+	bottom.Parent = part
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = top
+	trail.Attachment1 = bottom
+	trail.Lifetime = lifetime
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.2),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.WidthScale = NumberSequence.new(1, 0)
+	trail.Parent = part
+end
+
+local function vanish(mySession: number, drop: Drop)
+	local cageScale = drop.Cage:GetScale()
+	local animalScale = drop.Animal:GetScale()
+	local centre = drop.Cage:GetBoundingBox().Position
+	Effects.Burst(centre, OPEN.VANISH_COLOR, OPEN.VANISH_PARTICLES)
+	animate(mySession, OPEN.VANISH_TIME, function(alpha)
+		local scale = 1 - eased(alpha, Enum.EasingStyle.Back, Enum.EasingDirection.In) * 0.99
+		drop.Cage:ScaleTo(cageScale * math.max(0.01, scale))
+		drop.Animal:ScaleTo(animalScale * math.max(0.01, scale))
+		placeAt(drop, drop.Rest)
+	end)
+	drop.Cage:Destroy()
+	drop.Animal:Destroy()
+end
+
+-- The cage's parts fly out on arcs, land around it and fade away.
+local function explode(mySession: number, drop: Drop)
+	local cage = drop.Cage
+	local label = cage:FindFirstChild("StatsGuiRoot", true)
+	if label then
+		label:Destroy()
+	end
+	local box, size = cage:GetBoundingBox()
+	local scale = cage:GetScale()
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { folder :: Instance, localPlayer.Character :: Instance }
+
+	local flights = {}
+	for _, part in cage:GetDescendants() do
+		if not part:IsA("BasePart") then
+			continue
+		end
+		local start = part.CFrame
+		local angle = math.random() * math.pi * 2
+		local direction = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local distance = (OPEN.EXPLODE_MIN_DISTANCE + math.random() * (OPEN.EXPLODE_MAX_DISTANCE - OPEN.EXPLODE_MIN_DISTANCE)) * scale
+		local landing = box.Position + direction * distance
+		local hit = Workspace:Raycast(landing + Vector3.yAxis * size.Y * 2, Vector3.yAxis * -200, params)
+		local ground = if hit then hit.Position else Vector3.new(landing.X, drop.Rest.Y, landing.Z)
+		local peak = start.Position + direction * distance * 0.5 + Vector3.yAxis * OPEN.EXPLODE_PEAK_HEIGHT * scale
+		addTrail(part, OPEN.TRAIL_LIFETIME)
+		table.insert(flights, { Part = part, Start = start, Peak = peak, Ground = ground + Vector3.yAxis * part.Size.Y / 2 })
+	end
+
+	playSound(OPEN.EXPLODE_SOUND)
+	JuiceDirector.Shake(OPEN.EXPLODE_SHAKE)
+	Effects.Burst(box.Position, OPEN.VANISH_COLOR, OPEN.VANISH_PARTICLES)
+
+	animate(mySession, OPEN.EXPLODE_TIME, function(alpha)
+		local inverse = 1 - alpha
+		for _, flight in flights do
+			-- Quadratic bezier through the peak.
+			local position = flight.Start.Position * (inverse * inverse)
+				+ flight.Peak * (2 * inverse * alpha)
+				+ flight.Ground * (alpha * alpha)
+			flight.Part.CFrame = flight.Start.Rotation + position
+		end
+	end)
+	for _, trail in cage:GetDescendants() do
+		if trail:IsA("Trail") then
+			trail.Enabled = false
+		end
+	end
+	for _, flight in flights do
+		TweenService:Create(flight.Part, TweenInfo.new(OPEN.EXPLODE_FADE_TIME), { Transparency = 1 }):Play()
+	end
+	task.delay(OPEN.EXPLODE_FADE_TIME, function()
+		cage:Destroy()
+	end)
+end
+
+-- The animal glows, spins in place, then flies into the player.
+local function showcase(mySession: number, drop: Drop)
+	local animal = drop.Animal
+	local highlight = Instance.new("Highlight")
+	highlight.FillColor = Color3.new(1, 1, 1)
+	highlight.OutlineColor = Color3.new(1, 1, 1)
+	highlight.FillTransparency = OPEN.HIGHLIGHT_FILL_TRANSPARENCY
+	highlight.OutlineTransparency = 0
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Parent = animal
+
+	local box = animal:GetBoundingBox()
+	local offset = box:ToObjectSpace(animal:GetPivot())
+	local spun = animate(mySession, OPEN.SPIN_TIME, function(alpha)
+		local angle = math.rad(OPEN.SPIN_SPEED * OPEN.SPIN_TIME) * eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+		animal:PivotTo(box * CFrame.Angles(0, angle, 0) * offset)
+	end)
+	if not spun then
+		return
+	end
+
+	local root = livingRoot()
+	local from = animal:GetBoundingBox()
+	local target = if root then root.Position + OPEN.FLIGHT_TARGET_OFFSET else from.Position
+	local peak = (from.Position + target) / 2 + Vector3.yAxis * OPEN.FLIGHT_PEAK_HEIGHT
+	local pivotOffset = from:ToObjectSpace(animal:GetPivot())
+	local primary = animal.PrimaryPart or animal:FindFirstChildWhichIsA("BasePart")
+	if primary then
+		addTrail(primary, OPEN.TRAIL_LIFETIME)
+	end
+	local flew = animate(mySession, OPEN.FLIGHT_TIME, function(alpha)
+		local inverse = 1 - alpha
+		local position = from.Position * (inverse * inverse) + peak * (2 * inverse * alpha) + target * (alpha * alpha)
+		animal:PivotTo((from.Rotation + position) * pivotOffset)
+	end)
+	animal:Destroy()
+	if not flew then
+		return
+	end
+
+	Effects.Burst(target, OPEN.VANISH_COLOR, OPEN.VANISH_PARTICLES)
+	NotificationController.Show(OPEN.GOT_KIND, fill(OPEN.GOT_TEXT, {
+		animal = AnimalsConfig.GetDisplayName(drop.Info.Animal, drop.Info.Size),
+	}))
+end
+
+local function open(mySession: number, id: string, index: number)
+	for _, drop in drops do
+		if drop.Prompt then
+			drop.Prompt.Enabled = false
+		end
+	end
+	Net:RemoteEvent(RemoteConfig.Cages.Pick.Name):FireServer(id, index)
+
+	local picked = drops[index]
+	for i, drop in drops do
+		if i ~= index then
+			task.spawn(vanish, mySession, drop)
+		end
+	end
+	playSound(OPEN.VANISH_SOUND)
+
+	-- The cage pops up a little bigger around its floor, then bursts.
+	local baseScale = picked.Cage:GetScale()
+	if not animate(mySession, OPEN.POP_TIME, function(alpha)
+		local grow = (OPEN.POP_SCALE - 1) * eased(alpha, Enum.EasingStyle.Back)
+		picked.Cage:ScaleTo(baseScale * (1 + grow))
+	end) then
+		return
+	end
+	task.wait(OPEN.POP_HOLD)
+
+	task.spawn(explode, mySession, picked)
+	showcase(mySession, picked)
+	if session == mySession then
+		clear()
+	end
+end
+
+------------------------------------------------------------------------
+-- The drop
+------------------------------------------------------------------------
+
+local function onDropped(id: string, cages: { Shown })
+	clear()
+	local mySession = session
+
+	local root = livingRoot()
+	while not root do
+		localPlayer.CharacterAdded:Wait()
+		task.wait(1)
+		if session ~= mySession then
+			return
+		end
+		root = livingRoot()
+	end
+
+	local newFolder = Instance.new("Folder")
+	newFolder.Name = "RewardCages"
+	newFolder.Parent = Workspace
+	folder = newFolder
+	for _, info in cages do
+		local drop = build(info, newFolder)
+		if drop then
+			table.insert(drops, drop)
+		end
+	end
+	if #drops == 0 then
+		clear()
+		return
+	end
+	layOut(root :: BasePart)
+
+	-- Start every cage up in the sky.
+	local up = Vector3.yAxis * CUTSCENE.DROP_HEIGHT
+	for _, drop in drops do
+		placeAt(drop, drop.Rest + up)
+	end
+
+	local centre = Vector3.zero
+	for _, drop in drops do
+		centre += drop.Rest.Position
+	end
+	centre /= #drops
+	local back = (root :: BasePart).CFrame.LookVector * Vector3.new(1, 0, 1)
+	back = if back.Magnitude > 0.01 then back.Unit else Vector3.new(0, 0, -1)
+	local cameraPosition = (root :: BasePart).Position - back * CUTSCENE.CAMERA_BACK + Vector3.yAxis * CUTSCENE.CAMERA_UP
+
+	lockMovement()
+	takeCamera()
+	local startCFrame = cameraTarget :: CFrame
+
+	-- 1. Look up at the sky above where they'll land.
+	local sky = centre + up
+	if not animate(mySession, CUTSCENE.LOOK_UP_TIME, function(alpha)
+		cameraTarget = startCFrame:Lerp(CFrame.lookAt(cameraPosition, sky), eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+	end) then
+		return
+	end
+
+	-- 2. They fall one after another; the camera's aim follows them down.
+	local aim = sky
+	local total = CUTSCENE.DROP_TIME + CUTSCENE.DROP_STAGGER * (#drops - 1)
+	local last = os.clock()
+	if not animate(mySession, total, function(alpha)
+		local now = os.clock()
+		local dt = now - last
+		last = now
+		local elapsed = alpha * total
+		local heights, falling = 0, 0
+		for i, drop in drops do
+			local progress = math.clamp((elapsed - (i - 1) * CUTSCENE.DROP_STAGGER) / CUTSCENE.DROP_TIME, 0, 1)
+			local height = CUTSCENE.DROP_HEIGHT * (1 - eased(progress, Enum.EasingStyle.Bounce))
+			placeAt(drop, drop.Rest + Vector3.yAxis * height)
+			if progress < 1 then
+				heights += height
+				falling += 1
+			end
+			if not drop.Landed and progress >= FIRST_BOUNCE then
+				drop.Landed = true
+				playSound(CUTSCENE.LAND_SOUND)
+				JuiceDirector.Shake(CUTSCENE.LAND_SHAKE)
+				Effects.Burst(drop.Rest.Position, CUTSCENE.DUST_COLOR, CUTSCENE.DUST_PARTICLES)
+			end
+		end
+		local goal = centre + Vector3.yAxis * (if falling > 0 then heights / falling else 0)
+		aim = aim:Lerp(goal, math.min(1, CUTSCENE.FOLLOW_SPEED * dt))
+		cameraTarget = CFrame.lookAt(cameraPosition, aim)
+	end) then
+		return
+	end
+
+	-- 3. A beat on the cages, then back to the player.
+	task.wait(CUTSCENE.HOLD_TIME)
+	if session ~= mySession then
+		return
+	end
+	local landedView = cameraTarget :: CFrame
+	if not animate(mySession, CUTSCENE.RETURN_TIME, function(alpha)
+		cameraTarget = landedView:Lerp(startCFrame, eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+	end) then
+		return
+	end
+	releaseCamera()
+	unlockMovement()
+
+	for index, drop in drops do
+		local prompt = drop.Prompt
+		if not prompt then
+			continue
+		end
+		local _, size = drop.Cage:GetBoundingBox()
+		prompt.ActionText = OPEN.PROMPT_TEXT
+		prompt.ObjectText = AnimalsConfig.GetDisplayName(drop.Info.Animal, drop.Info.Size)
+		prompt.MaxActivationDistance = math.max(size.X, size.Z) / 2 + OPEN.PROMPT_RANGE
+		prompt.Enabled = true
+		prompt.Triggered:Connect(function()
+			if session == mySession then
+				open(mySession, id, index)
+			end
+		end)
+	end
+end
+
+function CagesController.Start()
+	Net:Connect(RemoteConfig.Cages.Dropped.Name, function(id: string, cages: { Shown })
+		if typeof(id) == "string" and typeof(cages) == "table" then
+			onDropped(id, cages)
+		end
+	end)
+end
+
+return CagesController

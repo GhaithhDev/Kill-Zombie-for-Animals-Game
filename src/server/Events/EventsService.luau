@@ -3,7 +3,7 @@
 
 	Owns every running event: which ones are active, when each ends, and the
 	environment/lighting each one brings with it. The gameplay of an event
-	lives in its own module next to this one (<Id>Event.luau, e.g. UFOEvent),
+	lives in its own module next to this one (<Id>Event.luau),
 	which this service drives through StartEvent(eventData) /
 	UpdateEvent(secondsLeft) / StopEvent(). Those modules are still picked up
 	by the bootstrap like any other service, so their .Start(Services) stays a

@@ -3,34 +3,32 @@ local BigNumber = require(game.ReplicatedStorage.Shared.Modules.BigNumber)
 local Template = {
 	Cash = BigNumber.New( 0),
 
-	InventoryEggs = {},
-	GrowingEggs = {},
+	-- [animalId] = { AnimalName, Size } (AnimalsConfig.SIZES), in the
+	-- backpack and placed in the base respectively.
 	InventoryAnimals = {},
 	BaseAnimals = {},
 
-	TreadmillLevel = 1,
 	BaseLevel = 1,
-
-	Speed = 1,
 
 	OwnedPasses = {},
 
-	-- "" means nothing equipped - the sentinel TrailsConfig/AurasConfig's
-	-- GetMultiplierForEquipped already treats as a 1x multiplier.
+	-- "" means nothing equipped.
 	EquippedTrail = "",
 	EquippedAura = "",
 
-	-- Same "" sentinel: BatsConfig.Resolve turns it into BatsConfig.DEFAULT_BAT,
-	-- so a player with nothing equipped is holding the Normal Bat.
-	EquippedBat = "",
-
 	DiscoveredAnimals = {},
-	ClaimedIndexRewards = {}, -- keyed by animal name, one Cash/Speed claim each
+	ClaimedIndexRewards = {}, -- keyed by animal name, one Cash claim each
 
 	-- [areaName] = true for every combat area unlocked by clearing the one
 	-- before it (AreasConfig.Order). The first area is always open.
 	UnlockedAreas = {},
 
+	-- The cages from the player's last clear, until they open one: { Id, Area,
+	-- Cages = { { Animal, Size } } }, or {} when there are none (CageService).
+	PendingCages = {},
+
+	-- There is no tutorial yet; the gates that wait for it (offers, auto-opened
+	-- rewards) read this, so it stays true until one is built.
 	TutorialCompleted = true,
 
 	-- Days claimed in the current 7-day cycle (0..7) and os.time() of the last

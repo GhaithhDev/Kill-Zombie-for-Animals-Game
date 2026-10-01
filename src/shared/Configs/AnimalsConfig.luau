@@ -1,295 +1,219 @@
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+--[[
+	AnimalsConfig
 
-local EggsConfig = require(ReplicatedStorage.Shared.Configs.EggsConfig)
+	Every animal: where it drops, how rare it is, what it earns and how big
+	it is. Animals come out of the cages a cleared area drops (CageService):
+	each cage rolls one of its area's animals, weighted by DropChance, and a
+	size (SIZES).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local AnimalsConfig = {}
 
--- Image is a placeholder (rbxassetid://0) for every entry until real asset
--- ids are filled in - used by AnimalIndex's per-animal cards.
-AnimalsConfig.Pets = {
-
-	--GreenFields
-	Chicken = {
-		MoneyPerSecond = 10,
-		HatchesFrom = "Chicken Egg",
-		Image = "rbxassetid://87325198896135",
-	},
-	["Pipi Avocado"] = {
-		MoneyPerSecond = 25,
-		HatchesFrom = "Pipi Avocado Egg",
-		Image = "rbxassetid://102577179201630",
-	},
-	["Pipi Kiwi"] = {
-		MoneyPerSecond = 50,
-		HatchesFrom = "Pipi Kiwi Egg",
-		Image = "rbxassetid://103228762850539",
-	},
-	["CapyBara"] = {
-		MoneyPerSecond = 75,
-		HatchesFrom = "CapyBara Egg",
-		Image = "rbxassetid://88006449559002",
-	},
-	["Raccoon"] = {
-		MoneyPerSecond = 100,
-		HatchesFrom = "Raccoon Egg",
-		Image = "rbxassetid://119216709665047",
-	},
-	["Wolf"] = {
-		MoneyPerSecond = 150,
-		HatchesFrom = "Wolf Egg",
-		Image = "rbxassetid://84573741346069",
-	},
-
-	--WetLands
-	Goose = {
-		MoneyPerSecond = 75,
-		HatchesFrom = "Goose Egg",
-		Image = "rbxassetid://81538692660376",
-	},
-	["Bombardino Crocodilo"] = {
-		MoneyPerSecond = 100,
-		HatchesFrom = "Bombardino Crocodilo Egg",
-		Image = "rbxassetid://115836725179101",
-	},
-	["Bombombini Gusini"] = {
-		MoneyPerSecond = 130,
-		HatchesFrom = "Bombombini Gusini Egg",
-		Image = "rbxassetid://105070264203710",
-	},
-	["Ruota Rana"] = {
-		MoneyPerSecond = 160,
-		HatchesFrom = "Ruota Rana Egg",
-		Image = "rbxassetid://112804643962007",
-	},
-	["Turtle"] = {
-		MoneyPerSecond = 200,
-		HatchesFrom = "Turtle Egg",
-		Image = "rbxassetid://77896801689258",
-	},
-	["Frog"] = {
-		MoneyPerSecond = 300,
-		HatchesFrom = "Frog Egg",
-		Image = "rbxassetid://102958959746423",
-	},
-
-	--SandLands
-	Camel = {
-		MoneyPerSecond = 200,
-		HatchesFrom = "Camel Egg",
-		Image = "rbxassetid://127213290198795",
-	},
-	Elephant = {
-		MoneyPerSecond = 300,
-		HatchesFrom = "Elephant Egg",
-		Image = "rbxassetid://91926676744621",
-	},
-
-	["Fragilo Camilo"] = {
-		MoneyPerSecond = 400,
-		HatchesFrom = "Fragilo Camilo Egg",
-		Image = "rbxassetid://128948529659427",
-	},
-	["Spider"] = {
-		MoneyPerSecond = 500,
-		HatchesFrom = "Spider Egg",
-		Image = "rbxassetid://111495451652785",
-	},
-	["Lirili Larila"] = {
-		MoneyPerSecond = 600,
-		HatchesFrom = "Lirili Larila Egg",
-		Image = "rbxassetid://94784182967894",
-	},
-	Scorpion = {
-		MoneyPerSecond = 1_000,
-		HatchesFrom = "Scorpion Egg",
-		Image = "rbxassetid://117538563028814",
-	},
-
-	--WildWoods
-	Tiger = {
-		MoneyPerSecond = 20_000,
-		HatchesFrom = "Tiger Egg",
-		Image = "rbxassetid://111085165570615",
-	},
-	["Orangutini Ananasini"] = {
-		MoneyPerSecond = 1250,
-		HatchesFrom = "Orangutini Ananasini Egg",
-		Image = "rbxassetid://109207281389294",
-	},
-	["Udin Din Din Dun"] = {
-		MoneyPerSecond = 1500,
-		HatchesFrom = "Udin Din Din Dun Egg",
-		Image = "rbxassetid://93280175698088",
-	},
-	["Pandaccini Bananini"] = {
-		MoneyPerSecond = 2000,
-		HatchesFrom = "Pandaccini Bananini Egg",
-		Image = "rbxassetid://85092789495495",
-	},
-	["Chimpanzini Bananini"] = {
-		MoneyPerSecond = 2500,
-		HatchesFrom = "Chimpanzini Bananini Egg",
-		Image = "rbxassetid://76826047905691",
-	},
-	["Big Foot"] = {
-		MoneyPerSecond = 3000,
-		HatchesFrom = "Big Foot Egg",
-		Image = "rbxassetid://129733658519141",
-	},
-
-	--FrozenLands
-	Yeti = {
-		MoneyPerSecond = 35_000,
-		HatchesFrom = "Yeti Egg",
-		Image = "rbxassetid://75449331235760",
-	},
-	["Frozen Tiger"] = {
-		MoneyPerSecond = 5000,
-		HatchesFrom = "Frozen Tiger Egg",
-		Image = "rbxassetid://70894284061600",
-	},
-	["Polar Bear"] = {
-		MoneyPerSecond = 6000,
-		HatchesFrom = "Polar Bear Egg",
-		Image = "rbxassetid://124354704471847",
-	},
-	["Penguin"] = {
-		MoneyPerSecond = 7000,
-		HatchesFrom = "Penguin Egg",
-		Image = "rbxassetid://86774216290309",
-	},
-	["Frozen Scorpion"] = {
-		MoneyPerSecond = 7500,
-		HatchesFrom = "Frozen Scorpion Egg",
-		Image = "rbxassetid://124159064004322",
-	},
-	["Mammoth"] = {
-		MoneyPerSecond = 8000,
-		HatchesFrom = "Mammoth Egg",
-		Image = "rbxassetid://100738251651463",
-	},
-
-	--LavaLands
-	["Lava Frog"] = {
-		MoneyPerSecond = 12_000,
-		HatchesFrom = "Lava Frog Egg",
-		Image = "rbxassetid://106082372447894",
-	},
-	["Lava Tiger"] = {
-		MoneyPerSecond = 14_000,
-		HatchesFrom = "Lava Tiger Egg",
-		Image = "rbxassetid://121834196012808",
-	},
-	["Lava Spider"] = {
-		MoneyPerSecond = 17_000,
-		HatchesFrom = "Lava Spider Egg",
-		Image = "rbxassetid://73327777476447",
-	},
-	["Lava Scorpion"] = {
-		MoneyPerSecond = 21_000,
-		HatchesFrom = "Lava Scorpion Egg",
-		Image = "rbxassetid://98685978669592",
-	},
-	["Lava Mammoth"] = {
-		MoneyPerSecond = 25_000,
-		HatchesFrom = "Lava Mammoth Egg",
-		Image = "rbxassetid://101969369048339",
-	},
-	["Lava Turtle"] = {
-		MoneyPerSecond = 50_000,
-		HatchesFrom = "Lava Turtle Egg",
-		Image = "rbxassetid://72397733862272",
-	},
-
-	--OceanDepths 
-	["PufferFish"] = {
-		MoneyPerSecond = 32_000,
-		HatchesFrom = "PufferFish Egg",
-		Image = "rbxassetid://94909889668550",
-	},
-	["Trippi Troppie"] = {
-		MoneyPerSecond = 37_000,
-		HatchesFrom = "Trippi Troppie Egg",
-		Image = "rbxassetid://124864347129779",
-	},
-	["Bananita Dolphinita"] = {
-		MoneyPerSecond = 44_000,
-		HatchesFrom = "Bananita Dolphinita Egg",
-		Image = "rbxassetid://70399528718018",
-	},
-	["Tralalero Tralala"] = {
-		MoneyPerSecond = 55_000,
-		HatchesFrom = "Tralalero Tralala Egg",
-		Image = "rbxassetid://87027622531974",
-	},
-	["MantaRay"] = {
-		MoneyPerSecond = 66_000,
-		HatchesFrom = "MantaRay Egg",
-		Image = "rbxassetid://140390660535394",
-	},
-	["Kraken"] = {
-		MoneyPerSecond = 250_000,
-		HatchesFrom = "Kraken Egg",
-		Image = "rbxassetid://136255739772405",
-	},
-
-	--AncientLands
-	["Dodo"] = {
-		MoneyPerSecond = 82_000,
-		HatchesFrom = "Dodo Egg",
-		Image = "rbxassetid://105047309248728",
-	},
-	["Nuclearo Dinossauro"] = {
-		MoneyPerSecond = 96_000,
-		HatchesFrom = "Nuclearo Dinossauro Egg",
-		Image = "rbxassetid://130055527627897",
-	},
-	["Pterodactyl"] = {
-		MoneyPerSecond = 115_000,
-		HatchesFrom = "Pterodactyl Egg",
-		Image = "rbxassetid://73296123570424",
-	},
-	["Stegosaurus"] = {
-		MoneyPerSecond = 140_000,
-		HatchesFrom = "Stegosaurus Egg",
-		Image = "rbxassetid://87355976277581",
-	},
-	["Triceratops"] = {
-		MoneyPerSecond = 170_000,
-		HatchesFrom = "Triceratops Egg",
-		Image = "rbxassetid://111380180638501",
-	},
-	["T-Rex"] = {
-		MoneyPerSecond = 340_000,
-		HatchesFrom = "T-Rex Egg",
-		Image = "rbxassetid://71112767985698",
-	},
+export type Pet = {
+	-- The area whose cages drop it (AreasConfig.Order), also its Index biome.
+	Area: string,
+	Rarity: string,
+	-- Weight against the other animals of its area, not a percentage: Chicken
+	-- at 1 next to Wolf at 0.2 drops five times as often.
+	DropChance: number,
+	-- Cash/s of a Normal one; SIZES[size].Income multiplies it.
+	MoneyPerSecond: number,
+	Image: string,
+	-- Model scale of a Normal one, relative to the model in Assets.Animals
+	-- (1 = as authored). Small, Big and Huge are SIZES[size].Scale times this.
+	NormalScale: number?,
 }
 
--- Reverse lookup built once: which pet a given egg name hatches into.
-AnimalsConfig.PetForEgg = {}
-for animalName, data in AnimalsConfig.Pets do
-	AnimalsConfig.PetForEgg[data.HatchesFrom] = animalName
-end
--- Derived, not stored - the egg a pet HatchesFrom already carries a Rarity
--- (EggsConfig.Eggs), so this is the single source of truth instead of a
--- second, hand-synced Rarity field on the pet itself. Used by AnimalIndex to
--- pick which rarity-specific card/stat template to use for an animal.
+-- Eternal animals drop like the rest, rarer than anything else in their area.
+local ETERNAL_DROP_CHANCE = 0.01
+
+-- Listed per area, most common first.
+AnimalsConfig.Pets = {
+	--GreenFields
+	Chicken = { Area = "GreenFields", Rarity = "Common", DropChance = 1, MoneyPerSecond = 10, Image = "rbxassetid://87325198896135" },
+	["Pipi Avocado"] = { Area = "GreenFields", Rarity = "Common", DropChance = 0.8, MoneyPerSecond = 25, Image = "rbxassetid://102577179201630" },
+	["Pipi Kiwi"] = { Area = "GreenFields", Rarity = "Common", DropChance = 0.6, MoneyPerSecond = 50, Image = "rbxassetid://103228762850539" },
+	CapyBara = { Area = "GreenFields", Rarity = "UnCommon", DropChance = 0.5, MoneyPerSecond = 75, Image = "rbxassetid://88006449559002" },
+	Raccoon = { Area = "GreenFields", Rarity = "UnCommon", DropChance = 0.4, MoneyPerSecond = 100, Image = "rbxassetid://119216709665047" },
+	Wolf = { Area = "GreenFields", Rarity = "Rare", DropChance = 0.2, MoneyPerSecond = 150, Image = "rbxassetid://84573741346069" },
+
+	--WetLands
+	Goose = { Area = "WetLands", Rarity = "Rare", DropChance = 1, MoneyPerSecond = 75, Image = "rbxassetid://81538692660376" },
+	["Bombardino Crocodilo"] = { Area = "WetLands", Rarity = "Rare", DropChance = 0.8, MoneyPerSecond = 100, Image = "rbxassetid://115836725179101" },
+	["Bombombini Gusini"] = { Area = "WetLands", Rarity = "Rare", DropChance = 0.6, MoneyPerSecond = 130, Image = "rbxassetid://105070264203710" },
+	["Ruota Rana"] = { Area = "WetLands", Rarity = "Epic", DropChance = 0.5, MoneyPerSecond = 160, Image = "rbxassetid://112804643962007" },
+	Turtle = { Area = "WetLands", Rarity = "Epic", DropChance = 0.4, MoneyPerSecond = 200, Image = "rbxassetid://77896801689258" },
+	Frog = { Area = "WetLands", Rarity = "Legendary", DropChance = 0.2, MoneyPerSecond = 300, Image = "rbxassetid://102958959746423" },
+
+	--SandLands
+	Camel = { Area = "SandLands", Rarity = "Epic", DropChance = 1, MoneyPerSecond = 200, Image = "rbxassetid://127213290198795" },
+	Elephant = { Area = "SandLands", Rarity = "Legendary", DropChance = 0.8, MoneyPerSecond = 300, Image = "rbxassetid://91926676744621" },
+	["Fragilo Camilo"] = { Area = "SandLands", Rarity = "Legendary", DropChance = 0.6, MoneyPerSecond = 400, Image = "rbxassetid://128948529659427" },
+	Spider = { Area = "SandLands", Rarity = "Mythic", DropChance = 0.5, MoneyPerSecond = 500, Image = "rbxassetid://111495451652785" },
+	["Lirili Larila"] = { Area = "SandLands", Rarity = "Mythic", DropChance = 0.4, MoneyPerSecond = 600, Image = "rbxassetid://94784182967894" },
+	Scorpion = { Area = "SandLands", Rarity = "Cosmic", DropChance = 0.2, MoneyPerSecond = 1_000, Image = "rbxassetid://117538563028814" },
+
+	--WildWoods
+	Tiger = { Area = "WildWoods", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 20_000, Image = "rbxassetid://111085165570615" },
+	["Orangutini Ananasini"] = { Area = "WildWoods", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 1250, Image = "rbxassetid://109207281389294" },
+	["Udin Din Din Dun"] = { Area = "WildWoods", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 1500, Image = "rbxassetid://93280175698088" },
+	["Pandaccini Bananini"] = { Area = "WildWoods", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 2000, Image = "rbxassetid://85092789495495" },
+	["Chimpanzini Bananini"] = { Area = "WildWoods", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 2500, Image = "rbxassetid://76826047905691" },
+	["Big Foot"] = { Area = "WildWoods", Rarity = "Cosmic", DropChance = 0.3, MoneyPerSecond = 3000, Image = "rbxassetid://129733658519141" },
+
+	--FrozenLands
+	Yeti = { Area = "FrozenLands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 35_000, Image = "rbxassetid://75449331235760" },
+	["Frozen Tiger"] = { Area = "FrozenLands", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 5000, Image = "rbxassetid://70894284061600" },
+	["Polar Bear"] = { Area = "FrozenLands", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 6000, Image = "rbxassetid://124354704471847" },
+	Penguin = { Area = "FrozenLands", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 7000, Image = "rbxassetid://86774216290309" },
+	["Frozen Scorpion"] = { Area = "FrozenLands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 7500, Image = "rbxassetid://124159064004322" },
+	Mammoth = { Area = "FrozenLands", Rarity = "Cosmic", DropChance = 0.3, MoneyPerSecond = 8000, Image = "rbxassetid://100738251651463" },
+
+	--LavaLands
+	["Lava Frog"] = { Area = "LavaLands", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 12_000, Image = "rbxassetid://106082372447894" },
+	["Lava Tiger"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.8, MoneyPerSecond = 14_000, Image = "rbxassetid://121834196012808" },
+	["Lava Spider"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.6, MoneyPerSecond = 17_000, Image = "rbxassetid://73327777476447" },
+	["Lava Scorpion"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 21_000, Image = "rbxassetid://98685978669592" },
+	["Lava Mammoth"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.3, MoneyPerSecond = 25_000, Image = "rbxassetid://101969369048339" },
+	["Lava Turtle"] = { Area = "LavaLands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 50_000, Image = "rbxassetid://72397733862272" },
+
+	--OceanDepths
+	PufferFish = { Area = "OceanDepths", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 32_000, Image = "rbxassetid://94909889668550" },
+	["Trippi Troppie"] = { Area = "OceanDepths", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 37_000, Image = "rbxassetid://124864347129779" },
+	["Bananita Dolphinita"] = { Area = "OceanDepths", Rarity = "Cosmic", DropChance = 0.6, MoneyPerSecond = 44_000, Image = "rbxassetid://70399528718018" },
+	["Tralalero Tralala"] = { Area = "OceanDepths", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 55_000, Image = "rbxassetid://87027622531974" },
+	MantaRay = { Area = "OceanDepths", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 66_000, Image = "rbxassetid://140390660535394" },
+	Kraken = { Area = "OceanDepths", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 250_000, Image = "rbxassetid://136255739772405" },
+
+	--AncientLands
+	Dodo = { Area = "AncientLands", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 82_000, Image = "rbxassetid://105047309248728" },
+	["Nuclearo Dinossauro"] = { Area = "AncientLands", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 96_000, Image = "rbxassetid://130055527627897" },
+	Pterodactyl = { Area = "AncientLands", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 115_000, Image = "rbxassetid://73296123570424" },
+	Stegosaurus = { Area = "AncientLands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 140_000, Image = "rbxassetid://87355976277581" },
+	Triceratops = { Area = "AncientLands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 170_000, Image = "rbxassetid://111380180638501" },
+	["T-Rex"] = { Area = "AncientLands", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 340_000, Image = "rbxassetid://71112767985698" },
+} :: { [string]: Pet }
+
+-- Every animal is one of these sizes. Scale multiplies the animal's Normal
+-- model scale; Chance is a weight between sizes (these add up to 100, so they
+-- read as percentages); Income multiplies its MoneyPerSecond and sell value;
+-- Prefix goes in front of its name ("Huge Chicken").
+AnimalsConfig.SIZES = {
+	Small = { Scale = 0.5, Chance = 30, Income = 0.5, Prefix = "Small" },
+	Normal = { Scale = 1, Chance = 45, Income = 1, Prefix = "" },
+	Big = { Scale = 1.5, Chance = 18, Income = 2, Prefix = "Big" },
+	Huge = { Scale = 2, Chance = 7, Income = 4, Prefix = "Huge" },
+}
+AnimalsConfig.SIZE_ORDER = { "Small", "Normal", "Big", "Huge" }
+-- What an animal granted without a size (an admin grant, a fixed reward) is.
+AnimalsConfig.DEFAULT_SIZE = "Normal"
+
+-- How many of an area's rarest animals a reward's RareOdds boosts.
+AnimalsConfig.RARE_ODDS_COUNT = 2
+
 function AnimalsConfig.GetRarity(animalName: string): string?
-	local petConfig = AnimalsConfig.Pets[animalName]
-	local eggConfig = petConfig and EggsConfig.Eggs[petConfig.HatchesFrom]
-	return eggConfig and eggConfig.Rarity
+	local pet = AnimalsConfig.Pets[animalName]
+	return pet and pet.Rarity
 end
 
-function AnimalsConfig.GetMoneyPerSecond(animalName: string): number
-	local petConfig = AnimalsConfig.Pets[animalName]
-	return petConfig and petConfig.MoneyPerSecond
+-- Cash/s of a Normal one, before its size or any boost.
+function AnimalsConfig.GetMoneyPerSecond(animalName: string): number?
+	local pet = AnimalsConfig.Pets[animalName]
+	return pet and pet.MoneyPerSecond
 end
 
--- Spawned animal's uniform scale = (egg's footprint radius / animal
--- template's own footprint radius) * SCALE_MULTIPLIER - keeps its bounding
--- box close to the egg's at the moment it hatches. 1 = exact parity.
-AnimalsConfig.SCALE_MULTIPLIER = 1
+function AnimalsConfig.IsSize(size: any): boolean
+	return typeof(size) == "string" and AnimalsConfig.SIZES[size] ~= nil
+end
+
+function AnimalsConfig.GetIncomeMultiplier(size: string): number
+	local entry = AnimalsConfig.SIZES[size]
+	return if entry then entry.Income else 1
+end
+
+-- The Model:ScaleTo value for this animal at this size.
+function AnimalsConfig.GetModelScale(animalName: string, size: string): number
+	local template = ReplicatedStorage.Shared.Assets.Animals:FindFirstChild(animalName)
+	local authored = if template and template:IsA("Model") then template:GetScale() else 1
+	local pet = AnimalsConfig.Pets[animalName]
+	local entry = AnimalsConfig.SIZES[size] or AnimalsConfig.SIZES[AnimalsConfig.DEFAULT_SIZE]
+	return authored * (pet and pet.NormalScale or 1) * entry.Scale
+end
+
+-- "Huge Chicken", or just "Chicken" for a size without a prefix.
+function AnimalsConfig.GetDisplayName(animalName: string, size: string?): string
+	local entry = size and AnimalsConfig.SIZES[size]
+	return if entry and entry.Prefix ~= "" then `{entry.Prefix} {animalName}` else animalName
+end
+
+function AnimalsConfig.RollSize(): string
+	local total = 0
+	for _, size in AnimalsConfig.SIZE_ORDER do
+		total += AnimalsConfig.SIZES[size].Chance
+	end
+	local roll = math.random() * total
+	for _, size in AnimalsConfig.SIZE_ORDER do
+		roll -= AnimalsConfig.SIZES[size].Chance
+		if roll <= 0 then
+			return size
+		end
+	end
+	return AnimalsConfig.SIZE_ORDER[#AnimalsConfig.SIZE_ORDER]
+end
+
+-- The area's animals, most common first.
+function AnimalsConfig.GetAreaAnimals(area: string): { string }
+	local list = {}
+	for animalName, pet in AnimalsConfig.Pets do
+		if pet.Area == area then
+			table.insert(list, animalName)
+		end
+	end
+	table.sort(list, function(a, b)
+		local petA, petB = AnimalsConfig.Pets[a], AnimalsConfig.Pets[b]
+		if petA.DropChance ~= petB.DropChance then
+			return petA.DropChance > petB.DropChance
+		end
+		return petA.MoneyPerSecond < petB.MoneyPerSecond
+	end)
+	return list
+end
+
+-- The area's `count` rarest animals, rarest first.
+function AnimalsConfig.GetRarest(area: string, count: number): { string }
+	local list = AnimalsConfig.GetAreaAnimals(area)
+	local rarest = {}
+	for i = #list, math.max(1, #list - count + 1), -1 do
+		table.insert(rarest, list[i])
+	end
+	return rarest
+end
+
+-- One of the area's animals, weighted by DropChance; nil for an area with
+-- none. rareOdds (optional, 1 = none) multiplies the weight of its
+-- RARE_ODDS_COUNT rarest animals, for the lucky rewards.
+function AnimalsConfig.RollAnimal(area: string, rareOdds: number?): string?
+	local list = AnimalsConfig.GetAreaAnimals(area)
+	local boosted = if rareOdds and rareOdds ~= 1 then AnimalsConfig.GetRarest(area, AnimalsConfig.RARE_ODDS_COUNT) else {}
+	local function weightOf(animalName: string): number
+		local weight = AnimalsConfig.Pets[animalName].DropChance
+		return if table.find(boosted, animalName) then weight * (rareOdds :: number) else weight
+	end
+	local total = 0
+	for _, animalName in list do
+		total += weightOf(animalName)
+	end
+	local roll = math.random() * total
+	for _, animalName in list do
+		roll -= weightOf(animalName)
+		if roll <= 0 then
+			return animalName
+		end
+	end
+	return list[#list]
+end
 
 -- Wandering: how often (and how quickly) an idle base animal picks a new
 -- spot inside its base and walks there. Wander bounds themselves are derived
@@ -304,20 +228,9 @@ AnimalsConfig.THINK_INTERVAL = 0.5
 AnimalsConfig.LOCOMOTION_STEP = 0.2
 AnimalsConfig.REPATH_DISTANCE = 4
 AnimalsConfig.ARRIVE_EPSILON = 1.5
-
-AnimalsConfig.SHOWCASE_SPIN_STEPS = 4
-AnimalsConfig.SHOWCASE_SPIN_TIME = 3
-AnimalsConfig.SHOWCASE_SPIN_SPEED = 90
--- World-space offset applied to the egg's own center (ExplodeEgg's `center`)
--- to get where the pet actually appears/spins during the showcase - e.g. a
--- positive Y here lifts it higher above where the egg was.
-AnimalsConfig.SHOWCASE_SPIN_POSITION_OFFSET = Vector3.new(0, 0, 0)
-AnimalsConfig.SHOWCASE_ARC_PEAK_HEIGHT = 5
-AnimalsConfig.SHOWCASE_FLIGHT_TIME = 0.6
-AnimalsConfig.SHOWCASE_TARGET_OFFSET = Vector3.new(0, 2, 0) -- roughly torso height, in front of the player - same idea as EggsConfig.CARRY_OFFSET
-AnimalsConfig.SHOWCASE_TRAIL_LIFETIME = 0.35
-AnimalsConfig.SHOWCASE_HIGHLIGHT_FILL_TRANSPARENCY = 0.5
-AnimalsConfig.SHOWCASE_HIGHLIGHT_OUTLINE_TRANSPARENCY = 0
+-- Studs kept clear of the base's edge when placing an animal or picking where
+-- it wanders.
+AnimalsConfig.BASE_EDGE_PADDING = 3
 
 AnimalsConfig.MONEY_POPUP_LIFETIME = 1 -- seconds the "+$X" popup stays visible before it's destroyed
 AnimalsConfig.MONEY_POPUP_RISE_HEIGHT = 9 -- studs it drifts upward (added to the template's own StudsOffset) while fading

@@ -1,8 +1,15 @@
 # Kill Zombies for Animals
 
 An incremental Roblox simulator built on a copy of the Steal an Egg template. Players kill
-zombies in areas to win animals. Rojo serves this repo to the Studio place "Kill Zombie for
-Animals". Simplicity and satisfying juice come first.
+zombies in areas, open a reward cage to win an animal, and place animals in their base to earn
+Cash. Rojo serves this repo to the Studio place "Kill Zombie for Animals". Simplicity and
+satisfying juice come first.
+
+The Steal an Egg systems are gone: eggs, egg guards, the night event (nest reset), bats, the
+treadmill and every Speed stat, pass, pack, boost and reward, the UFO event and the egg tutorial.
+What remains of the template: bases and base upgrades, animals in the base, selling, gifting, the
+Index, trails and auras (cosmetic only), daily/playtime/leave/group rewards, Money2x, money packs,
+the shop and the admin panel.
 
 ## Working rules
 
@@ -14,8 +21,6 @@ Animals". Simplicity and satisfying juice come first.
   length clones a hidden template that was authored in Studio, e.g. `RowTemplate` or `MemberTemplate`.
 - Rojo syncs code only. Studio assets (UI, models in `ReplicatedStorage.Shared.Assets`, parts under
   `Workspace.Functional`) exist only in the place file, which must be saved in Studio.
-- Don't touch the bat feature (`BatsService`, `BatsConfig` and anything around them). It will be
-  removed separately.
 - Placeholder art and models are fine.
 
 ## Code layout
@@ -100,6 +105,36 @@ Animals". Simplicity and satisfying juice come first.
   client's render clock.
 - **Hit checks:** the server checks each target is alive, belongs to the attacker's party, is past
   `HittableAt`, and is within the swing's reach plus `RANGE_TOLERANCE`, measured to its edge.
+- **Enemies hit back (`Combat/EnemyAttacks`, `EnemyAttacksConfig`):** each enemy's `Attacks` (by
+  name) name a `Kind`, a module in `Shared.Combat.EnemyAttacks` holding both halves of that attack
+  (its header documents the interface). `Common/` holds helpers kinds share and isn't a kind:
+  `Melee` (server: nearest member within `Range` of the edge, still in `Range` at the hit) and
+  `WindupGlow` (client: red glow through the wind-up). Kinds: `Animation` (Melee + plays the
+  attack's `Animation`; `Windup` = seconds from the animation's start to its impact), `Lunge`
+  (Melee + leans back, then lunges), `JumpSmash` (leaps at a member within `MaxDistance`, hits
+  everyone within `Radius` of the landing spot; a ground circle fills as it lands; no glow).
+  - **Shared parts:** `EncounterService.tickAttacks` does everything the kinds share. An enemy picks
+    an attack that's off cooldown and whose kind's `Plan` says go (by `Weight`), stops (`Rooted`, so
+    `EnemyBrain` doesn't walk it), and the `EnemyAttack` remote sends the name, times and plan to
+    the party. Each tick the kind's optional `Step` can move it. At `Windup` the kind's `Hits`
+    picks the victims, who take `Damage` and `Knockback` (`KnockbackService`). It walks again after
+    `Recovery` and can reuse the attack after `Cooldown`.
+  - **Client:** `EncounterContext` calls the kind's `Draw` every frame on the render clock.
+  - **Config:** gameplay numbers go on the enemy's attack. Look values come from
+    `EnemyAttacksConfig.Kinds.<Kind>`, and an attack overrides them by setting the same field
+    (`EnemyAttacksConfig.Get`). Unknown kinds, missing fields and unknown animation names stop the
+    game from loading.
+  - **Rules:** only members standing in the area are attacked, and damage doesn't scale with the
+    party. A knocked-down player can't swing (`PlatformStand`). Dying counts as stepping out, so a
+    solo death resets the fight.
+- **Enemy animations (`EnemyAnimations`):** `IdleAnimation` and `WalkAnimation` (AnimationsConfig
+  keys) play on the client: walk while the enemy moves forward faster than
+  `JUICE.WALK_ANIMATION_MIN_SPEED`, idle otherwise. Being shoved doesn't count as walking. Attack
+  animations are loaded with the model so the first one isn't late. Rigs need an `Animator` under an
+  `AnimationController` (no Humanoid). Enemies stand on the model's lowest point, not the root's.
+- **Hurt feedback (`HurtController`, `CombatConfig.HURT`):** any health drop, whatever the source,
+  flashes that character red on every client; for the local player, `Main.HurtCorners` flash too,
+  the camera shakes and a sound plays. Health regenerates through Roblox's default Health script.
 - **Party scaling:** health × (1 + `PARTY_HEALTH_PER_EXTRA_MEMBER` × (members inside − 1)), with
   0.5 per extra member. It updates live and each enemy keeps its health percentage. Enemy count and
   enemy damage don't scale.
@@ -133,6 +168,47 @@ Animals". Simplicity and satisfying juice come first.
 - **Attacks:** telegraph parts are the damage area; the server tests the telegraph's geometry minus
   `TELEGRAPH_EDGE_GRACE`.
 
+### Animals and sizes (`AnimalsConfig`, `AnimalsService`, `InventoryService`)
+
+- **Animals:** each `AnimalsConfig.Pets` entry has its `Area` (the area whose cages drop it, also
+  its Index biome), `Rarity`, `DropChance` (a weight among its area's animals; Eternal ones use
+  `ETERNAL_DROP_CHANCE`, below every other rarity), `MoneyPerSecond` and an optional `NormalScale`.
+- **Sizes:** every animal is Small, Normal, Big or Huge (`AnimalsConfig.SIZES`: model scale ×0.5 /
+  1 / 1.5 / 2 of its Normal size, chance 30/45/18/7, income and sell value ×0.5 / 1 / 2 / 4, and
+  the name prefix). Normal is the model as authored in `Assets.Animals` times `NormalScale`, so a
+  model that's too big or small is fixed in config. Saved animals are `{ AnimalName, Size }` in
+  `InventoryAnimals` (backpack Tools carry `AnimalName`/`Size`/`AnimalId`) and `BaseAnimals`.
+- **Helpers:** `GetModelScale`, `GetDisplayName` ("Huge Chicken"), `GetIncomeMultiplier`,
+  `RollSize`, `GetAreaAnimals`, `RollAnimal(area, rareOdds?)`. Income is
+  `AnimalsService.GetAnimalMoneyPerSecond(player, name, size)`.
+
+### Cages (`CageService`, `CagesController`, `CagesConfig`)
+
+- **Server:** on `EncounterService.Cleared`, every member inside gets `CAGE_COUNT` (3) cages, each
+  a rolled animal and size from that area. They're saved as `PendingCages` until the pick
+  (`Cages.Pick(id, index)`), which grants the animal. A new clear, or joining with cages still
+  saved, opens one of them at random with a toast, so nothing is lost.
+- **Client, all local:** `Cages.Dropped` builds each cage from `Assets.Cage` scaled to fit its
+  animal (`FIT_MARGIN`), with the animal inside and the `StatsGui` label over it, lays them out in
+  front of the player and plays the cutscene (camera looks up, cages fall and bounce, camera
+  follows, then returns; movement locked). Each cage's `OpenPrompt` (on `Assets.Cage.Bottom.
+  PromptPoint`, authored in Studio) opens it: the others shrink away, the picked one pops up bigger
+  and its parts burst on arcs, the animal glows, spins and flies into the player, then a toast.
+  The pick is saved at once; the server grants the animal `CagesConfig.GetOpenTime()` later, as it
+  reaches the player (a picked cage left unopened by leaving is granted on rejoin).
+- The camera is driven through a render step at camera priority, so `JuiceDirector.Shake` still
+  lands on top.
+
+### Rewards and progress
+
+- `PlayerProgress`: `IncomePerSecond` and `BestArea` (furthest unlocked area,
+  `AreaUnlockService.GetBestArea`) size the scaled rewards and money packs.
+- Reward types (`DailyRewardsConfig`): `Cash`, `CashMinutes`, `MoneyBoost`, `Pet` (optional
+  `Size`), `AreaPet` (rolled from the best area, `RareOdds` boosts its rarest animals). Shared by
+  daily, playtime and leave rewards.
+- The Index pays Cash only. The group reward pays Cash. `EventsConfig.Events` is empty (the
+  framework stays for future events).
+
 ### UI in Studio
 
 - `HUD.Encounter`: AreaName, Status (has a UIScale), and BossBar with BossName and
@@ -142,6 +218,8 @@ Animals". Simplicity and satisfying juice come first.
   Players.Empty, LeaveFrame.Leave, DisbandFrame.Disband.
 - `Main.Frames.PartyInvite`: cloned from AcceptGift, with `NoBlur` and `KeepHUD` set.
 - `HUD.WorldBoss`: Invite, BossBar, Leaderboard, Leave, Result.
+- `Main.HurtCorners`: four red corner ImageLabels, hidden, cloned from the user's
+  `Main_Backup.DangerCorners`.
 
 ## How to add things
 
@@ -149,9 +227,14 @@ Animals". Simplicity and satisfying juice come first.
   `CanQuery` and `CanTouch` off, transparent, its front (+Z) side at the entrance) and an
   `AreasConfig.Items` entry with the same name, then add it to `AreasConfig.Order`. An area with no
   part, no waves, or no place in the order gets a warning at start.
-- **Enemy or boss:** add a model to `Assets.Enemies` (anchored `PrimaryPart` with the body welded to
-  it, `CanCollide` off) and an `EnemiesConfig.Items` entry. Bosses usually set `Radius` and a low
-  `KnockbackTaken`.
+- **Enemy or boss:** add a model to `Assets.Enemies` (anchored `PrimaryPart`, the body welded or
+  jointed to it, `CanCollide` off; a rig gets an `AnimationController` with an `Animator`, not a
+  Humanoid) and an `EnemiesConfig.Items` entry with its `IdleAnimation`/`WalkAnimation` and
+  `Attacks`. A melee attack's `Range` must reach past its `StopDistance`. Bosses usually set
+  `Radius`, a low `KnockbackTaken` and attack `Knockback`.
+- **Enemy attack kind:** add a module under `Combat/EnemyAttacks` with `Plan` and `Hits` (server),
+  `Draw` (client) and optionally `Step`, `Stop` and `Validate`, and its look values under
+  `EnemyAttacksConfig.Kinds`. Reuse `Common/` helpers rather than copying them.
 - **Weapon:** add a model to `Assets.Weapons` and a `WeaponsConfig.Items` entry, then add it to
   `WeaponsConfig.Order`.
 - **Fire mode:** add a module under `Combat/FireModes` whose `Build` returns a query (`CFrame` and
@@ -160,20 +243,23 @@ Animals". Simplicity and satisfying juice come first.
 
 ## Hooks waiting for future features
 
-- **Cages and rewards:** connect to `EncounterService.Cleared(areaName, players)`. Each player who
-  was inside gets their own local 3-cage reward, even one who arrived at the very end. Unlocking
-  the next area already happens on clear and stays there.
+- **Tutorial:** none yet. `TutorialCompleted` stays true; the offer and auto-open gates read it.
+  `ObjectiveIndicatorController` and `UIHighlightController` are kept for one.
 - **Battle button:** teleports the player to their best unlocked area (`AreaUnlockService.IsUnlocked`
   along `AreasConfig.Order`).
-- **Zombie attacks on players:** not built. They belong on the server, in `EncounterService`'s tick.
 - **More waves and spawning:** count could scale per wave by members inside when the wave spawns.
 - **Still out of scope:** other fire modes (hitscan, projectile, flamethrower), boss health scaling.
+- **World boss attacks** (Swipe, Slam in `WorldBossService`) are their own system; the user chose to
+  leave them off `EnemyAttacks` for now.
 
 ## Known issues and gotchas
 
-- **Night event conflicts with area fights:** Steal an Egg's `NestResetService` teleports every
-  player out of the animal areas and raises a barrier, which ends everyone's area fights. Not
-  resolved yet; ask the user before changing it.
+- **Big animal models:** with `NormalScale` 1, large models (T-Rex, Kraken, Mammoth, Elephant)
+  give huge cages and base animals. Tune `NormalScale` per animal.
+- **Walk speed** is `StarterPlayer.CharacterWalkSpeed` (50, what Speed 1 used to give).
+- **Leftovers kept on purpose:** `StarterGui.Main_Backup` and the egg/bat backups in `ServerStorage`
+  are the user's and untouched. Sounds named after eggs (`EggExplosion`, `EggCracking`) are still in
+  use by cages, weapons and the world boss.
 - **`MoveTo` gets cancelled:** while a weapon faces a target, `WeaponController` sets the root
   CFrame every frame, which cancels `Humanoid:MoveTo`. Keyboard and gamepad input are fine;
   click-to-move would break.
@@ -190,7 +276,11 @@ Animals". Simplicity and satisfying juice come first.
 - Equip a Tool from the Backpack to stop a player attacking while you watch health.
 - Requiring a service from the MCP returns a separate copy of the module, not the running one.
   Observe by listening to remotes in each window instead (keep logs in `_G`).
-- The night event (see Known issues) can disrupt test runs.
+- If Rojo stops syncing (it quit once when whole folders were deleted), restart `rojo serve` and
+  have the user press Connect in the Rojo plugin; Studio keeps running the stale scripts until then.
+- A timed-out `start_stop_play` can leave the MCP plugin stuck ("Start play hasn't finished yet");
+  have the user press Play themselves.
+- `ProximityPrompt:InputHoldBegin()` / `InputHoldEnd()` trigger a prompt from a client execute.
 - Studio API access is off, so profiles load from the template and never save. Anything that must
   survive a rejoin (like `UnlockedAreas`) can only be checked with API access on or in a live server.
 - To see a client-only effect without playing it through, fire its remote from the Server window

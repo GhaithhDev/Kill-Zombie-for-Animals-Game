@@ -9,9 +9,6 @@
 	equips it on the spot, through the same pass-granted hook that refreshes
 	the "!"; the Equip button then toggles it off/on as before.
 
-	Each equipped item also multiplies Speed gained on the treadmill; see
-	GetSpeedMultiplier, consumed by TreadmillService.TickSpeedGain.
-
 	Also registers the cheapest unowned trail and aura with
 	AffordabilityService (keys "Trail"/"Aura"), which fires the "You can now
 	buy a new trail/aura!" toasts and drives the "!" over the Hub's Aura &
@@ -35,7 +32,6 @@ local AffordabilityService = require(ServerScriptService.Server.Currency.Afforda
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 local MonetizationService = require(ServerScriptService.Server.Monetization.MonetizationService)
 local PainPointOffersService = require(ServerScriptService.Server.Monetization.PainPointOffersService)
-local TutorialService = require(ServerScriptService.Server.Tutorial.TutorialService)
 
 local TRAIL_ASSETS = ReplicatedStorage.Shared.Assets.Trails
 local AURA_ASSETS = ReplicatedStorage.Shared.Assets.Auras
@@ -105,7 +101,6 @@ local function getStatus(player: Player)
 				Id = id,
 				Name = item.Name,
 				CashCost = item.CashCost,
-				Multiplier = item.Multiplier,
 				Owned = MonetizationService.OwnsPass(player, gamePassCategory, id),
 			})
 		end
@@ -232,16 +227,6 @@ local function applyEquippedVisuals(player: Player)
 	end
 end
 
--- Combined Speed-gain multiplier from the equipped trail and aura. The two
--- stack multiplicatively, matching how TreadmillService.TickSpeedGain already
--- composes the speed pass and server boost. Both config helpers return 1 for
--- "" (nothing equipped) or an unknown id, so this is 1 by default.
-function TrailsAndAurasService.GetSpeedMultiplier(player: Player): number
-	local equippedTrail = DataManager.Get(player, "EquippedTrail") or ""
-	local equippedAura = DataManager.Get(player, "EquippedAura") or ""
-	return TrailsConfig.GetMultiplierForEquipped(equippedTrail) * AurasConfig.GetMultiplierForEquipped(equippedAura)
-end
-
 -- Sets the category's equipped id ("" = nothing) and redraws the character.
 -- Shared by the shop's Equip button and the auto-equip on purchase; callers
 -- check ownership first.
@@ -301,13 +286,12 @@ function TrailsAndAurasService.Start(Services)
 
 	-- One hook per item covers both onBuyWithCash's GrantPass and a Robux
 	-- grant out of ProcessReceipt, so a new item is worn straight away either
-	-- way, the "!" moves on to the next item either way (and a trail counts for
-	-- the tutorial's BuyTrail step either way too). Equip runs first: it doesn't
+	-- way, and the "!" moves on to the next item either way. Equip runs first: it doesn't
 	-- yield once the profile is loaded, so a Cash purchase's reply already
 	-- reports the item as equipped and the shop's refresh shows it that way.
 	-- entry.Key doubles as the remote category name getEquippedKey takes.
 	for _, entry in {
-		{ Key = "Trail", Message = "You can now buy a new trail!", Config = TrailsConfig, GamePassCategory = "Trails", TutorialSection = "BuyTrail" },
+		{ Key = "Trail", Message = "You can now buy a new trail!", Config = TrailsConfig, GamePassCategory = "Trails" },
 		{ Key = "Aura", Message = "You can now buy a new aura!", Config = AurasConfig, GamePassCategory = "Auras" },
 	} do
 		AffordabilityService.Register(entry.Key, entry.Message, function(player)
@@ -317,9 +301,6 @@ function TrailsAndAurasService.Start(Services)
 			MonetizationService.RegisterPassGrantedHandler(entry.GamePassCategory, id, function(player)
 				setEquipped(player, entry.Key, id)
 				AffordabilityService.Refresh(player, entry.Key)
-				if entry.TutorialSection then
-					TutorialService.CompleteSection(player, entry.TutorialSection)
-				end
 			end)
 		end
 	end

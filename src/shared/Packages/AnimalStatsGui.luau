@@ -32,7 +32,8 @@ local ROOT_NAME = "StatsGuiRoot"
 -- attaching must lift the returned root out first - it is a real part and it
 -- counts towards the model's bounding box.
 --
--- `model` is the animal, measured for where the billboard sits.
+-- `model` is the animal, measured for where the billboard sits. `size`
+-- (AnimalsConfig.SIZES) goes in front of its name.
 --
 -- `rateSource` is the instance carrying the MoneyPerSecond attribute the Rate
 -- label tracks: the model itself for a base animal, the Tool for a held one -
@@ -43,9 +44,9 @@ local ROOT_NAME = "StatsGuiRoot"
 -- Callers that already resolved a fallback for a template with no PrimaryPart
 -- set (InventoryService.BuildAnimalModel takes HumanoidRootPart) pass it, so
 -- the weld can't come out with a nil Part0 and let the billboard drift off.
-function AnimalStatsGui.Attach(model: Model, animalName: string, rateSource: Instance, anchorPart: BasePart?): Part
+function AnimalStatsGui.Attach(model: Model, animalName: string, size: string, rateSource: Instance, anchorPart: BasePart?): Part
 	local newStatsGui = ReplicatedStorage.Shared.Assets.BillBoards.StatsGui:Clone()
-	newStatsGui.Frame.AnimalName.Text = animalName
+	newStatsGui.Frame.AnimalName.Text = AnimalsConfig.GetDisplayName(animalName, size)
 	local rarity = AnimalsConfig.GetRarity(animalName)
 	newStatsGui.Frame.Rarity.Text = rarity
 	ReplicatedStorage.Shared.Assets.Gradients[rarity]:Clone().Parent = newStatsGui.Frame.Rarity

@@ -86,6 +86,12 @@ EncounterConfig.JUICE = {
 	WAVE_SOUND = "Info",
 	BOSS_SOUND = "Boss Stomp",
 	CLEARED_SOUND = "Win",
+
+	-- An enemy plays its WalkAnimation while it moves faster than this (studs
+	-- per second) and its IdleAnimation otherwise. Its animations blend in
+	-- and out over ANIMATION_FADE_TIME.
+	WALK_ANIMATION_MIN_SPEED = 1.5,
+	ANIMATION_FADE_TIME = 0.15,
 }
 
 return EncounterConfig

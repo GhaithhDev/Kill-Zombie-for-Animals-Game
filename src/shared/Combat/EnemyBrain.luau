@@ -3,7 +3,9 @@
 
 	Moves a group of enemies one step: each walks toward the nearest target
 	until StopDistance, spreads out from the others, rides out any knockback,
-	stays inside its bounds and faces where it's going.
+	stays inside its bounds and faces where it's going. One that's Rooted (it's
+	attacking) doesn't walk, but still turns to face its target and can be
+	pushed.
 
 	Pure math on positions, flat on the ground plane: no parts, no physics, no
 	raycasts. The server runs it for encounters (EncounterService) and clients
@@ -24,7 +26,8 @@ export type Bounds = {
 	Margin: number,
 }
 
-local function clampToBounds(position: Vector3, bounds: Bounds): Vector3
+-- The nearest point to `position` inside the bounds (minus the margin).
+function EnemyBrain.ClampToBounds(position: Vector3, bounds: Bounds): Vector3
 	local localPosition = bounds.CFrame:PointToObjectSpace(position)
 	local halfX = math.max(0, bounds.Size.X / 2 - bounds.Margin)
 	local halfZ = math.max(0, bounds.Size.Z / 2 - bounds.Margin)
@@ -40,8 +43,8 @@ local function clampToBounds(position: Vector3, bounds: Bounds): Vector3
 end
 
 -- Each enemy needs: Alive, Position (Vector3), Config (EnemiesConfig entry),
--- Knockback (Vector3) and Facing (flat unit Vector3). `targets` are the
--- positions enemies may chase; with none, they stand still.
+-- Knockback (Vector3) and Facing (flat unit Vector3), and may set Rooted.
+-- `targets` are the positions enemies may chase; with none, they stand still.
 function EnemyBrain.Step(enemies: { any }, targets: { Vector3 }, dt: number, bounds: Bounds?)
 	for _, enemy in enemies do
 		if not enemy.Alive then
@@ -61,7 +64,7 @@ function EnemyBrain.Step(enemies: { any }, targets: { Vector3 }, dt: number, bou
 		local velocity = Vector3.zero
 		local toTarget = if nearest then (nearest - position) * FLAT else Vector3.zero
 		local reach = config.StopDistance + (config.Radius or 0)
-		if nearest and nearestDistance > reach then
+		if nearest and nearestDistance > reach and not enemy.Rooted then
 			velocity = toTarget.Unit * config.WalkSpeed
 		end
 
@@ -84,7 +87,7 @@ function EnemyBrain.Step(enemies: { any }, targets: { Vector3 }, dt: number, bou
 
 		local nextPosition = position + velocity * dt
 		if bounds then
-			nextPosition = clampToBounds(nextPosition, bounds)
+			nextPosition = EnemyBrain.ClampToBounds(nextPosition, bounds)
 		end
 		enemy.Position = nextPosition
 

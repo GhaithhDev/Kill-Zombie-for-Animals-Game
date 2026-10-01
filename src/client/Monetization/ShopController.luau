@@ -2,11 +2,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MarketplaceService = game:GetService("MarketplaceService")
 local TweenService = game:GetService("TweenService")
-local Workspace = game:GetService("Workspace")
 
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local MonetizationConfig = require(ReplicatedStorage.Shared.Configs.MonetizationConfig)
-local SpeedBoostConfig = require(ReplicatedStorage.Shared.Configs.SpeedBoostConfig)
 local BoostPassesConfig = require(ReplicatedStorage.Shared.Configs.BoostPassesConfig)
 local PacksConfig = require(ReplicatedStorage.Shared.Configs.PacksConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
@@ -20,12 +18,8 @@ local LocalPlayer = Players.LocalPlayer
 local ShopController = {}
 
 -- ShopButtons/ListLayout entry -> the ScrollingFrame section it jumps to.
--- ServerBoost has no button of its own; it's part of the Boosts group and sits
--- directly below x2 SpeedFrame.
 local SECTION_BUTTONS = {
-	{ ButtonName = "BoostsButton", SectionName = "x2 SpeedFrame" },
 	{ ButtonName = "GamePasses", SectionName = "GamepassesFrame" },
-	{ ButtonName = "SpeedButton", SectionName = "PurchaseSpeedFrame" },
 	{ ButtonName = "Money", SectionName = "PurchaseMoneyFrame" },
 }
 
@@ -47,77 +41,10 @@ local function tryShowLivePrice(label: TextLabel?, productId: number)
 	end)
 end
 
--- DevProducts.SpeedBoost is a plain array, positionally matched to
--- SpeedBoostConfig (index 1 <-> SpeedBoostConfig[1], etc.) rather than keyed by
--- duration - configIndex is SpeedBoostConfig's own iteration index, passed
--- straight through from Start()'s loop.
-local function wireTier(frame: Frame, item: SpeedBoostConfig.BoostEntry, configIndex: number)
-
-	local buyFrame = frame:FindFirstChild("Buy")
-	local buyButton = buyFrame and buyFrame:FindFirstChildOfClass("TextButton")
-	if not buyButton then return end
-
-	buyButton.Activated:Connect(function()
-		print("Requesting SpeedBoost for duration: " .. item.DurationMinutes)
-		Net:RemoteEvent("RequestSpeedBoost"):FireServer(item.DurationMinutes)
-	end)
-
-	local speedBoostProducts = MonetizationConfig.DevProducts.SpeedBoost
-	local productId = speedBoostProducts and speedBoostProducts[configIndex]
-	if productId and productId ~= 0 then
-		tryShowLivePrice(buyButton:FindFirstChildOfClass("TextLabel"), productId)
-	end
-end
-
-local function wireServerBoost(scrollingFrame: Frame)
-	local background = scrollingFrame:WaitForChild("ServerBoost"):WaitForChild("Background")
-	local nextTierLabel = background:WaitForChild("NextTierLabel")
-	local currentTierLabel = background:WaitForChild("left")
-	local buyFrame = background:WaitForChild("Buy")
-	local buyButton = buyFrame:FindFirstChildOfClass("TextButton")
-	local priceLabel = buyButton and buyButton:FindFirstChildOfClass("TextLabel")
-
-	local lastPricedProductId: number? = nil
-
-	local function updateUI()
-		local currentMultiplier = Workspace:GetAttribute("ServerBoostMultiplier") or 1
-		local nextMultiplier = Workspace:GetAttribute("ServerBoostNextTierMultiplier")
-
-		currentTierLabel.Text = `{currentMultiplier}x`
-
-		if nextMultiplier then
-			nextTierLabel.Text = `{nextMultiplier}x`
-
-			local nextLevel = nextMultiplier / 2
-			local serverBoostProducts = MonetizationConfig.DevProducts.ServerBoost
-			local productId = serverBoostProducts and serverBoostProducts[nextLevel]
-			if priceLabel and productId and productId ~= 0 and productId ~= lastPricedProductId then
-				lastPricedProductId = productId
-				tryShowLivePrice(priceLabel, productId)
-			end
-		else
-			nextTierLabel.Text = "Max"
-			if priceLabel then
-				priceLabel.Text = "Max"
-			end
-		end
-	end
-
-	updateUI()
-	Workspace:GetAttributeChangedSignal("ServerBoostMultiplier"):Connect(updateUI)
-	Workspace:GetAttributeChangedSignal("ServerBoostNextTierMultiplier"):Connect(updateUI)
-
-	if buyButton then
-		buyButton.Activated:Connect(function()
-			Net:RemoteEvent("RequestServerBoost"):FireServer()
-		end)
-	end
-end
-
--- PurchaseMoneyFrame and PurchaseSpeedFrame are structurally identical (down to
--- both reusing the "MoneyPacks" folder name), so one function drives both.
+-- A pack section (PurchaseMoneyFrame): its tiles live in a "MoneyPacks"
+-- folder, one per PacksConfig entry.
 -- PacksConfig.GetAmount is the source of truth for the amount: packs scale with
--- the player's income / treadmill rate, so the labels are redrawn from the
+-- the player's income, so the labels are redrawn from the
 -- published PlayerProgress whenever it changes, and PacksService grants the
 -- same figure - the two can't drift.
 local function wirePackSection(sectionFrame: Frame, entries, productIds, packType: string, prefix: string)
@@ -214,7 +141,7 @@ local function wireGamepasses(scrollingFrame: Frame)
 
 	-- These passes are Developer Products used as one-time unlocks (see
 	-- MonetizationService.processReceipt), so the product-purchase signal is the
-	-- right one here - the same one SpeedPassController listens on.
+	-- right one here.
 	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, _productId, isPurchased)
 		if isPurchased and userId == LocalPlayer.UserId then
 			refresh()
@@ -270,29 +197,12 @@ function ShopController.Start()
 	local shopFrame = UIRef.Await({ "Main", "Frames", "Shop" })
 	local scrollingFrame = shopFrame:WaitForChild("ScrollingFrame")
 
-	local x2SpeedFrame = scrollingFrame:WaitForChild("x2 SpeedFrame")
-	local background = x2SpeedFrame:WaitForChild("Background")
-
-	for index, item in SpeedBoostConfig do
-		local tierFrame = background:FindFirstChild(`Tier{index}`)
-		wireTier(tierFrame, item, index)
-	end
-
-	wireServerBoost(scrollingFrame)
-
 	wirePackSection(
 		scrollingFrame:WaitForChild("PurchaseMoneyFrame"),
 		PacksConfig.Money,
 		MonetizationConfig.DevProducts.MoneyPack,
 		"Money",
 		"$"
-	)
-	wirePackSection(
-		scrollingFrame:WaitForChild("PurchaseSpeedFrame"),
-		PacksConfig.Speed,
-		MonetizationConfig.DevProducts.SpeedPack,
-		"Speed",
-		"+"
 	)
 
 	wireGamepasses(scrollingFrame)

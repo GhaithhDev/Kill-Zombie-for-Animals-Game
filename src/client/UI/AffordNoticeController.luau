@@ -7,10 +7,10 @@
 	(published by the server's AffordabilityService) is set, and popped in
 	again whenever one of them changes to a new target.
 
-	Attach(anchor, keys, side) is the reusable piece - TreadmillController and
-	PlotUpgradeController call it on their client-cloned plot signs, Start()
-	calls it on the two Hub shop signs. Sizing follows GuardAlertController's
-	findings: BillboardGui Size.Scale is plain studs whatever it's adorned to,
+	Attach(anchor, keys, side) is the reusable piece - PlotUpgradeController
+	calls it on its client-cloned plot sign, Start() calls it on the Hub's
+	Aura & Trail Shop sign. BillboardGui Size.Scale is plain studs whatever
+	it's adorned to,
 	so each caller passes the side length that suits its anchor, and the mark
 	is lifted by the anchor's world-space half-height (its axis-aligned extent,
 	not Size.Y - the plot signs are rotated) plus a gap plus half the mark.
@@ -19,8 +19,7 @@
 	so it goes away with the sign clone (ClearSetup) or with the anchor
 	streaming out, and the Trove attached to it drops the attribute listeners
 	at the same time. The Hub anchors are re-attached whenever they stream
-	back in - the same rebuild-on-appear pattern GuardAlertController uses for
-	guard roots.
+	back in.
 ]]
 
 --//Services

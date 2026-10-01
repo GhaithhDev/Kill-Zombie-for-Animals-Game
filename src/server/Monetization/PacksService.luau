@@ -1,11 +1,9 @@
 --[[
 	PacksService
 
-	Sells the Shop's one-shot Money and Speed packs (Shop.ScrollingFrame's
-	PurchaseMoneyFrame / PurchaseSpeedFrame). Both sections are structurally
-	identical, so one service drives both off PacksConfig, whose lists are
-	positionally matched to MonetizationConfig.DevProducts.MoneyPack/SpeedPack
-	the same way SpeedBoostConfig matches DevProducts.SpeedBoost.
+	Sells the Shop's one-shot Money packs (Shop.ScrollingFrame's
+	PurchaseMoneyFrame) off PacksConfig, whose list is positionally matched to
+	MonetizationConfig.DevProducts.MoneyPack.
 
 	The client only ever sends a section name and an index - the granted amount
 	is worked out server-side at fulfilment (PacksConfig.GetAmount against the
@@ -21,7 +19,6 @@ local MonetizationConfig = require(ReplicatedStorage.Shared.Configs.Monetization
 local PacksConfig = require(ReplicatedStorage.Shared.Configs.PacksConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
-local DataManager = require(ServerScriptService.Server.Data.Manager)
 local MonetizationService = require(ServerScriptService.Server.Monetization.MonetizationService)
 
 local PacksService = {}
@@ -30,22 +27,14 @@ local PacksService = {}
 -- the same way IndexService takes both of these - avoids a require cycle.
 local CurrencyService
 local RewardsService
-local TreadmillService
 
 local function grantMoneyPack(player: Player, amount: number)
 	CurrencyService.Add(player, amount)
 	Notify.Send(player, "success", `+{NumberFormat.Format(amount)} Cash!`)
 end
 
-local function grantSpeedPack(player: Player, amount: number)
-	DataManager.Add(player, "Speed", amount)
-	TreadmillService.ApplySpeed(player)
-	Notify.Send(player, "success", `+{NumberFormat.Format(amount)} Speed!`)
-end
-
 local SECTIONS = {
 	Money = { Entries = PacksConfig.Money, ProductsKey = "MoneyPack", Grant = grantMoneyPack },
-	Speed = { Entries = PacksConfig.Speed, ProductsKey = "SpeedPack", Grant = grantSpeedPack },
 }
 
 local function onRequestPackPurchase(player: Player, packType: string, index: number)
@@ -74,7 +63,6 @@ end
 function PacksService.Start(Services)
 	CurrencyService = Services.CurrencyService
 	RewardsService = Services.RewardsService
-	TreadmillService = Services.TreadmillService
 
 	for packType, section in SECTIONS do
 		local products = MonetizationConfig.DevProducts[section.ProductsKey]

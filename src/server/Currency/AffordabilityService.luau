@@ -2,8 +2,8 @@
 	AffordabilityService
 
 	One place that answers "did this player just become able to afford the next
-	thing feature X sells?" so the features themselves (treadmill/base upgrades,
-	the axe shop, trails, auras) don't each reimplement the edge-triggering.
+	thing feature X sells?" so the features themselves (base upgrades,
+	trails, auras) don't each reimplement the edge-triggering.
 
 	A feature registers a key, its toast message and a getNext(player) that
 	returns the id and Cash cost of the next thing it could sell that player
@@ -13,9 +13,8 @@
 	nothing is) - AffordNoticeController turns that into the "!" billboards.
 
 	The info toast fires only when a *cash change* makes a new target
-	affordable, and only once the tutorial is done: its shop steps hand the
-	player exactly the item's cost (TutorialService), so the toast would just
-	repeat what the banner already says. The other two evaluation paths are
+	affordable, and only once the tutorial is done (a tutorial that hands the
+	player an item's cost would make the toast repeat its own banner). The other two evaluation paths are
 	deliberately silent:
 	  * join - the marks show, but five toasts stacking on spawn is noise;
 	  * Refresh - a feature just changed its own state (level went up, an item

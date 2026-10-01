@@ -22,16 +22,14 @@ local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 
 --//Services
 local DataManager = require(ServerScriptService.Server.Data.Manager)
-local TutorialService = require(ServerScriptService.Server.Tutorial.TutorialService)
 local RewardsService
 
 local DailyRewardsService = {}
 
--- The concrete egg / pet each AreaEgg / AreaPet day will pay, decided up front
--- so the card can show exactly what is coming. Session-only: a new join
--- re-rolls every day still unclaimed in the cycle. Only the area kinds appear
--- here - Cash and Speed days stay scaled and are resolved client-side against
--- PlayerProgress.
+-- The concrete pet each AreaPet day will pay, decided up front so the card can
+-- show exactly what is coming. Session-only: a new join re-rolls every day
+-- still unclaimed in the cycle. Only AreaPet days appear here - Cash days stay
+-- scaled and are resolved client-side against PlayerProgress.
 local rolled: { [Player]: { [number]: DailyRewardsConfig.DailyReward } } = {}
 
 -- Single source of truth for "where is this player in the cycle", used by
@@ -61,7 +59,7 @@ local function getState(player: Player)
 end
 
 local function isAreaReward(reward: DailyRewardsConfig.DailyReward): boolean
-	return reward.Type == "AreaEgg" or reward.Type == "AreaPet"
+	return reward.Type == "AreaPet"
 end
 
 -- (Re)rolls every area day still ahead of the player in this cycle, from the
@@ -107,8 +105,7 @@ local function getStatus(player: Player)
 	end
 	local state = getState(player)
 	-- Sent as a plain array; sparse numeric keys don't survive the remote. Only
-	-- the name travels - the client already knows from the config whether a day
-	-- is an egg or a pet.
+	-- the name travels - the client knows from the config that the day is a pet.
 	local rolledDays = {}
 	for day, reward in rolled[player] or {} do
 		table.insert(rolledDays, { Day = day, Name = reward.Name })
@@ -161,7 +158,6 @@ local function claim(player: Player, day: any): boolean
 
 	Notify.Send(player, "success", `Day {day} reward claimed: {label}!`)
 	Net:RemoteEvent(RemoteConfig.Notifications.Confetti.Name):FireClient(player)
-	TutorialService.CompleteSection(player, "DailyReward")
 	return true
 end
 
