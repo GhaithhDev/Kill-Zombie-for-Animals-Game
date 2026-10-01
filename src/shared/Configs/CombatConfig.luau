@@ -45,13 +45,4 @@ CombatConfig.CORPSE_TIME = 0.35
 -- blade along the Handle's +Y, which the grip attachment points forward.
 CombatConfig.DEFAULT_GRIP = CFrame.identity
 
--- Studio-only test spawns.
-CombatConfig.TEST_ENCOUNTER = {
-	Enemy = "TestZombie",
-	Count = 3,
-	MinRadius = 18,
-	MaxRadius = 28,
-	SpawnSpacing = 0.15,
-}
-
 return CombatConfig

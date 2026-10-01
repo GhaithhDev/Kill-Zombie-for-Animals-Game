@@ -82,6 +82,7 @@ function SessionTimeController.Start()
 			-- Hidden until the tutorial is done, so it doesn't compete with the
 			-- tutorial's own prompts.
 			label.Visible = soonestPrefix ~= nil and PlayerDataClient.Get("TutorialCompleted") == true
+			label.Visible = false -- Disabled feature for now
 			if soonestPrefix then
 				local text = `{soonestPrefix} in {FormatCountdown(soonestAt - now)}`
 				label.Text = text

@@ -13,7 +13,8 @@
 	            in the arena is sent back to where they joined from
 
 	The arena is sealed: the Join button is the only way in, and the Leave
-	button or dying are the only ways out. Joining abandons any solo encounter.
+	button or dying are the only ways out. Joining teleports the player out of
+	any area fight, which ends it if no party member is left inside.
 
 	A participant's swing arrives as one record per hit. WeaponValidator decides
 	whether the swing could have happened, then this checks the player is
@@ -48,7 +49,6 @@ local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
 --//Services
 local AnimationService = require(ServerScriptService.Server.Animation.AnimationService)
 local KnockbackService = require(ServerScriptService.Server.Combat.KnockbackService)
-local SoloEncounterService = require(ServerScriptService.Server.Combat.SoloEncounterService)
 local WeaponValidator = require(ServerScriptService.Server.Combat.WeaponValidator)
 
 local BossModels = ReplicatedStorage.Shared.Assets.Bosses
@@ -193,8 +193,6 @@ local function onJoin(player: Player)
 	end
 	local character = player.Character :: Model
 	local humanoid = character:FindFirstChildOfClass("Humanoid") :: Humanoid
-
-	SoloEncounterService.EndFor(player)
 
 	local participant: Participant = { ReturnCFrame = root.CFrame, Connections = {} }
 	participants[player] = participant

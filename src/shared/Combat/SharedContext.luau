@@ -1,9 +1,9 @@
 --[[
 	SharedContext
 
-	The client half of the world boss fight. Unlike a solo fight, nothing here
-	is decided on the client: the boss, its health and whether a hit counts all
-	belong to the server (WorldBossService). A swing that the client sees
+	The client half of the world boss fight. The boss is a real server model,
+	and it, its health and whether a hit counts all belong to the server
+	(WorldBossService). A swing that the client sees
 	touching the boss is sent up right away and returned as a predicted hit, so
 	flashes and sounds play instantly; its damage number waits for the server's
 	confirmation.

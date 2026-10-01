@@ -4,7 +4,7 @@
 	Every player always holds one weapon. It isn't a Tool: it's a model welded
 	into the right hand on every spawn, created here so everyone sees it. The
 	server decides which weapon it is (DEFAULT_WEAPON until the weapon UI
-	exists), and SoloEncounterService asks it whether a hit could have come
+	exists), and WeaponValidator asks it whether a hit could have come
 	from that weapon.
 
 	While the player holds any Tool (an animal, an egg) the weapon is hidden

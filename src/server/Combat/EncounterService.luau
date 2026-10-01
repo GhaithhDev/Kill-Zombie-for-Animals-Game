@@ -1,0 +1,861 @@
+--[[
+	EncounterService
+
+	Area fights. A fight belongs to a party and an area: walking into an area
+	starts one for your party unless it already has one there, and it lives
+	while at least one party member is inside the area (AreaPresence). With
+	nobody left inside it ends with no reward, and the member who stepped out
+	last gets a toast every second until then (LEAVE_WARNING); when its last
+	wave is beaten it ends Cleared, and Cleared fires with everyone inside, for
+	the rewards.
+
+	Enemies exist here only as data: position, health, knockback. The server
+	moves them (EnemyBrain) TICK_RATE times a second and sends their positions
+	to every member of the owning party, who all see every one of the party's
+	fights from anywhere; each client builds and draws its own models
+	(EncounterContext). Nobody outside the party receives anything.
+
+	A wave spawns its enemies together; if it has a boss, the boss appears
+	once they're all dead, and the wave ends when the boss dies. Enemy health
+	is scaled by how many party members are inside (PARTY_HEALTH_PER_EXTRA_
+	MEMBER), live: when someone walks in or out, every enemy keeps its health
+	percentage under the new maximum.
+
+	Hits arrive batched from clients. WeaponValidator decides whether each
+	swing could have happened; this checks each target is a living, hittable
+	enemy of the attacker's party within reach, then applies the damage and
+	knockback and tells the party. Targets it refuses go back to the attacker
+	in HitsRejected so their prediction can be undone.
+
+	When parties change (PartyService), fights follow the rules:
+	  joining     your fights come with you; one in an area your new party is
+	              already fighting in merges into theirs
+	  leaving     a fight where you're the only member inside comes with you;
+	              you stop seeing the rest
+	  disbanding  each fight goes to the member inside it, and every other
+	              member inside gets their own copy
+]]
+
+--//Services
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
+
+--//Configs
+local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
+local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
+local EnemiesConfig = require(ReplicatedStorage.Shared.Configs.EnemiesConfig)
+local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
+
+--//Packages
+local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
+
+--//Modules
+local DamageMath = require(ReplicatedStorage.Shared.Combat.DamageMath)
+local EncounterSnapshot = require(ReplicatedStorage.Shared.Combat.EncounterSnapshot)
+local EnemyBrain = require(ReplicatedStorage.Shared.Combat.EnemyBrain)
+local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
+local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
+
+--//Services
+local AreaPresence = require(ServerScriptService.Server.Combat.AreaPresence)
+local PartyService = require(ServerScriptService.Server.Party.PartyService)
+local WeaponValidator = require(ServerScriptService.Server.Combat.WeaponValidator)
+
+local MAX_RECORDS_PER_BATCH = 20
+local MAX_TICKS_PER_FRAME = 3
+local SPAWN_ATTEMPTS = 12
+local FLAT = Vector3.new(1, 0, 1)
+
+type Phase = "Starting" | "Wave" | "Between" | "BossIncoming" | "Boss"
+
+type Enemy = {
+	Id: number,
+	Type: string,
+	Config: EnemiesConfig.Enemy,
+	Encounter: Encounter,
+	Position: Vector3,
+	Facing: Vector3,
+	Knockback: Vector3,
+	BaseHealth: number,
+	Health: number,
+	MaxHealth: number,
+	SpawnAt: number,
+	HittableAt: number,
+	Alive: boolean,
+	IsBoss: boolean,
+}
+
+type Encounter = {
+	Id: number,
+	PartyId: number,
+	Area: AreaPresence.Area,
+	WaveIndex: number,
+	Phase: Phase,
+	-- Server time of the phase's timed step (Starting, Between, BossIncoming).
+	NextAt: number,
+	Enemies: { [number]: Enemy },
+	Alive: number,
+	Scale: number,
+	-- Players this fight's state has been sent to.
+	Viewers: { [Player]: true },
+	-- While nobody stands in the area: the member counting down to the reset
+	-- (LEAVE_WARNING) and the last whole second they were told.
+	Leaver: Player?,
+	LeaverSeconds: number,
+}
+
+local EncounterService = {}
+
+-- (areaName, players): a fight was won; `players` are the party members
+-- inside the area at that moment, each of whom earns the area's reward.
+EncounterService.Cleared = Signal.new()
+
+local encounters: { [number]: Encounter } = {}
+local enemies: { [number]: Enemy } = {}
+local nextEncounterId = 0
+local nextEnemyId = 0
+
+local knockbackForces: { [any]: number } = {}
+
+local function serverNow(): number
+	return Workspace:GetServerTimeNow()
+end
+
+local function remote(name: string): RemoteEvent
+	return Net:RemoteEvent(name)
+end
+
+local function fireViewers(encounter: Encounter, remoteName: string, ...)
+	local event = remote(remoteName)
+	for viewer in encounter.Viewers do
+		event:FireClient(viewer, ...)
+	end
+end
+
+local function livingRoot(player: Player): BasePart?
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if humanoid and humanoid.Health > 0 and root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function partyEncounter(partyId: number, areaName: string): Encounter?
+	for _, encounter in encounters do
+		if encounter.PartyId == partyId and encounter.Area.Name == areaName then
+			return encounter
+		end
+	end
+	return nil
+end
+
+local function membersInside(encounter: Encounter): { Player }
+	local inside = {}
+	for _, member in PartyService.GetMembers(encounter.PartyId) do
+		if AreaPresence.IsInside(member, encounter.Area.Name) then
+			table.insert(inside, member)
+		end
+	end
+	return inside
+end
+
+local function scaleFor(insideCount: number): number
+	return 1 + EncounterConfig.PARTY_HEALTH_PER_EXTRA_MEMBER * math.max(0, insideCount - 1)
+end
+
+local function floorY(area: AreaPresence.Area): number
+	return area.CFrame.Position.Y - area.Size.Y / 2
+end
+
+local function currentBoss(encounter: Encounter): string?
+	local wave = encounter.Area.Config.Waves[encounter.WaveIndex]
+	return wave and wave.Boss
+end
+
+local function fill(template: string, values: { [string]: any }): string
+	-- A function replacement, so a value is never read as a gsub pattern.
+	return (string.gsub(template, "{(%w+)}", function(key)
+		local value = values[key]
+		return if value ~= nil then tostring(value) else nil
+	end))
+end
+
+local function leaveWarning(encounter: Encounter, textKey: string, seconds: number?): string
+	return fill(EncounterConfig.LEAVE_WARNING[textKey], {
+		area = encounter.Area.Config.DisplayName,
+		seconds = seconds,
+	})
+end
+
+------------------------------------------------------------------------
+-- What clients are sent
+------------------------------------------------------------------------
+
+local function describeEnemy(enemy: Enemy)
+	return {
+		Id = enemy.Id,
+		Type = enemy.Type,
+		X = enemy.Position.X,
+		Z = enemy.Position.Z,
+		SpawnAt = enemy.SpawnAt,
+		Health = enemy.Health,
+		MaxHealth = enemy.MaxHealth,
+		IsBoss = enemy.IsBoss,
+	}
+end
+
+local function describe(encounter: Encounter)
+	local list = {}
+	for _, enemy in encounter.Enemies do
+		table.insert(list, describeEnemy(enemy))
+	end
+	return {
+		Id = encounter.Id,
+		Area = encounter.Area.Name,
+		Wave = encounter.WaveIndex,
+		Phase = encounter.Phase,
+		-- The area box's floor and top, for clients finding the ground under
+		-- enemies (or falling back to the floor where it hasn't streamed in).
+		FloorY = floorY(encounter.Area),
+		TopY = floorY(encounter.Area) + encounter.Area.Size.Y,
+		Enemies = list,
+	}
+end
+
+-- Makes what this player sees match their party's fights: every fight of
+-- their party is sent in full, and every other fight they were sent ends for
+-- them. All the syncs go out before any of the endings, so an enemy that
+-- moved from one fight to another keeps its model on the client.
+local function reconcile(player: Player)
+	if player.Parent ~= Players then
+		return
+	end
+	local party = PartyService.GetParty(player)
+	local partyId = party and party.Id
+
+	local removed = {}
+	for _, encounter in encounters do
+		local shouldSee = encounter.PartyId == partyId
+		if shouldSee and not encounter.Viewers[player] then
+			encounter.Viewers[player] = true
+			remote(RemoteConfig.Combat.EncounterSync.Name):FireClient(player, describe(encounter))
+		elseif not shouldSee and encounter.Viewers[player] then
+			encounter.Viewers[player] = nil
+			table.insert(removed, encounter.Id)
+		end
+	end
+	for _, encounterId in removed do
+		remote(RemoteConfig.Combat.EncounterEnded.Name):FireClient(player, encounterId, "Removed")
+	end
+end
+
+local function reconcileMembers(partyId: number)
+	for _, member in PartyService.GetMembers(partyId) do
+		reconcile(member)
+	end
+end
+
+local function setPhase(encounter: Encounter, phase: Phase, nextAt: number?)
+	encounter.Phase = phase
+	encounter.NextAt = nextAt or 0
+	fireViewers(encounter, RemoteConfig.Combat.EncounterPhase.Name, encounter.Id, {
+		Wave = encounter.WaveIndex,
+		Phase = phase,
+	})
+end
+
+------------------------------------------------------------------------
+-- Lifecycle
+------------------------------------------------------------------------
+
+local function endEncounter(encounter: Encounter, reason: string)
+	if encounters[encounter.Id] ~= encounter then
+		return
+	end
+	local inside = membersInside(encounter)
+	encounters[encounter.Id] = nil
+	for id in encounter.Enemies do
+		enemies[id] = nil
+	end
+	fireViewers(encounter, RemoteConfig.Combat.EncounterEnded.Name, encounter.Id, reason)
+	table.clear(encounter.Viewers)
+
+	if reason == "Cleared" then
+		EncounterService.Cleared:Fire(encounter.Area.Name, inside)
+	end
+	local leaver = encounter.Leaver
+	if reason == "Abandoned" and leaver and leaver.Parent == Players then
+		Notify.Send(leaver, EncounterConfig.LEAVE_WARNING.RESET_KIND, leaveWarning(encounter, "RESET_TEXT"))
+	end
+end
+
+local function newEncounter(partyId: number, area: AreaPresence.Area): Encounter
+	nextEncounterId += 1
+	local encounter: Encounter = {
+		Id = nextEncounterId,
+		PartyId = partyId,
+		Area = area,
+		WaveIndex = 0,
+		Phase = "Starting",
+		NextAt = serverNow() + EncounterConfig.START_DELAY,
+		Enemies = {},
+		Alive = 0,
+		Scale = 1,
+		Viewers = {},
+		Leaver = nil,
+		LeaverSeconds = 0,
+	}
+	encounter.Scale = scaleFor(#membersInside(encounter))
+	encounters[encounter.Id] = encounter
+	return encounter
+end
+
+local function startEncounter(partyId: number, areaName: string)
+	local area = AreaPresence.GetArea(areaName)
+	if not area or partyEncounter(partyId, areaName) then
+		return
+	end
+	newEncounter(partyId, area)
+	reconcileMembers(partyId)
+end
+
+-- Starts a fight where the player is standing, if their party has none there.
+local function startWhereStanding(player: Player)
+	local party = PartyService.GetParty(player)
+	local areaName = AreaPresence.GetStandingArea(player)
+	if party and areaName then
+		startEncounter(party.Id, areaName)
+	end
+end
+
+------------------------------------------------------------------------
+-- Spawning
+------------------------------------------------------------------------
+
+-- A random spot inside the area, as far as it can find from every member
+-- inside, up to SPAWN_MIN_DISTANCE.
+local function pickSpawnPosition(encounter: Encounter, avoid: { Vector3 }): Vector3
+	local area = encounter.Area
+	local margin = EncounterConfig.SPAWN_EDGE_MARGIN
+	local halfX = math.max(0, area.Size.X / 2 - margin)
+	local halfZ = math.max(0, area.Size.Z / 2 - margin)
+	local bottom = -area.Size.Y / 2
+
+	local best, bestGap = nil, -1
+	for _ = 1, SPAWN_ATTEMPTS do
+		local localPosition = Vector3.new((math.random() * 2 - 1) * halfX, bottom, (math.random() * 2 - 1) * halfZ)
+		local position = area.CFrame:PointToWorldSpace(localPosition)
+		local gap = math.huge
+		for _, point in avoid do
+			gap = math.min(gap, ((point - position) * FLAT).Magnitude)
+		end
+		if gap >= EncounterConfig.SPAWN_MIN_DISTANCE then
+			return position
+		end
+		if gap > bestGap then
+			best, bestGap = position, gap
+		end
+	end
+	return best :: Vector3
+end
+
+local function spawnEnemies(encounter: Encounter, types: { string }, isBoss: boolean)
+	local avoid = {}
+	for _, member in membersInside(encounter) do
+		local root = livingRoot(member)
+		if root then
+			table.insert(avoid, root.Position)
+		end
+	end
+
+	local now = serverNow()
+	local spawned = {}
+	for i, enemyType in types do
+		local config = EnemiesConfig.Items[enemyType]
+		if not config then
+			warn(`EncounterService: no EnemiesConfig entry "{enemyType}" in area {encounter.Area.Name}`)
+			continue
+		end
+		nextEnemyId += 1
+		local spawnAt = now + (i - 1) * EncounterConfig.SPAWN_SPACING
+		local enemy: Enemy = {
+			Id = nextEnemyId,
+			Type = enemyType,
+			Config = config,
+			Encounter = encounter,
+			Position = pickSpawnPosition(encounter, avoid),
+			Facing = Vector3.new(0, 0, -1),
+			Knockback = Vector3.zero,
+			BaseHealth = config.MaxHealth,
+			Health = config.MaxHealth * encounter.Scale,
+			MaxHealth = config.MaxHealth * encounter.Scale,
+			SpawnAt = spawnAt,
+			HittableAt = spawnAt + CombatConfig.HITTABLE_AFTER,
+			Alive = true,
+			IsBoss = isBoss,
+		}
+		encounter.Enemies[enemy.Id] = enemy
+		enemies[enemy.Id] = enemy
+		encounter.Alive += 1
+		table.insert(spawned, describeEnemy(enemy))
+	end
+	fireViewers(encounter, RemoteConfig.Combat.EnemiesSpawned.Name, encounter.Id, spawned)
+end
+
+local function spawnWave(encounter: Encounter)
+	local wave = encounter.Area.Config.Waves[encounter.WaveIndex]
+	local types = {}
+	for _, group in wave.Enemies do
+		for _ = 1, group.Count do
+			table.insert(types, group.Type)
+		end
+	end
+	spawnEnemies(encounter, types, false)
+end
+
+------------------------------------------------------------------------
+-- Ticking
+------------------------------------------------------------------------
+
+local function finishWave(encounter: Encounter)
+	if encounter.WaveIndex >= #encounter.Area.Config.Waves then
+		endEncounter(encounter, "Cleared")
+	else
+		setPhase(encounter, "Between", serverNow() + EncounterConfig.WAVE_DELAY)
+	end
+end
+
+local function advance(encounter: Encounter)
+	local now = serverNow()
+	local phase = encounter.Phase
+	if phase == "Starting" or phase == "Between" then
+		if now >= encounter.NextAt then
+			encounter.WaveIndex += 1
+			setPhase(encounter, "Wave")
+			spawnWave(encounter)
+		end
+	elseif phase == "Wave" then
+		if encounter.Alive <= 0 then
+			if currentBoss(encounter) then
+				setPhase(encounter, "BossIncoming", now + EncounterConfig.BOSS_DELAY)
+			else
+				finishWave(encounter)
+			end
+		end
+	elseif phase == "BossIncoming" then
+		if now >= encounter.NextAt then
+			setPhase(encounter, "Boss")
+			spawnEnemies(encounter, { currentBoss(encounter) :: string }, true)
+		end
+	elseif phase == "Boss" then
+		if encounter.Alive <= 0 then
+			finishWave(encounter)
+		end
+	end
+end
+
+-- Every living enemy keeps its health percentage under the new maximum.
+local function rescale(encounter: Encounter, scale: number)
+	encounter.Scale = scale
+	local changes = {}
+	for _, enemy in encounter.Enemies do
+		local fraction = enemy.Health / enemy.MaxHealth
+		enemy.MaxHealth = enemy.BaseHealth * scale
+		enemy.Health = fraction * enemy.MaxHealth
+		table.insert(changes, { Id = enemy.Id, Health = enemy.Health, MaxHealth = enemy.MaxHealth })
+	end
+	if #changes > 0 then
+		fireViewers(encounter, RemoteConfig.Combat.EnemyHealth.Name, encounter.Id, changes)
+	end
+end
+
+local function sendSnapshot(encounter: Encounter, moving: { Enemy })
+	if #moving == 0 or next(encounter.Viewers) == nil then
+		return
+	end
+	local entries = table.create(#moving)
+	for i, enemy in moving do
+		entries[i] = {
+			Id = enemy.Id,
+			X = enemy.Position.X,
+			Z = enemy.Position.Z,
+			Yaw = EncounterSnapshot.YawOf(enemy.Facing),
+		}
+	end
+	local event = Net:UnreliableRemoteEvent(RemoteConfig.Combat.EnemySnapshot.Name)
+	for _, packet in EncounterSnapshot.Encode(serverNow(), encounter.Id, entries) do
+		for viewer in encounter.Viewers do
+			event:FireClient(viewer, packet)
+		end
+	end
+end
+
+-- While every member inside has stepped out, the one who counts as inside the
+-- longest is warned as they step out and every second until the reset. Anyone
+-- walking back in stops it.
+local function warnLeaver(encounter: Encounter, inside: { Player })
+	local leaver, longest = nil, -math.huge
+	for _, member in inside do
+		local graceLeft = AreaPresence.GetGraceLeft(member, encounter.Area.Name)
+		if not graceLeft then
+			-- Standing in the area.
+			encounter.Leaver = nil
+			return
+		end
+		if graceLeft > longest then
+			leaver, longest = member, graceLeft
+		end
+	end
+
+	local seconds = math.max(1, math.ceil(longest))
+	if leaver == encounter.Leaver and seconds == encounter.LeaverSeconds then
+		return
+	end
+	encounter.Leaver, encounter.LeaverSeconds = leaver, seconds
+	Notify.Send(leaver, EncounterConfig.LEAVE_WARNING.COUNTDOWN_KIND, leaveWarning(encounter, "COUNTDOWN_TEXT", seconds))
+end
+
+local function tickEncounter(encounter: Encounter, dt: number)
+	local inside = membersInside(encounter)
+	if #inside == 0 then
+		endEncounter(encounter, "Abandoned")
+		return
+	end
+	warnLeaver(encounter, inside)
+	local scale = scaleFor(#inside)
+	if scale ~= encounter.Scale then
+		rescale(encounter, scale)
+	end
+
+	advance(encounter)
+	if encounters[encounter.Id] ~= encounter then
+		return
+	end
+
+	-- Enemies chase only members standing in the area; someone who just
+	-- stepped out still counts as inside, but isn't followed out.
+	local targets = {}
+	for _, member in inside do
+		local root = livingRoot(member)
+		if root and AreaPresence.IsStandingIn(member, encounter.Area.Name) then
+			table.insert(targets, root.Position)
+		end
+	end
+
+	local now = serverNow()
+	local moving = {}
+	for _, enemy in encounter.Enemies do
+		if now >= enemy.SpawnAt then
+			table.insert(moving, enemy)
+		end
+	end
+
+	local area = encounter.Area
+	EnemyBrain.Step(moving, targets, dt, {
+		CFrame = area.CFrame,
+		Size = area.Size,
+		Margin = EncounterConfig.SPAWN_EDGE_MARGIN / 2,
+	})
+	sendSnapshot(encounter, moving)
+end
+
+------------------------------------------------------------------------
+-- Hits
+------------------------------------------------------------------------
+
+-- The Force of the weapon's Knockback juice, which the server applies to its
+-- own copy of the enemy so every party member sees the shove.
+local function knockbackForce(weaponConfig): number
+	local cached = knockbackForces[weaponConfig]
+	if cached then
+		return cached
+	end
+	local force = 0
+	for _, juice in weaponConfig.Juice or {} do
+		if juice.Component == "Knockback" then
+			force = juice.Force or 20
+		end
+	end
+	knockbackForces[weaponConfig] = force
+	return force
+end
+
+-- How far from the player's centre a swing of this step can reach.
+local function reachOf(weaponConfig, step: number): number
+	local range = WeaponStats.Get(weaponConfig, "Range", step) or 0
+	local hitbox = WeaponStats.Get(weaponConfig, "Hitbox", step)
+	local offset = WeaponStats.Get(weaponConfig, "HitboxOffset", step) or 0
+	local hitboxReach = if typeof(hitbox) == "Vector3" then offset + hitbox.Z / 2 else 0
+	return math.max(range, hitboxReach) + EncounterConfig.RANGE_TOLERANCE
+end
+
+local function readTargets(record: any): { number }
+	local targets = {}
+	if typeof(record) ~= "table" or typeof(record.Targets) ~= "table" then
+		return targets
+	end
+	for _, id in record.Targets do
+		if #targets >= MAX_RECORDS_PER_BATCH then
+			break
+		end
+		if typeof(id) == "number" and not table.find(targets, id) then
+			table.insert(targets, id)
+		end
+	end
+	return targets
+end
+
+local function kill(enemy: Enemy)
+	enemy.Alive = false
+	enemy.Health = 0
+	local encounter = enemy.Encounter
+	encounter.Enemies[enemy.Id] = nil
+	encounter.Alive -= 1
+	enemies[enemy.Id] = nil
+end
+
+local function onHits(player: Player, records: any)
+	if typeof(records) ~= "table" then
+		return
+	end
+	local party = PartyService.GetParty(player)
+	if not party then
+		return
+	end
+	local root = livingRoot(player)
+	local now = serverNow()
+
+	local rejected = {}
+	local changes: { [Encounter]: { any } } = {}
+
+	for index, record in records do
+		if index > MAX_RECORDS_PER_BATCH then
+			break
+		end
+		local seq = if typeof(record) == "table" and typeof(record.Seq) == "number" then record.Seq else nil
+		local targets = readTargets(record)
+
+		local weaponConfig, step = WeaponValidator.Accept(player, record)
+		if not weaponConfig or not step or not root then
+			if seq then
+				for _, id in targets do
+					table.insert(rejected, { Seq = seq, Id = id })
+				end
+			end
+			continue
+		end
+
+		local maxTargets = WeaponStats.Get(weaponConfig, "MaxTargets", step)
+		local damage = DamageMath.Compute(weaponConfig, step)
+		local reach = reachOf(weaponConfig, step)
+		local force = knockbackForce(weaponConfig)
+
+		for i, id in targets do
+			local enemy = enemies[id]
+			local valid = i <= maxTargets
+				and enemy ~= nil
+				and enemy.Alive
+				and enemy.Encounter.PartyId == party.Id
+				and now >= enemy.HittableAt
+			if valid then
+				local gap = ((enemy.Position - root.Position) * FLAT).Magnitude - (enemy.Config.Radius or 0)
+				valid = gap <= reach
+			end
+			if not valid then
+				table.insert(rejected, { Seq = seq, Id = id })
+				continue
+			end
+
+			enemy.Health -= damage
+			local away = (enemy.Position - root.Position) * FLAT
+			if force > 0 and away.Magnitude > 0.01 then
+				enemy.Knockback += away.Unit * force * (enemy.Config.KnockbackTaken or 1)
+			end
+
+			local encounter = enemy.Encounter
+			if enemy.Health <= 0 then
+				kill(enemy)
+			end
+			changes[encounter] = changes[encounter] or {}
+			table.insert(changes[encounter], {
+				Id = enemy.Id,
+				Health = math.max(0, enemy.Health),
+				MaxHealth = enemy.MaxHealth,
+				By = player.UserId,
+				Seq = seq,
+				Damage = damage,
+			})
+		end
+	end
+
+	for encounter, list in changes do
+		fireViewers(encounter, RemoteConfig.Combat.EnemyHealth.Name, encounter.Id, list)
+	end
+	if #rejected > 0 then
+		remote(RemoteConfig.Combat.HitsRejected.Name):FireClient(player, rejected)
+	end
+end
+
+------------------------------------------------------------------------
+-- Party changes
+------------------------------------------------------------------------
+
+-- Moves every enemy of `source` into `target` (same area), keeping each one's
+-- health percentage under the target's scale, and retires `source`.
+local function merge(source: Encounter, target: Encounter)
+	local moved = {}
+	for id, enemy in source.Enemies do
+		local fraction = enemy.Health / enemy.MaxHealth
+		enemy.MaxHealth = enemy.BaseHealth * target.Scale
+		enemy.Health = fraction * enemy.MaxHealth
+		enemy.Encounter = target
+		target.Enemies[id] = enemy
+		target.Alive += 1
+		table.insert(moved, describeEnemy(enemy))
+	end
+	table.clear(source.Enemies)
+	encounters[source.Id] = nil
+
+	-- Whoever already watches the target gets the newcomers as fresh spawns;
+	-- the source's viewers are about to be sent the target in full.
+	if #moved > 0 then
+		fireViewers(target, RemoteConfig.Combat.EnemiesSpawned.Name, target.Id, moved)
+	end
+end
+
+-- A copy of the fight for another party, with its own enemy ids.
+local function copy(encounter: Encounter, partyId: number)
+	local clone = newEncounter(partyId, encounter.Area)
+	clone.WaveIndex = encounter.WaveIndex
+	clone.Phase = encounter.Phase
+	clone.NextAt = encounter.NextAt
+	clone.Scale = encounter.Scale
+	for _, enemy in encounter.Enemies do
+		nextEnemyId += 1
+		local duplicate = table.clone(enemy)
+		duplicate.Id = nextEnemyId
+		duplicate.Encounter = clone
+		clone.Enemies[duplicate.Id] = duplicate
+		enemies[duplicate.Id] = duplicate
+		clone.Alive += 1
+	end
+end
+
+-- The party's fights, collected first so callers can add and remove fights
+-- while going through them.
+local function encountersOf(partyId: number): { Encounter }
+	local list = {}
+	for _, encounter in encounters do
+		if encounter.PartyId == partyId then
+			table.insert(list, encounter)
+		end
+	end
+	return list
+end
+
+local function onMemberJoined(_player: Player, party, oldParty)
+	local retired = {}
+	for _, encounter in encountersOf(oldParty.Id) do
+		local existing = partyEncounter(party.Id, encounter.Area.Name)
+		if existing then
+			merge(encounter, existing)
+			table.insert(retired, encounter)
+		else
+			encounter.PartyId = party.Id
+		end
+	end
+
+	reconcileMembers(party.Id)
+	for _, encounter in retired do
+		fireViewers(encounter, RemoteConfig.Combat.EncounterEnded.Name, encounter.Id, "Removed")
+		table.clear(encounter.Viewers)
+	end
+end
+
+local function onMemberLeft(player: Player, oldParty, newParty)
+	if newParty then
+		for _, encounter in encountersOf(oldParty.Id) do
+			-- The leaver's party has already lost them, so this counts everyone
+			-- else.
+			if AreaPresence.IsInside(player, encounter.Area.Name) and #membersInside(encounter) == 0 then
+				encounter.PartyId = newParty.Id
+			end
+		end
+	end
+
+	reconcile(player)
+	reconcileMembers(oldParty.Id)
+	if newParty then
+		startWhereStanding(player)
+	end
+end
+
+local function onDisbanded(oldParty, members: { Player }, newParties)
+	for _, encounter in encountersOf(oldParty.Id) do
+		local inside = {}
+		for _, member in members do
+			if AreaPresence.IsInside(member, encounter.Area.Name) then
+				table.insert(inside, member)
+			end
+		end
+		-- Nobody inside: the old party id is gone, so the next tick ends it.
+		if #inside > 0 then
+			encounter.PartyId = newParties[inside[1]].Id
+			for i = 2, #inside do
+				copy(encounter, newParties[inside[i]].Id)
+			end
+		end
+	end
+
+	for _, member in members do
+		reconcile(member)
+	end
+	for _, member in members do
+		startWhereStanding(member)
+	end
+end
+
+------------------------------------------------------------------------
+-- Start
+------------------------------------------------------------------------
+
+function EncounterService.Start()
+	Net:Connect(RemoteConfig.Combat.Hits.Name, onHits)
+
+	AreaPresence.Entered:Connect(function(player: Player, areaName: string)
+		local party = PartyService.GetParty(player)
+		if party then
+			startEncounter(party.Id, areaName)
+		end
+	end)
+
+	PartyService.MemberJoined:Connect(onMemberJoined)
+	PartyService.MemberLeft:Connect(onMemberLeft)
+	PartyService.Disbanded:Connect(onDisbanded)
+
+	Players.PlayerRemoving:Connect(function(player)
+		for _, encounter in encounters do
+			encounter.Viewers[player] = nil
+		end
+	end)
+
+	local step = 1 / EncounterConfig.TICK_RATE
+	local accumulated = 0
+	RunService.Heartbeat:Connect(function(dt)
+		accumulated = math.min(accumulated + dt, step * MAX_TICKS_PER_FRAME)
+		while accumulated >= step do
+			accumulated -= step
+			for _, encounter in encounters do
+				tickEncounter(encounter, step)
+			end
+		end
+	end)
+end
+
+return EncounterService

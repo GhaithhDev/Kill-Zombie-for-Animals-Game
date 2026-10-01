@@ -2,7 +2,7 @@
 	WeaponValidator
 
 	Decides whether one swing a client reports could really have happened. Every
-	fight type (SoloEncounterService, WorldBossService) runs its records through
+	fight type (EncounterService, WorldBossService) runs its records through
 	here, so a player has one seq counter and one fire budget no matter where
 	they're fighting. A record counts when:
 

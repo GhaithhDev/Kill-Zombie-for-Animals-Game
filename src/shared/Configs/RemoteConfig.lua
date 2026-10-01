@@ -107,17 +107,46 @@ return {
 	},
 
 	Combat = {
-		-- Client to server (encounterId, records): batched solo hits, each
-		-- record { Seq, WeaponId, Targets = { enemyId } }.
-		SoloHits = { Name = "CombatSoloHits", Type = "Event" },
-		-- Server to client (encounterId, enemies): each { Id, Type, Position, SpawnAt }.
-		-- The first batch for a new encounterId starts that encounter.
+		-- Client to server (records): batched hits on encounter enemies, each
+		-- record { Seq, WeaponId, ChainStep, Targets = { enemyId } }.
+		Hits = { Name = "CombatHits", Type = "Event" },
+		-- Server to the attacker ({ { Seq, Id } }): hits the server didn't count.
+		HitsRejected = { Name = "CombatHitsRejected", Type = "Event" },
+		-- Server to party members (state): an encounter they can now see, in
+		-- full. Sent again whenever it changes hands; enemies already on the
+		-- client keep their models. See EncounterService for the fields.
+		EncounterSync = { Name = "CombatEncounterSync", Type = "Event" },
+		-- Server to party members (encounterId, { Wave, Phase }).
+		EncounterPhase = { Name = "CombatEncounterPhase", Type = "Event" },
+		-- Server to party members (encounterId, reason): "Cleared", "Abandoned"
+		-- or "Removed" (no longer this player's party's fight).
+		EncounterEnded = { Name = "CombatEncounterEnded", Type = "Event" },
+		-- Server to party members (encounterId, enemies): each
+		-- { Id, Type, X, Z, SpawnAt, Health, MaxHealth }.
 		EnemiesSpawned = { Name = "CombatEnemiesSpawned", Type = "Event" },
-		EncounterEnded = { Name = "CombatEncounterEnded", Type = "Event" }, -- Server to client (encounterId)
-		EnemyResync = { Name = "CombatEnemyResync", Type = "Event" }, -- Server to client (encounterId, enemyId, health)
-		-- Studio-only test commands, client to server, no args.
-		SpawnTestEnemies = { Name = "CombatSpawnTestEnemies", Type = "Event" },
+		-- Server to party members (encounterId, changes): each
+		-- { Id, Health, MaxHealth, By (attacker UserId)?, Seq?, Damage? }.
+		EnemyHealth = { Name = "CombatEnemyHealth", Type = "Event" },
+		-- Server to party members (buffer): enemy positions, see EncounterSnapshot.
+		EnemySnapshot = { Name = "CombatEnemySnapshot", Type = "UnreliableEvent" },
+		-- Studio-only test command, client to server, no args.
 		CycleWeapon = { Name = "CombatCycleWeapon", Type = "Event" },
+	},
+
+	Party = {
+		Invite = { Name = "PartyInvite", Type = "Event" }, -- Client to server (target: Player)
+		-- Client to server (leader: Player, accept: boolean): answer an invite.
+		Respond = { Name = "PartyRespond", Type = "Event" },
+		Leave = { Name = "PartyLeave", Type = "Event" }, -- Client to server, no args
+		Kick = { Name = "PartyKick", Type = "Event" }, -- Client to server (target: Player)
+		Disband = { Name = "PartyDisband", Type = "Event" }, -- Client to server, no args
+		-- Server to client (leader: Player, expiresAt: server time).
+		InviteReceived = { Name = "PartyInviteReceived", Type = "Event" },
+		-- Server to client (leader: Player): that invite can't be accepted any more.
+		InviteCancelled = { Name = "PartyInviteCancelled", Type = "Event" },
+		-- Server to client ({ [userId] = expiresAt }): who the local player's
+		-- party has invited, for the Invite buttons.
+		OutgoingInvites = { Name = "PartyOutgoingInvites", Type = "Event" },
 	},
 
 	WorldBoss = {

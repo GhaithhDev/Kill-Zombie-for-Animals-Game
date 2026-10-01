@@ -1,10 +1,11 @@
 --[[
 	RemoteWeaponsController
 
-	While the local player is in the world boss fight, every other participant's
-	weapon gets a WeaponInstance on this client (IsLocal = false), so their
-	world juice (the swing trail) shows here too. Camera and sound juice skip
-	themselves on non-local weapons.
+	Every other member of the local player's party, and while the local player
+	is in the world boss fight every other participant, gets a WeaponInstance
+	for their weapon on this client (IsLocal = false), so their world juice
+	(the swing trail) shows here too. Camera and sound juice skip themselves on
+	non-local weapons.
 
 	It costs no network traffic: swing animations played on a character already
 	replicate, so a swing is detected when one of that weapon's
@@ -28,6 +29,7 @@ local WeaponInstance = require(ReplicatedStorage.Shared.Combat.WeaponInstance)
 local localPlayer = Players.LocalPlayer
 
 local IN_WORLD_BOSS_ATTRIBUTE = "InWorldBoss"
+local PARTY_ID_ATTRIBUTE = "PartyId"
 local WEAPON_ID_ATTRIBUTE = "WeaponId"
 -- A remote swing's trail turns off when its animation stops, or after this
 -- long if the Stopped signal never comes.
@@ -150,9 +152,11 @@ local function unwatch(player: Player)
 end
 
 local function refresh(player: Player)
-	local shouldWatch = player ~= localPlayer
-		and localPlayer:GetAttribute(IN_WORLD_BOSS_ATTRIBUTE) == true
+	local bothInBoss = localPlayer:GetAttribute(IN_WORLD_BOSS_ATTRIBUTE) == true
 		and player:GetAttribute(IN_WORLD_BOSS_ATTRIBUTE) == true
+	local partyId = localPlayer:GetAttribute(PARTY_ID_ATTRIBUTE)
+	local sameParty = partyId ~= nil and player:GetAttribute(PARTY_ID_ATTRIBUTE) == partyId
+	local shouldWatch = player ~= localPlayer and (bothInBoss or sameParty)
 	if shouldWatch then
 		watch(player)
 	else
@@ -167,13 +171,15 @@ local function refreshAll()
 end
 
 local function onPlayerAdded(player: Player)
-	player:GetAttributeChangedSignal(IN_WORLD_BOSS_ATTRIBUTE):Connect(function()
+	local function onChanged()
 		if player == localPlayer then
 			refreshAll()
 		else
 			refresh(player)
 		end
-	end)
+	end
+	player:GetAttributeChangedSignal(IN_WORLD_BOSS_ATTRIBUTE):Connect(onChanged)
+	player:GetAttributeChangedSignal(PARTY_ID_ATTRIBUTE):Connect(onChanged)
 	refresh(player)
 end
 

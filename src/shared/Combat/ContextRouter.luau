@@ -1,9 +1,13 @@
 --[[
 	ContextRouter
 
-	Client-side: holds the one combat context the local player is fighting in
-	(a solo encounter or the world boss) and passes every attack to it.
-	Weapons only ever talk to this, never to a context directly.
+	Client-side: holds the combat context the local player is fighting in and
+	passes every attack to it. Weapons only ever talk to this, never to a
+	context directly.
+
+	The default context (the party's encounters) is always there; a context set
+	with Set (the world boss) takes over while it's set, and clearing it hands
+	attacks back to the default.
 
 	A context implements:
 	  GetTargets() -> { target }        what auto-attack may pick from
@@ -20,29 +24,49 @@ local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 
 local ContextRouter = {}
 
-local active = nil
+local default = nil
+local override = nil
 
 ContextRouter.Changed = Signal.new()
 
-function ContextRouter.Set(context)
-	if active == context then
-		return
-	end
-	active = context
-	ContextRouter.Changed:Fire(context)
+local function current()
+	return override or default
 end
 
+local function update(previous)
+	local now = current()
+	if now ~= previous then
+		ContextRouter.Changed:Fire(now)
+	end
+end
+
+function ContextRouter.SetDefault(context)
+	local previous = current()
+	default = context
+	update(previous)
+end
+
+-- Takes over from the default until cleared with Set(nil).
+function ContextRouter.Set(context)
+	local previous = current()
+	override = context
+	update(previous)
+end
+
+-- The override, if one is set (not the default).
 function ContextRouter.Get()
-	return active
+	return override
 end
 
 function ContextRouter.GetTargets(): { any }
-	return if active then active:GetTargets() else {}
+	local context = current()
+	return if context then context:GetTargets() else {}
 end
 
--- With no active context a swing still plays; it just can't hit anything.
+-- With no context a swing still plays; it just can't hit anything.
 function ContextRouter.ResolveAttack(intent, query): { any }
-	return if active then active:ResolveAttack(intent, query) else {}
+	local context = current()
+	return if context then context:ResolveAttack(intent, query) else {}
 end
 
 return ContextRouter
