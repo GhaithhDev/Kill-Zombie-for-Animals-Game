@@ -67,14 +67,21 @@ Animals". Simplicity and satisfying juice come first.
 
 ### Area fights (Type 1): `EncounterService`, `AreaPresence`, `EncounterContext`, `EncounterHudController`
 
-- **Areas:** box parts under `Workspace.Functional.Areas` (currently GreenFields and WetLands), each
+- **Areas:** box parts under `Workspace.Functional.Areas` (GreenFields, WetLands, SandLands), each
   with an `AreasConfig.Items[<part name>]` entry: `DisplayName`, and `Waves = { { Enemies = { { Type,
   Count } }, Boss = "EnemyType"? } }`. A wave's boss appears after the wave's enemies die, and the
   wave ends when the boss dies.
 - **Presence:** "inside" means standing in the box, or having stepped out less than
   `PRESENCE_GRACE` (3s) ago. Dying counts as stepping out. Grace is per area, and adjacent areas
-  work. The player attribute `CombatArea` drives the HUD. `AreaPresence.IsUnlocked` always returns
-  true (unlocks don't exist yet).
+  work. The player attribute `CombatArea` drives the HUD. An area the player hasn't unlocked never
+  counts as stood in, so a player who gets past its wall starts no fight and earns nothing.
+- **Unlocks (`AreaUnlockService`, `AreaWallsController`):** areas open in `AreasConfig.Order`. The
+  first is always open; clearing an area unlocks the next for every party member inside at the clear
+  (not on claiming a cage). Saved in the profile as `UnlockedAreas` (a table, so it never reaches
+  `PlayerData`; the `Areas` remotes carry it). Each client clones `Assets.NotUnlockedWall` across
+  the front (+Z) side of every locked area's box, as wide as the box. The server sends the boxes on
+  join, so the walls go up before data loads. Saved unlocks remove their walls instantly; a new
+  unlock sinks its wall after `LOCKED_WALL.SINK_DELAY`, with a toast.
 - **Lifecycle:** a fight belongs to a party and an area, at most one per party per area. Walking into
   an area starts one; after a clear you must walk out and back in. It lives while at least one party
   member is inside, and ends "Abandoned" at zero. While nobody stands in the area, the member who
@@ -139,8 +146,9 @@ Animals". Simplicity and satisfying juice come first.
 ## How to add things
 
 - **Area:** add a box part in `Workspace.Functional.Areas` (bottom at ground level, `CanCollide`,
-  `CanQuery` and `CanTouch` off, transparent) and an `AreasConfig.Items` entry with the same name.
-  An area with no part or no waves gets a warning at start.
+  `CanQuery` and `CanTouch` off, transparent, its front (+Z) side at the entrance) and an
+  `AreasConfig.Items` entry with the same name, then add it to `AreasConfig.Order`. An area with no
+  part, no waves, or no place in the order gets a warning at start.
 - **Enemy or boss:** add a model to `Assets.Enemies` (anchored `PrimaryPart` with the body welded to
   it, `CanCollide` off) and an `EnemiesConfig.Items` entry. Bosses usually set `Radius` and a low
   `KnockbackTaken`.
@@ -153,11 +161,10 @@ Animals". Simplicity and satisfying juice come first.
 ## Hooks waiting for future features
 
 - **Cages and rewards:** connect to `EncounterService.Cleared(areaName, players)`. Each player who
-  was inside gets their own local 3-cage reward, even one who arrived at the very end. Claiming a
-  cage completes the area and unlocks the next.
-- **Area unlocks:** have `AreaPresence.IsUnlocked` read progress. Players may only walk into areas
-  they've unlocked; that needs barriers per player, plus the server-side check.
-- **Battle button:** teleports the player to their best unlocked area.
+  was inside gets their own local 3-cage reward, even one who arrived at the very end. Unlocking
+  the next area already happens on clear and stays there.
+- **Battle button:** teleports the player to their best unlocked area (`AreaUnlockService.IsUnlocked`
+  along `AreasConfig.Order`).
 - **Zombie attacks on players:** not built. They belong on the server, in `EncounterService`'s tick.
 - **More waves and spawning:** count could scale per wave by members inside when the wave spawns.
 - **Still out of scope:** other fire modes (hitscan, projectile, flamethrower), boss health scaling.
@@ -184,3 +191,7 @@ Animals". Simplicity and satisfying juice come first.
 - Requiring a service from the MCP returns a separate copy of the module, not the running one.
   Observe by listening to remotes in each window instead (keep logs in `_G`).
 - The night event (see Known issues) can disrupt test runs.
+- Studio API access is off, so profiles load from the template and never save. Anything that must
+  survive a rejoin (like `UnlockedAreas`) can only be checked with API access on or in a live server.
+- To see a client-only effect without playing it through, fire its remote from the Server window
+  (`ReplicatedStorage.Shared.Packages.Net["RE/<Name>"]:FireClient(...)`).

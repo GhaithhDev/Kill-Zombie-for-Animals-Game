@@ -16,6 +16,9 @@
 	The player's CombatArea attribute holds the area they're standing in, or
 	else the one they most recently stepped out of while it still counts, for
 	the HUD.
+
+	An area the player hasn't unlocked (AreaUnlockService) never counts as
+	stood in, even if they get past its wall.
 ]]
 
 --//Services
@@ -30,6 +33,9 @@ local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig
 
 --//Packages
 local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
+
+--//Services
+local AreaUnlockService = require(script.Parent.AreaUnlockService)
 
 local AREA_ATTRIBUTE = "CombatArea"
 
@@ -74,19 +80,13 @@ local function livingRoot(player: Player): BasePart?
 	return nil
 end
 
--- Every area is open until area unlocks exist; this is the one place that
--- will ask the player's progress.
-function AreaPresence.IsUnlocked(_player: Player, _areaName: string): boolean
-	return true
-end
-
 local function findStanding(player: Player): string?
 	local root = livingRoot(player)
 	if not root then
 		return nil
 	end
 	for name, area in areas do
-		if isInBox(area, root.Position) and AreaPresence.IsUnlocked(player, name) then
+		if isInBox(area, root.Position) and AreaUnlockService.IsUnlocked(player, name) then
 			return name
 		end
 	end
@@ -140,6 +140,10 @@ function AreaPresence.GetArea(name: string): Area?
 	return areas[name]
 end
 
+function AreaPresence.GetAreas(): { [string]: Area }
+	return areas
+end
+
 -- Standing in it, or stepped out less than PRESENCE_GRACE seconds ago.
 function AreaPresence.IsInside(player: Player, areaName: string): boolean
 	local state = states[player]
@@ -191,9 +195,12 @@ local function loadAreas()
 	end
 end
 
-function AreaPresence.Start()
+-- Loaded in Init so every service's Start can already read the areas.
+function AreaPresence.Init()
 	loadAreas()
+end
 
+function AreaPresence.Start()
 	local function track(player: Player)
 		states[player] = { Standing = nil, SteppedOutAt = {} }
 	end

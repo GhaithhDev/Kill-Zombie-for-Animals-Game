@@ -149,6 +149,15 @@ return {
 		OutgoingInvites = { Name = "PartyOutgoingInvites", Type = "Event" },
 	},
 
+	Areas = {
+		-- Server to client ({ { Area, CFrame, Size } }): the box of every area
+		-- that can be locked, sent on join so walls can go up before data loads.
+		Walls = { Name = "AreasWalls", Type = "Event" },
+		-- Server to client (areaNames: { string }, isNew: boolean): areas the
+		-- player has unlocked; isNew for one just won, whose wall sinks.
+		Unlocked = { Name = "AreasUnlocked", Type = "Event" },
+	},
+
 	WorldBoss = {
 		Join = { Name = "WorldBossJoin", Type = "Event" }, -- Client to server, no args
 		Leave = { Name = "WorldBossLeave", Type = "Event" }, -- Client to server, no args

@@ -27,6 +27,10 @@ local Template = {
 	DiscoveredAnimals = {},
 	ClaimedIndexRewards = {}, -- keyed by animal name, one Cash/Speed claim each
 
+	-- [areaName] = true for every combat area unlocked by clearing the one
+	-- before it (AreasConfig.Order). The first area is always open.
+	UnlockedAreas = {},
+
 	TutorialCompleted = true,
 
 	-- Days claimed in the current 7-day cycle (0..7) and os.time() of the last

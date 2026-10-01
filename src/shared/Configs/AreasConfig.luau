@@ -40,6 +40,33 @@ AreasConfig.Items = {
 			{ Enemies = { { Type = "TestZombie", Count = 8 } }, Boss = "TestZombieBoss" },
 		},
 	},
+	SandLands = {
+		DisplayName = "Sand Lands",
+		Waves = {
+			{ Enemies = { { Type = "TestZombie", Count = 6 } } },
+			{ Enemies = { { Type = "TestZombie", Count = 8 } } },
+			{ Enemies = { { Type = "TestZombie", Count = 8 } }, Boss = "TestZombieBoss" },
+		},
+	}
 } :: { [string]: Area }
+
+-- Areas unlock in this order: the first is always open, and clearing an area
+-- unlocks the next one for every party member inside at the clear. An area
+-- missing from this list is always open.
+AreasConfig.Order = { "GreenFields", "WetLands", "SandLands" }
+
+-- The NotUnlockedWall (Assets) each player sees across the entrance of every
+-- area they haven't unlocked: the front (+Z) side of the area's box, as wide
+-- as the box, standing on its floor.
+AreasConfig.LOCKED_WALL = {
+	-- After an unlock, the wall waits this long (so "Area cleared!" lands
+	-- first), then sinks into the ground over SINK_TIME.
+	SINK_DELAY = 1,
+	SINK_TIME = 1.6,
+	SINK_SOUND = "GroundSmash",
+	-- A toast as the wall starts sinking. {area} is filled in.
+	UNLOCKED_TEXT = "{area} unlocked!",
+	UNLOCKED_KIND = "success",
+}
 
 return AreasConfig
