@@ -8,11 +8,19 @@
 	Both share one cooldown, so manual input never adds damage; it only lets
 	the weapon swing when there's nothing to auto-target.
 
+	Guns (a fire mode with AimsAtClick) aim by hand: while the left mouse is
+	held, or just after a tap on the screen, the character turns toward that
+	point and shoots at it, ahead of any auto-target. R2 and the mobile Attack
+	button shoot where the character faces. A gun with SpinUpTime spins that
+	long before its first shot (the Spin event) and keeps spinning while it
+	keeps firing.
+
 	One attack, in order:
 	  hooks allow it -> pick the chain step -> face the target
 	  -> Swing event + that step's swing animation
-	  -> after HitTime: FireMode builds the hitbox -> ModifyIntent hooks
-	  -> Fired -> ContextRouter resolves what was hit -> hit events for juice
+	  -> after HitTime: ModifyIntent hooks -> Fired -> the FireMode finds what
+	  it touched (a gun's projectiles over the next frames) -> ContextRouter
+	  applies the hits -> hit events for juice
 	  -> SwingEnd after the follow-through
 
 	Attack timing comes from the weapon config, never from animation events,
@@ -21,7 +29,8 @@
 
 	The weapon model itself is welded into the hand by WeaponService; this
 	builds a WeaponInstance around it whenever one appears on the character.
-	While any Tool is held the weapon is hidden and nothing here fires.
+	While any Tool is held the weapon is hidden, its EquipAnimation stops and
+	nothing here fires.
 ]]
 
 --//Services
@@ -30,6 +39,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 --//Configs
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
@@ -53,6 +63,8 @@ local localPlayer = Players.LocalPlayer
 
 local WEAPON_ID_ATTRIBUTE = "WeaponId"
 local ATTACK_ACTION = "WeaponAttack"
+-- How far a click or tap looks into the world for the point it aims at.
+local AIM_RAY_LENGTH = 1000
 
 local FireModes = {}
 for _, module in Combat.FireModes:GetChildren() do
@@ -66,14 +78,33 @@ local rootPart: BasePart? = nil
 local humanoid: Humanoid? = nil
 local weapon = nil -- WeaponInstance
 local swingTrack: AnimationTrack? = nil
+local equipTrack: AnimationTrack? = nil
 
 local nextFireAt = 0
 local seq = 0
 local currentTarget = nil
+-- R2 or the mobile Attack button.
 local manualHeld = false
+local mouseHeld = false
+-- Where the last screen tap aimed, and until when it holds the trigger.
+local tapPoint: Vector3? = nil
+local tapUntil = 0
 
+-- What the character is turned toward: a target, or a point a gun aims at.
 local facingTarget = nil
+local facingPoint: Vector3? = nil
 local facingUntil = 0
+
+-- A gun with SpinUpTime: whether it's spinning, when it may first shoot, and
+-- when it last wanted to.
+local spinning = false
+local spinReadyAt = 0
+local lastWantedAt = 0
+
+local aimParams = RaycastParams.new()
+aimParams.FilterType = Enum.RaycastFilterType.Exclude
+-- Past invisible trigger and zone parts.
+aimParams.RespectCanCollide = true
 
 ------------------------------------------------------------------------
 -- The attack cycle
@@ -90,26 +121,9 @@ local function canUseWeapon(): boolean
 		and character:FindFirstChildOfClass("Tool") == nil
 end
 
-local function resolveAttack(attackWeapon, attack)
-	-- The weapon was swapped or the character died during the wind-up.
-	if weapon ~= attackWeapon or not rootPart then
-		return
-	end
-
-	local config = attackWeapon.Config
-	local target = if attack.Target and attack.Target.Alive then attack.Target else nil
-	local query = FireModes[config.FireMode].Build(config, attack.ChainStep, rootPart.CFrame, target and target:GetPosition())
-
-	local intent = {
-		Seq = attack.Seq,
-		WeaponId = attackWeapon.Id,
-		ChainStep = attack.ChainStep,
-		TargetId = target and target.Id,
-	}
-	attackWeapon:ModifyIntent(intent)
-	attackWeapon.Events.Fired:Fire(intent)
-
-	local hits = ContextRouter.ResolveAttack(intent, query)
+-- Hit events for the juice. Landed fires once per attack, on the first hits a
+-- gun's projectiles bring in.
+local function deliver(attackWeapon, attack, intent, hits: { any })
 	for _, hit in hits do
 		attackWeapon.Events.HitPredicted:Fire(hit)
 		if hit.Confirmed then
@@ -123,12 +137,53 @@ local function resolveAttack(attackWeapon, attack)
 			attackWeapon.Events.Kill:Fire(hit)
 		end
 	end
-	if #hits > 0 then
+	if #hits > 0 and not attack.Landed then
+		attack.Landed = true
 		attackWeapon.Events.Landed:Fire(hits, intent)
 	end
 end
 
-local function tryFire(target)
+local function muzzleOf(attackWeapon): Vector3
+	local muzzle = attackWeapon.Model:FindFirstChild("Muzzle", true)
+	if muzzle and muzzle:IsA("Attachment") then
+		return muzzle.WorldPosition
+	end
+	return (rootPart :: BasePart).Position
+end
+
+local function resolveAttack(attackWeapon, attack)
+	-- The weapon was swapped or the character died during the wind-up.
+	if weapon ~= attackWeapon or not rootPart then
+		return
+	end
+
+	local config = attackWeapon.Config
+	local target = if attack.Target and attack.Target.Alive then attack.Target else nil
+	local intent = {
+		Seq = attack.Seq,
+		WeaponId = attackWeapon.Id,
+		ChainStep = attack.ChainStep,
+		TargetId = target and target.Id,
+	}
+	attackWeapon:ModifyIntent(intent)
+	attackWeapon.Events.Fired:Fire(intent)
+
+	FireModes[config.FireMode].Fire({
+		Weapon = attackWeapon,
+		Config = config,
+		Step = attack.ChainStep,
+		Intent = intent,
+		Root = rootPart.CFrame,
+		Muzzle = muzzleOf(attackWeapon),
+		Target = target,
+		AimPoint = attack.AimPoint,
+		Report = function(contacts)
+			deliver(attackWeapon, attack, intent, ContextRouter.ApplyHits(intent, contacts))
+		end,
+	})
+end
+
+local function tryFire(target, aimPoint: Vector3?)
 	local now = os.clock()
 	if now < nextFireAt or not weapon:CanFire() then
 		return
@@ -140,11 +195,12 @@ local function tryFire(target)
 	nextFireAt = now + WeaponStats.Get(config, "Cooldown", step)
 	seq += 1
 
-	local attack = { Seq = seq, Target = target, ChainStep = step }
+	local attack = { Seq = seq, Target = target, AimPoint = aimPoint, ChainStep = step }
 	local attackWeapon = weapon
 
 	if target then
 		facingTarget = target
+		facingPoint = nil
 		facingUntil = now + hitTime + CombatConfig.SWING_FOLLOW_THROUGH
 		humanoid.AutoRotate = false
 	end
@@ -161,44 +217,124 @@ local function tryFire(target)
 	end)
 end
 
--- Turns the character toward what it's swinging at until the follow-through
--- ends. AutoRotate is off meanwhile, or the Humanoid would turn it back to the
--- walking direction every frame.
+-- Turns the character toward what it's swinging at (or the point a gun aims
+-- at) until the follow-through ends. AutoRotate is off meanwhile, or the
+-- Humanoid would turn it back to the walking direction every frame.
 local function updateFacing(dt: number)
 	-- Knocked down: turning would stand them back up.
 	if not humanoid or not rootPart or humanoid.PlatformStand then
 		return
 	end
-	if os.clock() >= facingUntil or not facingTarget or not facingTarget.Alive then
+	local goal = nil
+	if os.clock() < facingUntil then
+		if facingPoint then
+			goal = facingPoint
+		elseif facingTarget and facingTarget.Alive then
+			goal = facingTarget:GetPosition()
+		end
+	end
+	if not goal then
 		if not humanoid.AutoRotate then
 			humanoid.AutoRotate = true
 		end
 		facingTarget = nil
+		facingPoint = nil
 		return
 	end
 
 	local position = rootPart.Position
-	local flat = (facingTarget:GetPosition() - position) * Vector3.new(1, 0, 1)
+	local flat = (goal - position) * Vector3.new(1, 0, 1)
 	if flat.Magnitude < 0.01 then
 		return
 	end
-	local goal = CFrame.lookAt(position, position + flat)
-	rootPart.CFrame = rootPart.CFrame:Lerp(goal, math.min(1, dt * CombatConfig.FACE_TURN_RATE))
+	local lookAt = CFrame.lookAt(position, position + flat)
+	rootPart.CFrame = rootPart.CFrame:Lerp(lookAt, math.min(1, dt * CombatConfig.FACE_TURN_RATE))
+end
+
+-- The world point under a ray from the camera, or far along it.
+local function worldPointAlong(ray: Ray): Vector3
+	aimParams.FilterDescendantsInstances = { character :: Model }
+	local result = Workspace:Raycast(ray.Origin, ray.Direction * AIM_RAY_LENGTH, aimParams)
+	return if result then result.Position else ray.Origin + ray.Direction * AIM_RAY_LENGTH
+end
+
+-- Where a gun is aimed by hand right now, if it is.
+local function getAimPoint(now: number): Vector3?
+	if not FireModes[weapon.Config.FireMode].AimsAtClick then
+		return nil
+	end
+	local camera = Workspace.CurrentCamera
+	if mouseHeld and camera then
+		local location = UserInputService:GetMouseLocation()
+		return worldPointAlong(camera:ViewportPointToRay(location.X, location.Y))
+	end
+	if tapPoint and now < tapUntil then
+		return tapPoint
+	end
+	return nil
+end
+
+-- Spins a gun with SpinUpTime up while it wants to fire, and down once it
+-- hasn't for SPIN_DOWN_DELAY. Returns whether it may shoot.
+local function updateSpin(wants: boolean, now: number): boolean
+	local spinUpTime = weapon.Config.SpinUpTime
+	if not spinUpTime then
+		return true
+	end
+	if wants then
+		lastWantedAt = now
+		if not spinning then
+			spinning = true
+			spinReadyAt = now + spinUpTime
+			weapon.Events.Spin:Fire(true)
+		end
+		return now >= spinReadyAt
+	end
+	if spinning and now - lastWantedAt > CombatConfig.SPIN_DOWN_DELAY then
+		spinning = false
+		weapon.Events.Spin:Fire(false)
+	end
+	return false
+end
+
+local function stopSpin()
+	if spinning then
+		spinning = false
+		if weapon then
+			weapon.Events.Spin:Fire(false)
+		end
+	end
 end
 
 local function onHeartbeat(dt: number)
 	updateFacing(dt)
 	if not canUseWeapon() then
 		currentTarget = nil
+		stopSpin()
 		return
 	end
 
+	local now = os.clock()
 	-- The range of the swing that would start now, since a chain's steps can
 	-- reach different distances.
-	local range = WeaponStats.Get(weapon.Config, "Range", weapon:PeekChainStep(os.clock()))
+	local range = WeaponStats.Get(weapon.Config, "Range", weapon:PeekChainStep(now))
 	currentTarget = Targeter.Pick(rootPart.Position, range, ContextRouter.GetTargets(), currentTarget)
-	if currentTarget or manualHeld then
-		tryFire(currentTarget)
+
+	-- Aiming by hand beats auto-target, and keeps the character turned to the
+	-- point between shots.
+	local aimPoint = getAimPoint(now)
+	if aimPoint then
+		facingTarget = nil
+		facingPoint = aimPoint
+		facingUntil = math.max(facingUntil, now + CombatConfig.SWING_FOLLOW_THROUGH)
+		humanoid.AutoRotate = false
+	end
+	local target = if aimPoint then nil else currentTarget
+
+	local wants = aimPoint ~= nil or target ~= nil or manualHeld or mouseHeld
+	local ready = updateSpin(wants, now)
+	if wants and ready then
+		tryFire(target, aimPoint)
 	end
 end
 
@@ -206,13 +342,39 @@ end
 -- Weapon lifecycle
 ------------------------------------------------------------------------
 
+local function stopEquipAnimation()
+	if equipTrack then
+		equipTrack:Stop()
+		equipTrack = nil
+	end
+end
+
+-- The weapon's EquipAnimation plays while the weapon shows in the hand: on
+-- equip, and again when a held Tool is put away. A Tool in hand stops it. A
+-- held pose like KatanaIdle never ends on its own, and at Action priority it
+-- would keep the arm down over the Tool's hold pose, so the Tool (an animal)
+-- would point at the ground.
+local function refreshEquipAnimation()
+	local name = weapon and weapon.Config.EquipAnimation
+	if name and character and character:FindFirstChildOfClass("Tool") == nil then
+		if not equipTrack then
+			equipTrack = AnimationController.Play(character, name, false, Enum.AnimationPriority.Action)
+		end
+	else
+		stopEquipAnimation()
+	end
+end
+
 local function destroyWeapon()
 	if weapon then
 		weapon:Destroy()
 		weapon = nil
 	end
+	stopEquipAnimation()
 	currentTarget = nil
 	facingTarget = nil
+	facingPoint = nil
+	spinning = false
 end
 
 local function buildWeapon(model: Model)
@@ -220,10 +382,7 @@ local function buildWeapon(model: Model)
 	local weaponId = model:GetAttribute(WEAPON_ID_ATTRIBUTE)
 	weapon = WeaponInstance.new(weaponId, model, character, true)
 	nextFireAt = math.max(nextFireAt, os.clock() + CombatConfig.EQUIP_DELAY)
-
-	if weapon.Config.EquipAnimation then
-		AnimationController.Play(character, weapon.Config.EquipAnimation, false, Enum.AnimationPriority.Action)
-	end
+	refreshEquipAnimation()
 end
 
 local function onCharacterAdded(newCharacter: Model, characterTrove)
@@ -234,12 +393,17 @@ local function onCharacterAdded(newCharacter: Model, characterTrove)
 	local function onChildAdded(child: Instance)
 		if child:IsA("Model") and child:GetAttribute(WEAPON_ID_ATTRIBUTE) then
 			buildWeapon(child)
+		elseif child:IsA("Tool") then
+			refreshEquipAnimation()
 		end
 	end
 	characterTrove:Connect(newCharacter.ChildAdded, onChildAdded)
 	characterTrove:Connect(newCharacter.ChildRemoved, function(child)
 		if weapon and child == weapon.Model then
 			destroyWeapon()
+		elseif child:IsA("Tool") then
+			-- Deferred so swapping straight to another Tool sees the new one.
+			task.defer(refreshEquipAnimation)
 		end
 	end)
 	for _, child in newCharacter:GetChildren() do
@@ -265,13 +429,27 @@ local function bindInput()
 	-- so clicks on UI (gameProcessed) never count as swings.
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 and not gameProcessed then
-			manualHeld = true
+			mouseHeld = true
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			manualHeld = false
+			mouseHeld = false
 		end
+	end)
+	-- A tap on the world (not on UI, not a camera drag) aims a gun there and
+	-- fires it. Melee ignores taps; it has the Attack button.
+	UserInputService.TouchTap:Connect(function(positions, gameProcessed)
+		local camera = Workspace.CurrentCamera
+		if gameProcessed or not weapon or not character or not camera then
+			return
+		end
+		if not FireModes[weapon.Config.FireMode].AimsAtClick then
+			return
+		end
+		local position = positions[1]
+		tapPoint = worldPointAlong(camera:ScreenPointToRay(position.X, position.Y))
+		tapUntil = os.clock() + CombatConfig.TAP_FIRE_TIME
 	end)
 
 	ContextActionService:BindAction(ATTACK_ACTION, onAttackAction, true, Enum.KeyCode.ButtonR2)

@@ -65,12 +65,14 @@ export type Enemy = {
 }
 
 EnemiesConfig.Items = {
-	TestZombie = {
-		Name = "Zombie",
-		Model = "TestZombie",
-		MaxHealth = 100,
-		WalkSpeed = 9,
-		StopDistance = 3.5,
+	SmallZombie = {
+		Name = "Small Zombie",
+		Model = "SmallZombie",
+		IdleAnimation = "ZombieIdle",
+		WalkAnimation = "ZombieWalk",
+		MaxHealth = 75,
+		WalkSpeed = 12,
+		StopDistance = 2.5,
 		Separation = 3,
 		Attacks = {
 			Lunge = { Kind = "Lunge", Damage = 6, Range = 5, Windup = 0.5, Cooldown = 1.5 },
@@ -86,17 +88,20 @@ EnemiesConfig.Items = {
 		StopDistance = 3.5,
 		Separation = 3,
 		Attacks = {
-			Bite = { Kind = "Animation", Animation = "ZombieAttack", Damage = 6, Range = 5, Windup = 0.4, Cooldown = 1.5 },
+			Punch = { Kind = "Animation", Animation = "ZombieAttack", Damage = 6, Range = 5, Windup = 0.4, Cooldown = 1.5 },
 		},
 	},
-	TestZombieBoss = {
+	ZombieBoss = {
 		Name = "Zombie Brute",
-		Model = "TestZombieBoss",
+		Model = "ZombieBoss",
+		IdleAnimation = "ZombieIdle",
+		WalkAnimation = "ZombieWalk",
 		MaxHealth = 900,
 		WalkSpeed = 7,
 		StopDistance = 3,
 		Separation = 6,
-		Radius = 2.5,
+		-- Half the model's 14-stud width.
+		Radius = 7,
 		KnockbackTaken = 0.15,
 		Attacks = {
 			Lunge = {

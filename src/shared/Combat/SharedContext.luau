@@ -3,15 +3,15 @@
 
 	The client half of the world boss fight. The boss is a real server model,
 	and it, its health and whether a hit counts all belong to the server
-	(WorldBossService). A swing that the client sees
-	touching the boss is sent up right away and returned as a predicted hit, so
-	flashes and sounds play instantly; its damage number waits for the server's
-	confirmation.
+	(WorldBossService). A swing or shot that the client sees touching the boss
+	is sent up right away and returned as a predicted hit, so flashes and
+	sounds play instantly; its damage number waits for the server's
+	confirmation. A gun's pellets that land in the same frame go up as one
+	record with their Count.
 ]]
 
 --//Services
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
 
 --//Configs
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
@@ -52,7 +52,9 @@ function SharedContext.new(bossModel: Model, state: Instance)
 	local self = setmetatable({
 		Trove = Trove.new(),
 		State = state,
-		Pending = {}, -- [seq] = { Hit, At }
+		-- [seq] = { At, Hits }: hits sent and not yet confirmed, oldest first
+		-- (a gun's shot can send several).
+		Pending = {},
 		AttackRemote = Net:RemoteEvent(RemoteConfig.WorldBoss.Attack.Name),
 		Boss = setmetatable({
 			Id = "Boss",
@@ -63,17 +65,15 @@ function SharedContext.new(bossModel: Model, state: Instance)
 		}, BossTarget),
 	}, SharedContext)
 
-	self.OverlapParams = OverlapParams.new()
-	self.OverlapParams.FilterType = Enum.RaycastFilterType.Include
-	self.OverlapParams.FilterDescendantsInstances = { bossModel }
-
 	self.Trove:Connect(Net:RemoteEvent(RemoteConfig.WorldBoss.HitConfirmed.Name).OnClientEvent, function(seq, damage)
 		local pending = self.Pending[seq]
 		if not pending then
 			return
 		end
-		self.Pending[seq] = nil
-		local hit = pending.Hit
+		local hit = table.remove(pending.Hits, 1)
+		if #pending.Hits == 0 then
+			self.Pending[seq] = nil
+		end
 		hit.Damage = damage
 		hit.Confirmed = true
 		if hit.OnConfirmed then
@@ -97,19 +97,30 @@ function SharedContext:GetTargets(): { any }
 	return if self:_UpdateAlive() then { self.Boss } else {}
 end
 
-function SharedContext:ResolveAttack(intent, query): { any }
+function SharedContext:GetHittable(): { Instance }
+	return { self.Boss.Model }
+end
+
+function SharedContext:TargetOf(part: BasePart): any?
+	if part:IsDescendantOf(self.Boss.Model) and self:_UpdateAlive() then
+		return self.Boss
+	end
+	return nil
+end
+
+-- Every contact is on the boss, so they make one hit.
+function SharedContext:ApplyHits(intent, contacts: { any }): { any }
 	local weaponConfig = WeaponsConfig.Items[intent.WeaponId]
 	if not weaponConfig or not self:_UpdateAlive() then
 		return {}
 	end
-	if #Workspace:GetPartBoundsInBox(query.CFrame, query.Size, self.OverlapParams) == 0 then
-		return {}
-	end
+	local count = #contacts
 
 	self.AttackRemote:FireServer({
 		Seq = intent.Seq,
 		WeaponId = intent.WeaponId,
 		ChainStep = intent.ChainStep,
+		Count = count,
 	})
 
 	local clock = os.clock()
@@ -119,17 +130,26 @@ function SharedContext:ResolveAttack(intent, query): { any }
 		end
 	end
 
+	local contact = contacts[1].Position
 	local hit = {
 		Target = self.Boss,
-		Damage = DamageMath.Compute(weaponConfig, intent.ChainStep),
-		-- Where the swing met the boss, so numbers appear on the attacker's side.
-		Position = query.CFrame.Position + Vector3.new(0, 2, 0),
+		Damage = DamageMath.Compute(weaponConfig, intent.ChainStep) * count,
+		Count = count,
+		-- Where the attack met the boss, so numbers appear on the attacker's side.
+		Position = contact + Vector3.new(0, 2, 0),
+		Contact = contact,
 		-- The boss's death belongs to the whole fight, not to one weapon's
 		-- kill juice (see WorldBossController).
 		Killed = false,
 		Confirmed = false,
 	}
-	self.Pending[intent.Seq] = { Hit = hit, At = clock }
+	local pending = self.Pending[intent.Seq]
+	if not pending then
+		pending = { At = clock, Hits = {} }
+		self.Pending[intent.Seq] = pending
+	end
+	pending.At = clock
+	table.insert(pending.Hits, hit)
 	return { hit }
 end
 

@@ -3,9 +3,11 @@
 
 	The cage reward, all on this client. When the server says the local player
 	cleared an area (Cages.Dropped, from CageService), CagesConfig.CAGE_COUNT
-	cages drop from the sky in front of them, each with its animal standing
-	inside and its name, rarity and income over it, while the camera looks up
-	and follows them down. Each cage's OpenPrompt (authored on Assets.Cage)
+	cages drop from the sky into the middle of the area, facing the player,
+	each with its animal standing inside and its name, rarity and income over
+	it, while the camera looks up and follows them down. The middle, not in
+	front of the player: someone at the edge looking out would get cages
+	behind the area's wall, out of reach. Each cage's OpenPrompt (authored on Assets.Cage)
 	opens it: the other cages shrink away, the picked one pops up a little
 	bigger and its parts burst outward, and the animal spins, then flies into
 	the player.
@@ -48,6 +50,10 @@ local OPEN = CagesConfig.OPEN
 local CAMERA_STEP = "CageCutsceneCamera"
 -- Bounce Out easing first touches down at this point of its curve.
 local FIRST_BOUNCE = 1 / 2.75
+-- How far above and below the area's floor a cage looks for the ground, so it
+-- lands on the floor rather than on top of a prop.
+local GROUND_PROBE = 4
+local FLAT = Vector3.new(1, 0, 1)
 
 type Shown = { Animal: string, Size: string, MoneyPerSecond: number }
 type Drop = {
@@ -238,10 +244,17 @@ local function build(info: Shown, parent: Instance): Drop?
 	}
 end
 
--- Lines the cages up in front of the player, standing on the ground and
--- facing them, and works out where each model sits relative to its spot.
-local function layOut(root: BasePart)
-	local forward = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+-- Lines the cages up side by side across `spot` (the middle of the area's
+-- floor), standing on the ground and facing the player, and works out where
+-- each model sits relative to its spot. Returns the flat direction from the
+-- player to the cages.
+local function layOut(root: BasePart, spot: Vector3?): Vector3
+	local centre = spot or root.Position
+	local forward = (centre - root.Position) * FLAT
+	if forward.Magnitude < 0.01 then
+		-- Standing on the spot: line them up across where the player looks.
+		forward = root.CFrame.LookVector * FLAT
+	end
 	if forward.Magnitude < 0.01 then
 		forward = Vector3.new(0, 0, -1)
 	end
@@ -267,14 +280,13 @@ local function layOut(root: BasePart)
 	end
 	params.FilterDescendantsInstances = exclude
 
-	local centre = root.Position + forward * CagesConfig.DISTANCE
 	local cursor = -total / 2
 	for i, drop in drops do
 		local along = cursor + widths[i] / 2
 		cursor += widths[i] + CagesConfig.SPACING
-		local spot = centre + right * along
-		local hit = Workspace:Raycast(spot + Vector3.yAxis * 50, Vector3.yAxis * -200, params)
-		local ground = if hit then hit.Position else Vector3.new(spot.X, root.Position.Y - 3, spot.Z)
+		local position = centre + right * along
+		local hit = Workspace:Raycast(position + Vector3.yAxis * GROUND_PROBE, Vector3.yAxis * -GROUND_PROBE * 2, params)
+		local ground = if hit then hit.Position else position
 		local facing = Vector3.new(root.Position.X, ground.Y, root.Position.Z)
 		drop.Rest = if (facing - ground).Magnitude > 0.01 then CFrame.lookAt(ground, facing) else CFrame.new(ground)
 
@@ -292,6 +304,7 @@ local function layOut(root: BasePart)
 
 		AnimalStatsGui.Attach(drop.Cage, drop.Info.Animal, drop.Info.Size, drop.Animal, floorPart)
 	end
+	return forward
 end
 
 local function placeAt(drop: Drop, rest: CFrame)
@@ -479,7 +492,7 @@ end
 -- The drop
 ------------------------------------------------------------------------
 
-local function onDropped(id: string, cages: { Shown })
+local function onDropped(id: string, cages: { Shown }, spot: Vector3?)
 	clear()
 	local mySession = session
 
@@ -507,7 +520,7 @@ local function onDropped(id: string, cages: { Shown })
 		clear()
 		return
 	end
-	layOut(root :: BasePart)
+	local forward = layOut(root :: BasePart, spot)
 
 	-- Start every cage up in the sky.
 	local up = Vector3.yAxis * CUTSCENE.DROP_HEIGHT
@@ -520,9 +533,9 @@ local function onDropped(id: string, cages: { Shown })
 		centre += drop.Rest.Position
 	end
 	centre /= #drops
-	local back = (root :: BasePart).CFrame.LookVector * Vector3.new(1, 0, 1)
-	back = if back.Magnitude > 0.01 then back.Unit else Vector3.new(0, 0, -1)
-	local cameraPosition = (root :: BasePart).Position - back * CUTSCENE.CAMERA_BACK + Vector3.yAxis * CUTSCENE.CAMERA_UP
+	-- On the player's side of the cages, the same distance from them wherever
+	-- in the area the player stands.
+	local cameraPosition = centre - forward * CUTSCENE.CAMERA_DISTANCE + Vector3.yAxis * CUTSCENE.CAMERA_UP
 
 	lockMovement()
 	takeCamera()
@@ -601,9 +614,9 @@ local function onDropped(id: string, cages: { Shown })
 end
 
 function CagesController.Start()
-	Net:Connect(RemoteConfig.Cages.Dropped.Name, function(id: string, cages: { Shown })
+	Net:Connect(RemoteConfig.Cages.Dropped.Name, function(id: string, cages: { Shown }, spot: Vector3?)
 		if typeof(id) == "string" and typeof(cages) == "table" then
-			onDropped(id, cages)
+			onDropped(id, cages, if typeof(spot) == "Vector3" then spot else nil)
 		end
 	end)
 end

@@ -1,10 +1,10 @@
 --[[
 	CagesConfig
 
-	The reward for clearing an area: cages drop in front of every party member
-	inside at the clear, each with an animal standing in it, and the player
-	opens one of them (CageService, CagesController). Every cage is the
-	Assets.Cage model, scaled to fit its animal.
+	The reward for clearing an area: cages drop in the middle of the area for
+	every party member inside at the clear, each with an animal standing in it,
+	and the player opens one of them (CageService, CagesController). Every cage
+	is the Assets.Cage model, scaled to fit its animal.
 ]]
 
 local CagesConfig = {}
@@ -17,18 +17,18 @@ CagesConfig.CAGE_COUNT = 3
 CagesConfig.FIT_MARGIN = 1.3
 CagesConfig.MIN_SCALE = 0.75
 
--- Where they land: the middle cage this far in front of the player, the
--- cages side by side with this many studs between them.
-CagesConfig.DISTANCE = 16
+-- Where they land: side by side across the middle of the area, facing the
+-- player, with this many studs between them.
 CagesConfig.SPACING = 4
 
 -- The drop. The camera looks up at the sky above the cages, they fall in one
 -- after another (bouncing on landing) while the camera follows them down,
 -- then it eases back to the player. The player can't move until it's over.
 CagesConfig.CUTSCENE = {
-	-- Camera position: this far behind the player and this high above them.
-	CAMERA_BACK = 14,
-	CAMERA_UP = 9,
+	-- Camera position: this far from the middle cage toward the player, and
+	-- this high above the ground, wherever in the area the player is.
+	CAMERA_DISTANCE = 30,
+	CAMERA_UP = 12,
 	LOOK_UP_TIME = 0.7,
 	DROP_HEIGHT = 70,
 	-- Seconds a cage takes to fall, and between one cage starting and the next.

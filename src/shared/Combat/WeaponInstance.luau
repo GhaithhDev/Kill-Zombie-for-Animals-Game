@@ -7,13 +7,21 @@
 
 	Events, in the order one attack fires them (attack and intent both carry
 	ChainStep, which is 1 on weapons that don't chain):
-	  Swing(attack)          the swing starts
-	  Fired(intent)          the hit moment, before it is resolved
+	  Swing(attack)          the swing starts (a gun: the shot)
+	  Fired(intent)          the hit moment, before it is resolved (a gun:
+	                         the projectiles leave the muzzle)
 	  HitPredicted(hit)      per target, as soon as the client knows
 	  HitConfirmed(hit)      per target, once the hit is trusted
 	  Kill(hit)              per target killed
-	  Landed(hits, intent)   once, if the attack hit anything
+	  Landed(hits, intent)   once, when the attack first hits anything
 	  SwingEnd(attack)       the follow-through is over
+	A gun's hits come in as its projectiles land, so they can arrive after
+	SwingEnd. Outside the attack order:
+	  Spin(spinning)         a gun with SpinUpTime starts or stops spinning
+	                         (local weapon only)
+
+	Other players' weapons (IsLocal = false) only get Swing and SwingEnd, plus
+	Fired for guns.
 
 	Juice listens to events and can't change the outcome. Behaviors change the
 	outcome through hooks instead, and must also run on the server:
@@ -38,7 +46,7 @@ local WeaponStats = require(script.Parent.WeaponStats)
 
 local JuiceComponents = script.Parent.Juice.Components
 
-local EVENT_NAMES = { "Swing", "Fired", "HitPredicted", "HitConfirmed", "Kill", "Landed", "SwingEnd" }
+local EVENT_NAMES = { "Swing", "Fired", "HitPredicted", "HitConfirmed", "Kill", "Landed", "SwingEnd", "Spin" }
 
 -- Juice every weapon gets, driven by weapon fields rather than its Juice list.
 local BUILT_IN_JUICE = {

@@ -1,4 +1,5 @@
--- Shoves whatever was hit away from the attacker.
+-- Shoves whatever was hit away from the attacker, once per pellet that struck
+-- it (hit.Count), as the server does.
 -- Params: Force (studs per second of initial push).
 
 return function(ctx, params)
@@ -13,6 +14,6 @@ return function(ctx, params)
 		if away.Magnitude < 0.01 then
 			return
 		end
-		hit.Target:Push(away.Unit * force)
+		hit.Target:Push(away.Unit * force * (hit.Count or 1))
 	end)
 end

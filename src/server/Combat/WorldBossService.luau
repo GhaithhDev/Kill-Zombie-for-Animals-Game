@@ -16,9 +16,11 @@
 	button or dying are the only ways out. Joining teleports the player out of
 	any area fight, which ends it if no party member is left inside.
 
-	A participant's swing arrives as one record per hit. WeaponValidator decides
-	whether the swing could have happened, then this checks the player is
-	within that swing's Range of the boss's edge (plus RANGE_TOLERANCE) and
+	A participant's swing arrives as one record per hit, a gun's shot as one
+	per frame its pellets struck (with their Count). WeaponValidator decides
+	whether the swing or shot could have happened and how many hits it may
+	claim, then this checks the player attacked from within the weapon's reach
+	(its fire mode's Reach) of the boss's edge, plus RANGE_TOLERANCE, and
 	applies the damage. Damage per player is tracked for the leaderboard and
 	for rewards later.
 
@@ -44,7 +46,6 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 --//Modules
 local DamageMath = require(ReplicatedStorage.Shared.Combat.DamageMath)
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
-local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
 
 --//Services
 local AnimationService = require(ServerScriptService.Server.Animation.AnimationService)
@@ -58,6 +59,11 @@ local Telegraphs = Arena:WaitForChild("Telegraphs")
 local IN_WORLD_BOSS_ATTRIBUTE = "InWorldBoss"
 local DAMAGE_ATTRIBUTE = "WorldBossDamage"
 local FLAT = Vector3.new(1, 0, 1)
+
+local FireModes = {}
+for _, module in ReplicatedStorage.Shared.Combat.FireModes:GetChildren() do
+	FireModes[module.Name] = require(module)
+end
 
 local BossConfig = WorldBossConfig.Boss
 
@@ -553,21 +559,30 @@ local function onAttack(player: Player, record: any)
 	if phase ~= "Fighting" or not currentBoss or not participants[player] then
 		return
 	end
-	local weaponConfig, step = WeaponValidator.Accept(player, record)
-	if not weaponConfig or not step then
+	local shot = WeaponValidator.Accept(player, record)
+	if not shot then
+		return
+	end
+	local weaponConfig, step = shot.Config, shot.Step
+	local gap = shot:DistanceTo(currentBoss.Root.Position) - currentBoss.Radius
+	local reach = FireModes[weaponConfig.FireMode].Reach(weaponConfig, step)
+	if gap > reach + WorldBossConfig.RANGE_TOLERANCE then
 		return
 	end
 
-	local root = getLivingRoot(player)
-	if not root then
-		return
+	-- A gun's pellets that struck in the same frame come as one record.
+	local count = if typeof(record.Count) == "number" then math.clamp(math.floor(record.Count), 1, shot.Total) else 1
+	local granted = 0
+	for _ = 1, count do
+		if shot:Claim("Boss") then
+			granted += 1
+		end
 	end
-	local gap = flatDistance(root.Position, currentBoss.Root.Position) - currentBoss.Radius
-	if gap > WeaponStats.Get(weaponConfig, "Range", step) + WorldBossConfig.RANGE_TOLERANCE then
+	if granted == 0 then
 		return
 	end
 
-	local damage = DamageMath.Compute(weaponConfig, step)
+	local damage = DamageMath.Compute(weaponConfig, step) * granted
 	currentBoss.Health -= damage
 	currentBoss.Model:SetAttribute("Health", math.max(currentBoss.Health, 0))
 	damageBy[player] = (damageBy[player] or 0) + damage

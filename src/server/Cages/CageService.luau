@@ -8,10 +8,12 @@
 	animal; the others are gone.
 
 	The cages exist only on that player's client (CagesController: the drop
-	cutscene, the bars bursting, the animal flying to them). The server rolls
-	them and keeps them in the profile (PendingCages). The pick is saved at
-	once, and the animal is granted CagesConfig.GetOpenTime() later, as the
-	client's animation brings it to the player.
+	cutscene, the bars bursting, the animal flying to them). They land in the
+	middle of the area, which is sent along, since the client may not have the
+	area's box (streaming). The server rolls them and keeps them in the profile
+	(PendingCages). The pick is saved at once, and the animal is granted
+	CagesConfig.GetOpenTime() later, as the client's animation brings it to the
+	player.
 
 	Cages are never lost: a new clear, or joining with cages still saved (they
 	left before the animal arrived), grants the picked one, or a random one if
@@ -36,6 +38,7 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 
 --//Services
+local AreaPresence = require(ServerScriptService.Server.Combat.AreaPresence)
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 -- Taken from Start's Services, like AreaUnlockService does.
 local AnimalsService
@@ -117,7 +120,12 @@ local function drop(player: Player, areaName: string)
 			MoneyPerSecond = AnimalsService.GetAnimalMoneyPerSecond(player, cage.Animal, cage.Size),
 		}
 	end
-	Net:RemoteEvent(RemoteConfig.Cages.Dropped.Name):FireClient(player, pending.Id, shown)
+
+	-- The middle of the area's floor. Wherever the player stands or looks,
+	-- that's inside the area and clear of its walls.
+	local area = AreaPresence.GetArea(areaName)
+	local spot = area and area.CFrame.Position - Vector3.new(0, area.Size.Y / 2, 0)
+	Net:RemoteEvent(RemoteConfig.Cages.Dropped.Name):FireClient(player, pending.Id, shown, spot)
 end
 
 local function onPick(player: Player, id: any, index: any)

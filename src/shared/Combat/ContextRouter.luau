@@ -2,16 +2,25 @@
 	ContextRouter
 
 	Client-side: holds the combat context the local player is fighting in and
-	passes every attack to it. Weapons only ever talk to this, never to a
-	context directly.
+	passes every attack to it. Weapons and fire modes only ever talk to this,
+	never to a context directly.
 
 	The default context (the party's encounters) is always there; a context set
 	with Set (the world boss) takes over while it's set, and clearing it hands
 	attacks back to the default.
 
-	A context implements:
-	  GetTargets() -> { target }        what auto-attack may pick from
-	  ResolveAttack(intent, query) -> { hit }
+	Fire modes (Combat/FireModes) decide what an attack touched; contexts own
+	the targets and what a hit does. A context implements:
+	  GetTargets() -> { target }      what auto-attack may pick from
+	  GetHittable() -> { Instance }   what a fire mode's overlaps and casts
+	                                  include (target parts need CanQuery)
+	  TargetOf(part) -> target?       the living, hittable target a part is of
+	  ApplyHits(intent, contacts) -> { hit }
+	    contacts are { Target, Position }, where Position is the point it was
+	    struck; a target may be listed more than once (a shotgun's pellets).
+	    Each call for the same intent.Seq adds to that attack (a gun's
+	    projectiles land over several frames). Returns one hit per target:
+	    { Target, Damage, Count, Position, Contact, Killed, Confirmed }.
 
 	A hit with Confirmed = false is only the client's prediction; the context
 	calls hit.OnConfirmed() (set by whoever received the hit) once the server
@@ -64,9 +73,22 @@ function ContextRouter.GetTargets(): { any }
 end
 
 -- With no context a swing still plays; it just can't hit anything.
-function ContextRouter.ResolveAttack(intent, query): { any }
+function ContextRouter.GetHittable(): { Instance }
 	local context = current()
-	return if context then context:ResolveAttack(intent, query) else {}
+	return if context then context:GetHittable() else {}
+end
+
+function ContextRouter.TargetOf(part: BasePart): any?
+	local context = current()
+	return if context then context:TargetOf(part) else nil
+end
+
+function ContextRouter.ApplyHits(intent, contacts: { any }): { any }
+	local context = current()
+	if not context or #contacts == 0 then
+		return {}
+	end
+	return context:ApplyHits(intent, contacts)
 end
 
 return ContextRouter

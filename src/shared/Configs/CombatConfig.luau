@@ -54,6 +54,35 @@ CombatConfig.HURT = {
 	SOUND = "SlashHit2",
 }
 
+-- Guns (FireModes/Projectile). Every shot is a projectile per pellet that
+-- flies from the gun's Muzzle attachment at the weapon's ProjectileSpeed.
+-- A gun's Projectile entry (WeaponsConfig) overrides any of these:
+-- HitRadius, ExtraDistance, Color, Width, Length.
+CombatConfig.PROJECTILE = {
+	-- Studs of forgiveness around a projectile when it checks what it touched.
+	HIT_RADIUS = 0.6,
+	-- A projectile flies the weapon's Range plus this far, so a target whose
+	-- edge is just in Range is still reached.
+	EXTRA_DISTANCE = 6,
+	-- How it looks: a neon streak.
+	COLOR = Color3.fromRGB(255, 225, 120),
+	WIDTH = 0.2,
+	LENGTH = 2.5,
+}
+
+-- How long after a gun's projectile could have landed (its flight time) the
+-- server still counts that shot's hits: the hit report waits for the next
+-- send (HIT_FLUSH_INTERVAL) and then crosses the network.
+CombatConfig.SHOT_HIT_GRACE = 1
+
+-- A tap on the screen (touch) aims a gun at that point and holds its trigger
+-- for this long, so a tap fires a shot.
+CombatConfig.TAP_FIRE_TIME = 0.15
+
+-- A gun with SpinUpTime (the minigun) keeps spinning this long after it stops
+-- wanting to fire; firing again within it needs no new spin-up.
+CombatConfig.SPIN_DOWN_DELAY = 0.5
+
 -- Where a weapon sits in the hand, on top of the hand's RightGripAttachment.
 -- Identity holds it the way a Tool is held: weapon models are built with the
 -- blade along the Handle's +Y, which the grip attachment points forward.

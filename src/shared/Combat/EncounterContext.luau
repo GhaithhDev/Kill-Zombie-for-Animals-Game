@@ -8,8 +8,9 @@
 	blend between. Each enemy is stuck to the ground under it here; the server
 	only knows X and Z.
 
-	Hits are decided here, on what the player sees, and are trusted on the
-	spot so every effect plays instantly. Each one is held as pending damage
+	Hits are decided on what the player sees (the weapon's fire mode finds
+	what it touched, through ContextRouter) and are trusted on the spot so
+	every effect plays instantly. Each one is held as pending damage
 	until the server answers: its health updates settle it, HitsRejected undoes
 	it. An enemy's health is the server's health minus this player's pending
 	damage, so a teammate's hits never make one of ours bounce back.
@@ -50,7 +51,6 @@ local EnemyAttacks = require(script.Parent.EnemyAttacks)
 local EnemyBrain = require(script.Parent.EnemyBrain)
 local Effects = require(script.Parent.Juice.Effects)
 local JuiceDirector = require(script.Parent.Juice.JuiceDirector)
-local WeaponStats = require(script.Parent.WeaponStats)
 
 local EnemyModels = ReplicatedStorage.Shared.Assets.Enemies
 
@@ -128,10 +128,6 @@ function EncounterContext.new()
 	folder.Name = "EncounterEnemies"
 	folder.Parent = Workspace
 	self.Folder = folder
-
-	self.OverlapParams = OverlapParams.new()
-	self.OverlapParams.FilterType = Enum.RaycastFilterType.Include
-	self.OverlapParams.FilterDescendantsInstances = { folder }
 
 	-- RespectCanCollide keeps enemies off invisible trigger and zone parts.
 	self.GroundParams = RaycastParams.new()
@@ -653,66 +649,92 @@ function EncounterContext:GetTargets(): { any }
 	return targets
 end
 
-function EncounterContext:ResolveAttack(intent, query): { any }
+function EncounterContext:GetHittable(): { Instance }
+	return { self.Folder }
+end
+
+function EncounterContext:TargetOf(part: BasePart): any?
+	-- The enemy's model is the Folder's child the part sits under.
+	local node: Instance? = part
+	while node and node.Parent ~= self.Folder do
+		node = node.Parent
+	end
+	local enemy = node and self.Enemies[node:GetAttribute(ENEMY_ID_ATTRIBUTE)]
+	if enemy and enemy.Alive and serverNow() >= enemy.HittableAt then
+		return enemy
+	end
+	return nil
+end
+
+-- The record waiting to be sent for this attack: a gun's projectiles land
+-- over several frames, and they all go up together when they can.
+function EncounterContext:_RecordFor(intent)
+	for _, record in self.Buffer do
+		if record.Seq == intent.Seq then
+			return record
+		end
+	end
+	local record = {
+		Seq = intent.Seq,
+		WeaponId = intent.WeaponId,
+		ChainStep = intent.ChainStep,
+		Targets = {},
+	}
+	table.insert(self.Buffer, record)
+	return record
+end
+
+function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
 	local weaponConfig = WeaponsConfig.Items[intent.WeaponId]
 	if not weaponConfig then
 		return {}
 	end
+	local damage = DamageMath.Compute(weaponConfig, intent.ChainStep)
 
-	local now = serverNow()
-	local struck = {}
-	local seen = {}
-	for _, part in Workspace:GetPartBoundsInBox(query.CFrame, query.Size, self.OverlapParams) do
-		local enemy = self.Enemies[part.Parent and part.Parent:GetAttribute(ENEMY_ID_ATTRIBUTE)]
-		if enemy and not seen[enemy] and enemy.Alive and now >= enemy.HittableAt then
-			seen[enemy] = true
-			table.insert(struck, enemy)
-		end
-	end
-
-	-- The target the swing was aimed at always makes the cut, then whoever is
-	-- closest to the middle of the hitbox.
-	local center = query.CFrame.Position
-	table.sort(struck, function(a, b)
-		local aIsTarget, bIsTarget = a.Id == intent.TargetId, b.Id == intent.TargetId
-		if aIsTarget ~= bIsTarget then
-			return aIsTarget
-		end
-		return (a.RenderPosition - center).Magnitude < (b.RenderPosition - center).Magnitude
-	end)
-
-	local step = intent.ChainStep
-	local damage = DamageMath.Compute(weaponConfig, step)
+	-- One hit per enemy, however many of the contacts struck it.
 	local hits = {}
-	local ids = {}
-	local entries = {}
-	for i = 1, math.min(#struck, WeaponStats.Get(weaponConfig, "MaxTargets", step)) do
-		local enemy = struck[i]
-		enemy.PendingDamage += damage
-		table.insert(entries, { Enemy = enemy, Damage = damage })
-		local killed = enemy:GetHealth() <= 0
-		if killed then
-			self:_Kill(enemy, false)
+	local hitOf = {}
+	for _, contact in contacts do
+		local enemy = contact.Target
+		-- Pellets that land on an enemy already done for this frame aren't sent.
+		if enemy:GetHealth() <= 0 then
+			continue
 		end
-		table.insert(ids, enemy.Id)
-		table.insert(hits, {
-			Target = enemy,
-			Damage = damage,
-			Position = enemy.RenderPosition + Vector3.new(0, enemy.HipHeight, 0),
-			Killed = killed,
-			-- Trusted on the spot; the server undoes the rare one it refuses.
-			Confirmed = true,
-		})
+		enemy.PendingDamage += damage
+
+		local pending = self.PendingHits[intent.Seq]
+		if not pending then
+			pending = { At = 0, Entries = {} }
+			self.PendingHits[intent.Seq] = pending
+		end
+		pending.At = os.clock()
+		table.insert(pending.Entries, { Enemy = enemy, Damage = damage })
+		table.insert(self:_RecordFor(intent).Targets, enemy.Id)
+
+		local hit = hitOf[enemy]
+		if not hit then
+			hit = {
+				Target = enemy,
+				Damage = 0,
+				Count = 0,
+				Position = enemy.RenderPosition + Vector3.new(0, enemy.HipHeight, 0),
+				Contact = contact.Position,
+				Killed = false,
+				-- Trusted on the spot; the server undoes the rare one it refuses.
+				Confirmed = true,
+			}
+			hitOf[enemy] = hit
+			table.insert(hits, hit)
+		end
+		hit.Damage += damage
+		hit.Count += 1
 	end
 
-	if #ids > 0 then
-		self.PendingHits[intent.Seq] = { At = os.clock(), Entries = entries }
-		table.insert(self.Buffer, {
-			Seq = intent.Seq,
-			WeaponId = intent.WeaponId,
-			ChainStep = step,
-			Targets = ids,
-		})
+	for _, hit in hits do
+		if hit.Target:GetHealth() <= 0 then
+			hit.Killed = true
+			self:_Kill(hit.Target, false)
+		end
 	end
 	return hits
 end

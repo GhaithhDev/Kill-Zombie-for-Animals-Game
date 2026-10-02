@@ -46,29 +46,65 @@ the shop and the admin panel.
 ### Weapons (`WeaponsConfig`, `WeaponController`, `WeaponService`, `WeaponValidator`)
 
 - **Holding:** every player always holds one weapon, a model welded to the hand (not a Tool). It
-  hides, and can't attack, while any Tool is held.
+  hides, and can't attack, while any Tool is held. Its `EquipAnimation` (e.g. the never-ending
+  `KatanaIdle` pose) stops then too; at Action priority it would hold the arm down over the Tool's
+  `toolnone` pose and point held animals at the ground. The model streams to clients atomically,
+  so juice always finds its parts and attachments.
 - **Targeting:** auto-attack sticks to the nearest enemy (`Targeter`, which measures to the enemy's
   edge using its `Radius`). Manual input shares the same cooldown.
 - **Attack order:**
   1. `CanFire` hook
   2. `AdvanceChain`
   3. `Swing` event and animation
-  4. after `HitTime`: `FireModes/<FireMode>.Build` (only `Melee` exists)
-  5. `ModifyIntent`
-  6. `Fired`
-  7. `ContextRouter.ResolveAttack`
-  8. `HitPredicted` / `HitConfirmed` / `Kill` / `Landed`
-  9. `SwingEnd`
-- **Chains:** `ChainAttack = true` (only the Katana chains). `SwingAnimations` sets the chain length,
-  and every stat in `PER_STEP_STATS` may be a per-step table.
+  4. after `HitTime`: `ModifyIntent`
+  5. `Fired`
+  6. `FireModes/<FireMode>.Fire` finds what the attack touched and reports it
+  7. `ContextRouter.ApplyHits`
+  8. `HitPredicted` / `HitConfirmed` / `Kill`, and `Landed` once, on the attack's first hits
+  9. `SwingEnd` (a gun's hits can still arrive after it)
+- **Fire modes** (`Shared.Combat.FireModes`; the header of `Melee` documents the interface):
+  - `Melee`: a box in front of the player at the hit moment (`Hitbox`, `HitboxOffset`, `MaxTargets`).
+  - `Projectile`, the guns (Pistol, Rifle, Shotgun, Minigun):
+    - Each shot flies one projectile per `Pellets` from the gun's `Muzzle` attachment at
+      `ProjectileSpeed`, strays up to `Spread` degrees, and flies `Range` + its `ExtraDistance`.
+    - A gun's `Projectile` entry overrides any of `CombatConfig.PROJECTILE`: `HitRadius`,
+      `ExtraDistance`, `Color`, `Width`, `Length` (read through `WeaponsConfig.GetProjectileStat`).
+    - Animations: `EquipAnimation` is the hold pose and `SwingAnimations` plays on every shot (both
+      empty for now). A hold pose that raises the arm turns the gun with the hand; set the gun's
+      `Grip` to point it forward again. Weapon animation names are checked against
+      `AnimationsConfig` at load.
+    - `Projectiles` sweeps a sphere along its path each frame (paused by hit-stop). On a gun,
+      `MaxTargets` is how many enemies one projectile passes through. `Damage` is per pellet.
+    - Aim: at the auto-target's centre. Holding the left mouse, or tapping the screen
+      (`TAP_FIRE_TIME`), turns the character to that point and shoots there, ahead of auto-target.
+      R2 and the mobile Attack button shoot where the character faces. Melee ignores clicks for aim.
+    - `SpinUpTime` (the Minigun): it spins that long before its first shot (`Spin` event,
+      `BarrelSpin` juice) and stops `SPIN_DOWN_DELAY` after it stops wanting to fire.
+    - Teammates' shots: `ShotService` relays each counted shot (`Combat.ShotFired`) to the
+      shooter's party and fellow world boss fighters. `RemoteWeaponsController` draws it from that
+      gun's muzzle with the same seed, so the pellets match.
+- **Chains:** `ChainAttack = true` (only the Katana chains; guns can't). `SwingAnimations` sets the
+  chain length, and every stat in `PER_STEP_STATS` may be a per-step table.
 - **Juice:** components in `Combat/Juice/Components` listen to `WeaponInstance` events.
   `JuiceDirector` owns screen shake, hit-stop (`Frozen` signal), sounds and merged damage numbers.
-  `Juice/Effects` holds the flash and death pop that other code reuses.
-- **Server checks:** `WeaponValidator.Accept(player, record)`, which every fight type uses, checks
-  replays, the equipped weapon, `EQUIP_DELAY`, the chain step and a fire budget per player.
-  `DamageMath.Compute` is the only place damage is calculated, on both client and server.
+  `Juice/Effects` holds the flash and death pop that other code reuses. Gun juice: `MuzzleFlash`,
+  `Recoil` (moves the hand weld on each client), `ImpactBurst` (at `hit.Contact`) and `BarrelSpin`.
+  One hit per target per attack (or per frame, for a gun) carries `Count`, the pellets in it.
+- **Server checks (`WeaponValidator`):**
+  - Every attack is a shot: it checks replays, the equipped weapon, `EQUIP_DELAY`, the chain step and
+    a fire budget per player.
+  - A melee swing is checked when its hit record arrives (`Accept`). A gun announces each shot as it
+    fires (`Combat.Shot` → `ShotService` → `OpenShot`); its hit records come later, maybe several
+    with the same Seq, and `Accept` matches them to the open shot until it expires (flight time +
+    `SHOT_HIT_GRACE`).
+  - `shot:Claim(target)` caps hits at `Pellets` per target and `Pellets × MaxTargets` in all.
+  - Reach is the fire mode's `Reach` plus the fight's `RANGE_TOLERANCE`, measured from where the
+    attacker stood when the shot was accepted.
+  - `DamageMath.Compute` is the only place damage is calculated, on both client and server.
 - **Contexts:** `ContextRouter` has a default context (`EncounterContext`, area fights) plus an
-  override that `Set` installs while it's active (`SharedContext`, the world boss).
+  override that `Set` installs while it's active (`SharedContext`, the world boss). A context
+  owns targets and hits, not geometry: `GetTargets`, `GetHittable`, `TargetOf(part)` and
+  `ApplyHits(intent, contacts)` (its header documents them).
 
 ### Area fights (Type 1): `EncounterService`, `AreaPresence`, `EncounterContext`, `EncounterHudController`
 
@@ -104,7 +140,8 @@ the shop and the admin panel.
   Knockback is predicted locally and fades as the server's version arrives. Hit-stop freezes the
   client's render clock.
 - **Hit checks:** the server checks each target is alive, belongs to the attacker's party, is past
-  `HittableAt`, and is within the swing's reach plus `RANGE_TOLERANCE`, measured to its edge.
+  `HittableAt`, is within the weapon's reach plus `RANGE_TOLERANCE` of where the attacker stood
+  (measured to its edge), and that the shot still has a hit to claim on it (see Weapons).
 - **Enemies hit back (`Combat/EnemyAttacks`, `EnemyAttacksConfig`):** each enemy's `Attacks` (by
   name) name a `Kind`, a module in `Shared.Combat.EnemyAttacks` holding both halves of that attack
   (its header documents the interface). `Common/` holds helpers kinds share and isn't a kind:
@@ -189,9 +226,12 @@ the shop and the admin panel.
   (`Cages.Pick(id, index)`), which grants the animal. A new clear, or joining with cages still
   saved, opens one of them at random with a toast, so nothing is lost.
 - **Client, all local:** `Cages.Dropped` builds each cage from `Assets.Cage` scaled to fit its
-  animal (`FIT_MARGIN`), with the animal inside and the `StatsGui` label over it, lays them out in
-  front of the player and plays the cutscene (camera looks up, cages fall and bounce, camera
-  follows, then returns; movement locked). Each cage's `OpenPrompt` (on `Assets.Cage.Bottom.
+  animal (`FIT_MARGIN`), with the animal inside and the `StatsGui` label over it. It lines them up
+  across the middle of the area, facing the player. The server sends the middle of the area's
+  floor, because a player at the edge looking out would otherwise get cages behind the wall. Then
+  it plays the cutscene: the camera sits `CAMERA_DISTANCE` from the cages on the player's side and
+  looks up, the cages fall and bounce, the camera follows, then returns. Movement is locked
+  throughout. Each cage's `OpenPrompt` (on `Assets.Cage.Bottom.
   PromptPoint`, authored in Studio) opens it: the others shrink away, the picked one pops up bigger
   and its parts burst on arcs, the animal glows, spins and flies into the player, then a toast.
   The pick is saved at once; the server grants the animal `CagesConfig.GetOpenTime()` later, as it
@@ -236,9 +276,13 @@ the shop and the admin panel.
   `Draw` (client) and optionally `Step`, `Stop` and `Validate`, and its look values under
   `EnemyAttacksConfig.Kinds`. Reuse `Common/` helpers rather than copying them.
 - **Weapon:** add a model to `Assets.Weapons` and a `WeaponsConfig.Items` entry, then add it to
-  `WeaponsConfig.Order`.
-- **Fire mode:** add a module under `Combat/FireModes` whose `Build` returns a query (`CFrame` and
-  `Size`), and give `EncounterService`'s hit check a matching reach rule.
+  `WeaponsConfig.Order`. Models are built along the `Handle`'s +Y with their top toward +Z (that's
+  forward and up in the hand). A gun needs a `Muzzle` attachment at the barrel tip; a spinning gun
+  needs a `Barrels` part held by a Weld named `BarrelsWeld`.
+- **Fire mode:** add a module under `Combat/FireModes` with `Fire(shot)` (find what was touched,
+  call `shot.Report(contacts)`), `Reach(config, step)` and the `AnnouncesShots` / `AimsAtClick`
+  flags (set `AnnouncesShots` when hits arrive after the attack, and give it a `FlightTime`). List
+  its required fields in `WeaponsConfig`'s `REQUIRED_BY_FIRE_MODE`.
 - **Juice:** add a component in `Juice/Components` and list it in the weapon's `Juice` table.
 
 ## Hooks waiting for future features
@@ -248,7 +292,8 @@ the shop and the admin panel.
 - **Battle button:** teleports the player to their best unlocked area (`AreaUnlockService.IsUnlocked`
   along `AreasConfig.Order`).
 - **More waves and spawning:** count could scale per wave by members inside when the wave spawns.
-- **Still out of scope:** other fire modes (hitscan, projectile, flamethrower), boss health scaling.
+- **Still out of scope:** other fire modes (hitscan, flamethrower), ammo and reloading, boss health
+  scaling.
 - **World boss attacks** (Swipe, Slam in `WorldBossService`) are their own system; the user chose to
   leave them off `EnemyAttacks` for now.
 
@@ -266,6 +311,10 @@ the shop and the admin panel.
 - **Balance is placeholder:** the boss takes about a minute solo. The world boss interval
   (`MIN/MAX_INTERVAL` = 5–10s) is set for testing.
 - **Overlap:** the world boss leaderboard overlaps the right-side icons.
+- **Guns are placeholders:** the four gun models are simple parts and their sounds reuse existing
+  SFX (set in `WeaponsConfig`). Guns have no animations; the arm hangs and the gun points forward.
+- **Projectiles:** they fly through walls and terrain (only targets stop them), and aim at where an
+  enemy is drawn now, with no lead, so a fast enemy far away can be missed.
 
 ## Testing in Studio (MCP)
 
@@ -274,8 +323,17 @@ the shop and the admin panel.
   and `user_mouse_input` using `instance_path`.
 - Move characters with `character:PivotTo(...)` on their own client.
 - Equip a Tool from the Backpack to stop a player attacking while you watch health.
-- Requiring a service from the MCP returns a separate copy of the module, not the running one.
-  Observe by listening to remotes in each window instead (keep logs in `_G`).
+- MCP code can't `require` the game's modules (blocked by Capabilities, in every DataModel) and
+  `_G` is nil there. Observe by listening to remotes in each window instead, keeping logs as
+  attributes on a Folder. To test a module's logic, paste a copy of it into the snippet.
+- MCP code can't fire the game's remotes from the client either; trigger them through real input
+  (`user_keyboard_input`, e.g. Q to cycle weapons, or a UI button via `instance_path`).
+- The virtual mouse can't click the 3D world (it reports hitting CoreGUI) and VirtualInputManager is
+  locked, so clicks and taps that aim at the world have to be tested by hand.
+- `screen_capture` sometimes shows only the UI over a black world; it renders after a moment, and
+  `camera_position` / `look_at_position` give a side view.
+- The enemies hit back: give the test character a huge `MaxHealth` from the Server window, or it
+  dies and the fight resets.
 - If Rojo stops syncing (it quit once when whole folders were deleted), restart `rojo serve` and
   have the user press Connect in the Rojo plugin; Studio keeps running the stale scripts until then.
 - A timed-out `start_stop_play` can leave the MCP plugin stuck ("Start play hasn't finished yet");

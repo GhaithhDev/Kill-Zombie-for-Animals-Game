@@ -7,9 +7,11 @@
 	(the swing trail) shows here too. Camera and sound juice skip themselves on
 	non-local weapons.
 
-	It costs no network traffic: swing animations played on a character already
-	replicate, so a swing is detected when one of that weapon's
-	SwingAnimations starts playing on their Animator.
+	A melee swing costs no network traffic: swing animations played on a
+	character already replicate, so a swing is detected when one of that
+	weapon's SwingAnimations starts playing on their Animator. A gun's shots
+	come from the server instead (Combat.ShotFired), and are drawn from the
+	gun's muzzle here (FireModes/Projectile Replay).
 ]]
 
 --//Services
@@ -18,13 +20,22 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 --//Configs
 local AnimationsConfig = require(ReplicatedStorage.Shared.Configs.Animations.AnimationsConfig)
+local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
+local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 
 --//Packages
+local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 
 --//Combat
-local WeaponInstance = require(ReplicatedStorage.Shared.Combat.WeaponInstance)
+local Combat = ReplicatedStorage.Shared.Combat
+local WeaponInstance = require(Combat.WeaponInstance)
+
+local FireModes = {}
+for _, module in Combat.FireModes:GetChildren() do
+	FireModes[module.Name] = require(module)
+end
 
 local localPlayer = Players.LocalPlayer
 
@@ -38,6 +49,8 @@ local MAX_SWING_TIME = 0.5
 local RemoteWeaponsController = {}
 
 local watched: { [Player]: any } = {} -- [player] = Trove
+-- Each watched player's weapon, while they have one.
+local weapons: { [Player]: any } = {}
 local swingIdCache: { [string]: { [string]: true } } = {}
 
 -- The numeric asset ids of a weapon's SwingAnimations, however they're nested.
@@ -68,13 +81,17 @@ local function swingIdsFor(weaponId: string): { [string]: true }
 	return ids
 end
 
-local function bindCharacter(character: Model, trove)
-	local weapon = nil
+local function dropWeapon(player: Player)
+	local weapon = weapons[player]
+	if weapon then
+		weapons[player] = nil
+		weapon:Destroy()
+	end
+end
+
+local function bindCharacter(player: Player, character: Model, trove)
 	trove:Add(function()
-		if weapon then
-			weapon:Destroy()
-			weapon = nil
-		end
+		dropWeapon(player)
 	end)
 
 	local function onChildAdded(child: Instance)
@@ -82,16 +99,14 @@ local function bindCharacter(character: Model, trove)
 		if not weaponId or not WeaponsConfig.Items[weaponId] then
 			return
 		end
-		if weapon then
-			weapon:Destroy()
-		end
-		weapon = WeaponInstance.new(weaponId, child, character, false)
+		dropWeapon(player)
+		weapons[player] = WeaponInstance.new(weaponId, child, character, false)
 	end
 	trove:Connect(character.ChildAdded, onChildAdded)
 	trove:Connect(character.ChildRemoved, function(child)
+		local weapon = weapons[player]
 		if weapon and child == weapon.Model then
-			weapon:Destroy()
-			weapon = nil
+			dropWeapon(player)
 		end
 	end)
 	for _, child in character:GetChildren() do
@@ -104,10 +119,14 @@ local function bindCharacter(character: Model, trove)
 		return
 	end
 	trove:Connect(animator.AnimationPlayed, function(track: AnimationTrack)
-		local current = weapon
+		local current = weapons[player]
 		local animation = track.Animation
 		local digits = animation and string.match(animation.AnimationId, "%d+")
 		if not current or not digits or not swingIdsFor(current.Id)[digits] then
+			return
+		end
+		-- A gun's shots arrive from the server (onShotFired).
+		if FireModes[current.Config.FireMode].AnnouncesShots then
 			return
 		end
 
@@ -135,7 +154,7 @@ local function watch(player: Player)
 	local characterTrove = trove:Extend()
 	local function onCharacter(character: Model)
 		characterTrove:Clean()
-		task.spawn(bindCharacter, character, characterTrove)
+		task.spawn(bindCharacter, player, character, characterTrove)
 	end
 	trove:Connect(player.CharacterAdded, onCharacter)
 	if player.Character then
@@ -170,6 +189,39 @@ local function refreshAll()
 	end
 end
 
+-- Another player's gun fired: its muzzle flashes, it kicks, and its shot is
+-- drawn here. Only for players being watched (same party, or both fighting
+-- the world boss), which is also who the server sends shots to.
+local function onShotFired(data: any)
+	if typeof(data) ~= "table" or typeof(data.Direction) ~= "Vector3" or typeof(data.Seed) ~= "number" then
+		return
+	end
+	local player = Players:GetPlayerByUserId(data.UserId)
+	local weapon = player and weapons[player]
+	if not weapon or weapon.Id ~= data.WeaponId then
+		return
+	end
+	local fireMode = FireModes[weapon.Config.FireMode]
+	if not fireMode.Replay then
+		return
+	end
+
+	local muzzle = weapon.Model:FindFirstChild("Muzzle", true)
+	local root = weapon.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local origin = if muzzle and muzzle:IsA("Attachment") then muzzle.WorldPosition elseif root then root.Position else nil
+	if not origin then
+		return
+	end
+
+	local attack = { ChainStep = 1 }
+	weapon.Events.Swing:Fire(attack)
+	weapon.Events.Fired:Fire(attack)
+	fireMode.Replay(weapon.Config, origin, data.Direction.Unit, data.Seed)
+	task.delay(CombatConfig.SWING_FOLLOW_THROUGH, function()
+		weapon.Events.SwingEnd:Fire(attack)
+	end)
+end
+
 local function onPlayerAdded(player: Player)
 	local function onChanged()
 		if player == localPlayer then
@@ -184,6 +236,8 @@ local function onPlayerAdded(player: Player)
 end
 
 function RemoteWeaponsController.Start()
+	Net:ConnectUnreliable(RemoteConfig.Combat.ShotFired.Name, onShotFired)
+
 	for _, player in Players:GetPlayers() do
 		onPlayerAdded(player)
 	end

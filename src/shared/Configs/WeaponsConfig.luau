@@ -1,4 +1,22 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local AnimationsConfig = require(ReplicatedStorage.Shared.Configs.Animations.AnimationsConfig)
+local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
+
 local WeaponsConfig = {}
+
+-- A gun's own values for CombatConfig.PROJECTILE; each one left out uses it.
+export type ProjectileStats = {
+	-- Studs of forgiveness around a projectile when it checks what it touched.
+	HitRadius: number?,
+	-- Studs it flies past the gun's Range (also how far past Range the server
+	-- accepts its hits).
+	ExtraDistance: number?,
+	-- The neon streak it's drawn as.
+	Color: Color3?,
+	Width: number?,
+	Length: number?,
+}
 
 export type Juice = {
 	-- Module name under ReplicatedStorage.Shared.Combat.Juice.Components. The
@@ -18,9 +36,11 @@ export type Variants = string | { string }
 export type Weapon = {
 	Name: string,
 	-- Model name under ReplicatedStorage.Shared.Assets.Weapons. Needs a Handle
-	-- part (the grip); the swing trail uses TrailTop/TrailBottom attachments.
+	-- part (the grip); the swing trail uses TrailTop/TrailBottom attachments,
+	-- and a gun's shots leave from its Muzzle attachment.
 	Model: string,
-	-- Module name under ReplicatedStorage.Shared.Combat.FireModes.
+	-- Module name under ReplicatedStorage.Shared.Combat.FireModes: "Melee"
+	-- (a hitbox in front of the player) or "Projectile" (a gun).
 	FireMode: string,
 
 	-- Chaining: consecutive swings step through SwingAnimations in order
@@ -37,32 +57,57 @@ export type Weapon = {
 	-- Replaces CombatConfig.CHAIN_RESET_TIME for this weapon.
 	ChainResetTime: number?,
 
+	-- Per hit. On a gun, per pellet.
 	Damage: PerStep<number>,
-	-- Seconds from this swing to the next. On a chain, the last entry is the
-	-- recovery after the finisher.
+	-- Seconds from this swing (or shot) to the next. On a chain, the last
+	-- entry is the recovery after the finisher.
 	Cooldown: PerStep<number>,
-	-- Seconds from the start of the swing to the hit.
+	-- Seconds from the start of the swing to the hit; on a gun, to the shot.
 	HitTime: PerStep<number>,
 	-- Auto-attack starts a swing when a target is this close (studs from the
-	-- HumanoidRootPart). Keep it within the hitbox's reach
-	-- (HitboxOffset + Hitbox.Z / 2) or the swing will miss.
+	-- HumanoidRootPart to its edge). Keep it within the hitbox's reach
+	-- (HitboxOffset + Hitbox.Z / 2) or the swing will miss. A gun's
+	-- projectiles fly this far (plus their ExtraDistance).
 	Range: PerStep<number>,
-	Hitbox: PerStep<Vector3>,
-	-- Studs in front of the HumanoidRootPart to the hitbox's centre.
-	HitboxOffset: PerStep<number>,
+	-- Melee only.
+	Hitbox: PerStep<Vector3>?,
+	-- Melee only. Studs in front of the HumanoidRootPart to the hitbox's centre.
+	HitboxOffset: PerStep<number>?,
+	-- Melee: enemies one swing can hit. Gun: enemies one projectile passes
+	-- through before it stops (1 = the first one it touches).
 	MaxTargets: PerStep<number>,
 
-	-- AnimationsConfig keys. Without ChainAttack a table is a set of random
+	-- Guns only (FireMode "Projectile"); none of these can be per step, and a
+	-- gun can't ChainAttack.
+	-- Studs per second.
+	ProjectileSpeed: number?,
+	-- Projectiles per shot (default 1), e.g. a shotgun's pellets.
+	Pellets: number?,
+	-- Degrees: the most a projectile strays from where the shot was aimed.
+	Spread: number?,
+	-- Seconds the gun spins before its first shot (the minigun); it keeps
+	-- spinning while it keeps firing (CombatConfig.SPIN_DOWN_DELAY).
+	SpinUpTime: number?,
+	-- Overrides CombatConfig.PROJECTILE for this gun (see ProjectileStats);
+	-- read through WeaponsConfig.GetProjectileStat.
+	Projectile: ProjectileStats?,
+
+	-- AnimationsConfig keys, played on every swing; on a gun, on every shot
+	-- (its shoot animation). Without ChainAttack a table is a set of random
 	-- variants; with it, each entry is one chain step (and can itself be a
 	-- table of variants).
-	SwingAnimations: Variants | { Variants },
+	SwingAnimations: (Variants | { Variants })?,
 	-- Sound names (or "Folder/Name" paths) under SoundService.SFX, following
 	-- the same rules as SwingAnimations. On a chain, a list shorter than the
-	-- chain wraps around. SwingSounds play on the swing; ImpactSounds once per
-	-- swing that hits anything.
+	-- chain wraps around. SwingSounds play on the swing (a gun's shot);
+	-- ImpactSounds once per swing or shot that hits anything.
 	SwingSounds: (Variants | { Variants })?,
 	ImpactSounds: (Variants | { Variants })?,
-	-- AnimationsConfig key played when the weapon is equipped.
+	-- AnimationsConfig key played (Action priority) while the weapon shows in
+	-- the hand: on equip, and again when a held Tool is put away. Stopped while
+	-- a Tool is held, so the Tool's own hold pose can raise the arm. On a gun,
+	-- its hold pose: a pose that raises the arm turns the gun with the hand, so
+	-- set Grip to point it forward again.
 	EquipAnimation: string?,
 	-- Replaces CombatConfig.DEFAULT_GRIP for this weapon.
 	Grip: CFrame?,
@@ -70,7 +115,7 @@ export type Weapon = {
 }
 
 -- The order the Studio-only weapon cycle key walks through.
-WeaponsConfig.Order = { "Sword", "Katana", "Greatsword" }
+WeaponsConfig.Order = { "Sword", "Katana", "Greatsword", "Pistol", "Rifle", "Shotgun", "Minigun" }
 
 WeaponsConfig.Items = {
 	Sword = {
@@ -151,15 +196,217 @@ WeaponsConfig.Items = {
 			{ Component = "DeathPop" },
 		},
 	},
+
+	-- Guns. Sounds and models are placeholders.
+	Pistol = {
+		Name = "Pistol",
+		Model = "Pistol",
+		FireMode = "Projectile",
+		Damage = 14,
+		Cooldown = 0.3,
+		HitTime = 0,
+		Range = 40,
+		MaxTargets = 1,
+		ProjectileSpeed = 220,
+		Spread = 1.5,
+		-- Any of HitRadius, ExtraDistance, Color, Width, Length.
+		Projectile = {},
+		-- AnimationsConfig keys: the hold pose, and the animation on every shot.
+		EquipAnimation = nil,
+		SwingAnimations = nil,
+		SwingSounds = "SlashHit1",
+		ImpactSounds = "FlashRed",
+		Juice = {
+			{ Component = "MuzzleFlash", Size = 1.2 },
+			{ Component = "Recoil", Distance = 0.25, Angle = 10, Time = 0.12 },
+			{ Component = "ImpactBurst", Count = 5 },
+			{ Component = "HitFlash" },
+			{ Component = "DamageNumbers" },
+			{ Component = "Knockback", Force = 6 },
+			{ Component = "ScreenShake", On = "Fired", Strength = 0.04 },
+			{ Component = "HitStop", On = "Kill", Duration = 0.03 },
+			{ Component = "DeathPop" },
+		},
+	},
+
+	Rifle = {
+		Name = "Rifle",
+		Model = "Rifle",
+		FireMode = "Projectile",
+		Damage = 33,
+		Cooldown = 0.6,
+		HitTime = 0,
+		Range = 70,
+		-- Passes through the first enemy into a second.
+		MaxTargets = 2,
+		ProjectileSpeed = 320,
+		Spread = 0,
+		Projectile = { Length = 4 },
+		EquipAnimation = nil,
+		SwingAnimations = nil,
+		SwingSounds = "SlashHit3",
+		ImpactSounds = "FlashRed",
+		Juice = {
+			{ Component = "MuzzleFlash", Size = 1.8 },
+			{ Component = "Recoil", Distance = 0.45, Angle = 14, Time = 0.18 },
+			{ Component = "ImpactBurst", Count = 8 },
+			{ Component = "HitFlash" },
+			{ Component = "DamageNumbers" },
+			{ Component = "Knockback", Force = 14 },
+			{ Component = "ScreenShake", On = "Fired", Strength = 0.1 },
+			{ Component = "HitStop", On = "Kill", Duration = 0.05 },
+			{ Component = "DeathPop" },
+		},
+	},
+
+	Shotgun = {
+		Name = "Shotgun",
+		Model = "Shotgun",
+		FireMode = "Projectile",
+		-- Per pellet.
+		Damage = 7,
+		Cooldown = 0.85,
+		HitTime = 0,
+		Range = 24,
+		MaxTargets = 1,
+		ProjectileSpeed = 180,
+		Pellets = 7,
+		Spread = 9,
+		Projectile = { Length = 1.5 },
+		EquipAnimation = nil,
+		SwingAnimations = nil,
+		SwingSounds = "GroundSmash",
+		ImpactSounds = "EggCracking",
+		Juice = {
+			{ Component = "MuzzleFlash", Size = 2.4 },
+			{ Component = "Recoil", Distance = 0.6, Angle = 20, Time = 0.25 },
+			{ Component = "ImpactBurst", Count = 4 },
+			{ Component = "HitFlash" },
+			{ Component = "DamageNumbers" },
+			-- Per pellet, so a full blast shoves 7 times as hard.
+			{ Component = "Knockback", Force = 4 },
+			{ Component = "ScreenShake", On = "Fired", Strength = 0.16 },
+			{ Component = "HitStop", On = "Landed", Duration = 0.04 },
+			{ Component = "DeathPop" },
+		},
+	},
+
+	Minigun = {
+		Name = "Minigun",
+		Model = "Minigun",
+		FireMode = "Projectile",
+		Damage = 5,
+		Cooldown = 0.08,
+		HitTime = 0,
+		Range = 45,
+		MaxTargets = 1,
+		ProjectileSpeed = 260,
+		Spread = 4,
+		SpinUpTime = 0.6,
+		Projectile = { Width = 0.15 },
+		EquipAnimation = nil,
+		SwingAnimations = nil,
+		SwingSounds = "Click",
+		ImpactSounds = "FlashRed",
+		Juice = {
+			{ Component = "MuzzleFlash", Size = 1 },
+			{ Component = "Recoil", Distance = 0.12, Angle = 3, Time = 0.06 },
+			{ Component = "BarrelSpin", Speed = 25, Sound = "SpeedBoost" },
+			{ Component = "ImpactBurst", Count = 3 },
+			{ Component = "HitFlash" },
+			{ Component = "DamageNumbers" },
+			{ Component = "Knockback", Force = 3 },
+			{ Component = "ScreenShake", On = "Fired", Strength = 0.025 },
+			{ Component = "DeathPop" },
+		},
+	},
 } :: { [string]: Weapon }
 
 -- Stats that can be given per chain step.
 WeaponsConfig.PER_STEP_STATS = { "Damage", "Cooldown", "HitTime", "Range", "Hitbox", "HitboxOffset", "MaxTargets" }
 
+-- What each fire mode needs on top of the fields every weapon has.
+local REQUIRED_BY_FIRE_MODE = {
+	Melee = { "Hitbox", "HitboxOffset" },
+	Projectile = { "ProjectileSpeed" },
+}
+
+-- Each ProjectileStats field, the CombatConfig.PROJECTILE value it overrides,
+-- and its type.
+local PROJECTILE_STATS = {
+	HitRadius = { Default = "HIT_RADIUS", Type = "number" },
+	ExtraDistance = { Default = "EXTRA_DISTANCE", Type = "number" },
+	Color = { Default = "COLOR", Type = "Color3" },
+	Width = { Default = "WIDTH", Type = "number" },
+	Length = { Default = "LENGTH", Type = "number" },
+}
+
+-- A gun's projectile value: its own (Projectile entry), else
+-- CombatConfig.PROJECTILE's.
+function WeaponsConfig.GetProjectileStat(weapon: Weapon, field: string): any
+	local own = weapon.Projectile and (weapon.Projectile :: any)[field]
+	if own ~= nil then
+		return own
+	end
+	return CombatConfig.PROJECTILE[PROJECTILE_STATS[field].Default]
+end
+
+-- Every AnimationsConfig key a weapon names, however its Variants nest.
+local function animationNames(weapon: Weapon): { string }
+	local names = {}
+	local function add(value: any)
+		if typeof(value) == "table" then
+			for _, entry in value do
+				add(entry)
+			end
+		elseif typeof(value) == "string" then
+			table.insert(names, value)
+		end
+	end
+	add(weapon.SwingAnimations)
+	add(weapon.EquipAnimation)
+	return names
+end
+
 -- A per-step table that doesn't match the chain is a config mistake, and
 -- guessing (wrapping, or reusing the last entry) would silently change damage,
--- so it stops the game from loading instead.
+-- so it stops the game from loading instead. So does a weapon missing what
+-- its fire mode needs, a misspelt Projectile field, or an animation name that
+-- isn't in AnimationsConfig (it would just never play).
 for id, weapon in WeaponsConfig.Items do
+	for _, name in animationNames(weapon) do
+		if not AnimationsConfig[name] then
+			error(`WeaponsConfig.{id}: animation "{name}" isn't in AnimationsConfig`)
+		end
+	end
+	if weapon.Projectile ~= nil then
+		if weapon.FireMode ~= "Projectile" then
+			error(`WeaponsConfig.{id}: only a Projectile weapon can have a Projectile entry`)
+		end
+		for field, value in weapon.Projectile :: any do
+			local stat = PROJECTILE_STATS[field]
+			if not stat then
+				error(`WeaponsConfig.{id}.Projectile: unknown field {field}`)
+			end
+			if typeof(value) ~= stat.Type then
+				error(`WeaponsConfig.{id}.Projectile.{field} must be a {stat.Type}`)
+			end
+		end
+	end
+
+	local required = REQUIRED_BY_FIRE_MODE[weapon.FireMode]
+	if not required then
+		error(`WeaponsConfig.{id}: unknown FireMode {weapon.FireMode}`)
+	end
+	for _, field in required do
+		if weapon[field] == nil then
+			error(`WeaponsConfig.{id}: FireMode {weapon.FireMode} needs {field}`)
+		end
+	end
+	if weapon.FireMode == "Projectile" and weapon.ChainAttack then
+		error(`WeaponsConfig.{id}: a Projectile weapon can't ChainAttack`)
+	end
+
 	local chainLength = 1
 	if weapon.ChainAttack then
 		if typeof(weapon.SwingAnimations) ~= "table" or #weapon.SwingAnimations < 2 then

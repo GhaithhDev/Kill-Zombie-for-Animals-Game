@@ -28,8 +28,7 @@ AreasConfig.Items = {
 	GreenFields = {
 		DisplayName = "Green Fields",
 		Waves = {
-			{ Enemies = { { Type = "TestZombie", Count = 4 } } },
-			{ Enemies = { { Type = "TestZombie", Count = 6 } }, Boss = "TestZombieBoss" },
+			{ Enemies = { { Type = "SmallZombie", Count = 1 }, { Type = "Zombie", Count = 2 } }, Boss = "ZombieBoss" },
 		},
 	},
 	WetLands = {

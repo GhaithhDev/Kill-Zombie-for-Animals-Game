@@ -31,10 +31,12 @@
 	the party.
 
 	Hits arrive batched from clients. WeaponValidator decides whether each
-	swing could have happened; this checks each target is a living, hittable
-	enemy of the attacker's party within reach, then applies the damage and
-	knockback and tells the party. Targets it refuses go back to the attacker
-	in HitsRejected so their prediction can be undone.
+	swing or shot could have happened, and how many hits it may still claim;
+	this checks each target is a living, hittable enemy of the attacker's
+	party within reach of where they attacked from (the fire mode's Reach),
+	then applies the damage and knockback and tells the party. Targets it
+	refuses go back to the attacker in HitsRejected so their prediction can be
+	undone.
 
 	When parties change (PartyService), fights follow the rules:
 	  joining     your fights come with you; one in an area your new party is
@@ -68,7 +70,6 @@ local EncounterSnapshot = require(ReplicatedStorage.Shared.Combat.EncounterSnaps
 local EnemyAttacks = require(ReplicatedStorage.Shared.Combat.EnemyAttacks)
 local EnemyBrain = require(ReplicatedStorage.Shared.Combat.EnemyBrain)
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
-local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
 
 --//Services
 local AreaPresence = require(ServerScriptService.Server.Combat.AreaPresence)
@@ -80,6 +81,11 @@ local MAX_RECORDS_PER_BATCH = 20
 local MAX_TICKS_PER_FRAME = 3
 local SPAWN_ATTEMPTS = 12
 local FLAT = Vector3.new(1, 0, 1)
+
+local FireModes = {}
+for _, module in ReplicatedStorage.Shared.Combat.FireModes:GetChildren() do
+	FireModes[module.Name] = require(module)
+end
 
 type Phase = "Starting" | "Wave" | "Between" | "BossIncoming" | "Boss"
 
@@ -555,11 +561,6 @@ local function warnLeaver(encounter: Encounter, inside: { Player })
 	Notify.Send(leaver, EncounterConfig.LEAVE_WARNING.COUNTDOWN_KIND, leaveWarning(encounter, "COUNTDOWN_TEXT", seconds))
 end
 
--- Studs from the enemy's edge to a point, on the ground plane.
-local function gapTo(enemy: Enemy, position: Vector3): number
-	return ((position - enemy.Position) * FLAT).Magnitude - (enemy.Config.Radius or 0)
-end
-
 local function landAttack(enemy: Enemy, attack: ActiveAttack, context)
 	attack.Landed = true
 	local config = attack.Config
@@ -724,15 +725,8 @@ local function knockbackForce(weaponConfig): number
 	return force
 end
 
--- How far from the player's centre a swing of this step can reach.
-local function reachOf(weaponConfig, step: number): number
-	local range = WeaponStats.Get(weaponConfig, "Range", step) or 0
-	local hitbox = WeaponStats.Get(weaponConfig, "Hitbox", step)
-	local offset = WeaponStats.Get(weaponConfig, "HitboxOffset", step) or 0
-	local hitboxReach = if typeof(hitbox) == "Vector3" then offset + hitbox.Z / 2 else 0
-	return math.max(range, hitboxReach) + EncounterConfig.RANGE_TOLERANCE
-end
-
+-- An id may repeat (a shotgun's pellets on one enemy); the shot's claims
+-- decide how many count.
 local function readTargets(record: any): { number }
 	local targets = {}
 	if typeof(record) ~= "table" or typeof(record.Targets) ~= "table" then
@@ -742,7 +736,7 @@ local function readTargets(record: any): { number }
 		if #targets >= MAX_RECORDS_PER_BATCH then
 			break
 		end
-		if typeof(id) == "number" and not table.find(targets, id) then
+		if typeof(id) == "number" then
 			table.insert(targets, id)
 		end
 	end
@@ -779,8 +773,8 @@ local function onHits(player: Player, records: any)
 		local seq = if typeof(record) == "table" and typeof(record.Seq) == "number" then record.Seq else nil
 		local targets = readTargets(record)
 
-		local weaponConfig, step = WeaponValidator.Accept(player, record)
-		if not weaponConfig or not step or not root then
+		local shot = WeaponValidator.Accept(player, record)
+		if not shot or not root then
 			if seq then
 				for _, id in targets do
 					table.insert(rejected, { Seq = seq, Id = id })
@@ -789,21 +783,20 @@ local function onHits(player: Player, records: any)
 			continue
 		end
 
-		local maxTargets = WeaponStats.Get(weaponConfig, "MaxTargets", step)
+		local weaponConfig, step = shot.Config, shot.Step
 		local damage = DamageMath.Compute(weaponConfig, step)
-		local reach = reachOf(weaponConfig, step)
+		local reach = FireModes[weaponConfig.FireMode].Reach(weaponConfig, step) + EncounterConfig.RANGE_TOLERANCE
 		local force = knockbackForce(weaponConfig)
 
-		for i, id in targets do
+		for _, id in targets do
 			local enemy = enemies[id]
-			local valid = i <= maxTargets
-				and enemy ~= nil
+			local valid = enemy ~= nil
 				and enemy.Alive
 				and enemy.Encounter.PartyId == party.Id
 				and now >= enemy.HittableAt
-			if valid then
-				valid = gapTo(enemy, root.Position) <= reach
-			end
+				and shot:DistanceTo(enemy.Position) - (enemy.Config.Radius or 0) <= reach
+				-- Last, so a refused target doesn't use up one of the shot's hits.
+				and shot:Claim(id)
 			if not valid then
 				table.insert(rejected, { Seq = seq, Id = id })
 				continue

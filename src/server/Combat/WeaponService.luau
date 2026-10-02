@@ -88,6 +88,9 @@ local function attach(player: Player)
 	end
 
 	local model = template:Clone()
+	-- Arrives on clients whole, so the weapon's juice finds its attachments
+	-- and parts (a swap could otherwise show up before its parts did).
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 	for _, part in model:GetDescendants() do
 		if part:IsA("BasePart") then
 			part.Anchored = false

@@ -82,8 +82,17 @@ return {
 
 	Combat = {
 		-- Client to server (records): batched hits on encounter enemies, each
-		-- record { Seq, WeaponId, ChainStep, Targets = { enemyId } }.
+		-- record { Seq, WeaponId, ChainStep, Targets = { enemyId } }. A gun's
+		-- record may list an enemy more than once (pellets), and a shot's hits
+		-- may come in several records with the same Seq.
 		Hits = { Name = "CombatHits", Type = "Event" },
+		-- Client to server ({ Seq, WeaponId, ChainStep, Direction, Seed }): a
+		-- gun fired (FireModes/Projectile). Sent as it fires, before any of its
+		-- hits, which the server only counts against a shot announced here.
+		Shot = { Name = "CombatShot", Type = "Event" },
+		-- Server to the shooter's party, or the other world boss fighters
+		-- ({ UserId, WeaponId, Direction, Seed }): someone's shot, to draw.
+		ShotFired = { Name = "CombatShotFired", Type = "UnreliableEvent" },
 		-- Server to the attacker ({ { Seq, Id } }): hits the server didn't count.
 		HitsRejected = { Name = "CombatHitsRejected", Type = "Event" },
 		-- Server to party members (state): an encounter they can now see, in
@@ -129,8 +138,9 @@ return {
 	},
 
 	Cages = {
-		-- Server to client (id, cages: { { Animal, Size, MoneyPerSecond } }):
-		-- the player cleared an area, drop these cages for them.
+		-- Server to client (id, cages: { { Animal, Size, MoneyPerSecond } },
+		-- spot: Vector3?): the player cleared an area, drop these cages for
+		-- them around `spot`, the middle of the area's floor.
 		Dropped = { Name = "CagesDropped", Type = "Event" },
 		-- Client to server (id, index): the cage they opened.
 		Pick = { Name = "CagesPick", Type = "Event" },
@@ -148,10 +158,12 @@ return {
 	WorldBoss = {
 		Join = { Name = "WorldBossJoin", Type = "Event" }, -- Client to server, no args
 		Leave = { Name = "WorldBossLeave", Type = "Event" }, -- Client to server, no args
-		-- Client to server ({ Seq, WeaponId, ChainStep }): one swing that the
-		-- client saw hit the boss.
+		-- Client to server ({ Seq, WeaponId, ChainStep, Count }): a swing or
+		-- shot that the client saw hit the boss Count times (a shotgun's
+		-- pellets; 1 for a swing). A shot's hits may come in several of these.
 		Attack = { Name = "WorldBossAttack", Type = "Event" },
-		-- Server to client (seq, damage): the server counted that swing.
+		-- Server to client (seq, damage): the server counted one Attack record
+		-- of that seq, for this much damage.
 		HitConfirmed = { Name = "WorldBossHitConfirmed", Type = "Event" },
 		-- Server to participants (top: { { Name, Damage } }).
 		Leaderboard = { Name = "WorldBossLeaderboard", Type = "Event" },
