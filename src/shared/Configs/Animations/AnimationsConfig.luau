@@ -82,6 +82,16 @@ return {
 	ZombieWalk = "rbxassetid://102752811536327",
 	ZombieAttack = "rbxassetid://123339647968676",
 
+	--Weapons
+	["MiniGunHold"] = "rbxassetid://87988501605008",
+	["MiniGunShoot"] = "rbxassetid://94300658291644",
+	["PistolHold"] = "rbxassetid://82252176117193",
+	["PistolShoot"] = "rbxassetid://104260266355595",
+	["RifleHold"] = "rbxassetid://112597173716000",
+	["RifleShoot"] = "rbxassetid://76706190523491",
+	["ShotgunHold"] = "rbxassetid://105911232114660",
+	["ShotgunShoot"] = "rbxassetid://120268736358994",
+
 	--Other animations
 	BatSwing = "rbxassetid://86249763798042", 
 	Slash1 = "rbxassetid://79542385645488",

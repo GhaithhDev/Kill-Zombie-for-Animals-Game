@@ -7,10 +7,14 @@
 	each with its animal standing inside and its name, rarity and income over
 	it, while the camera looks up and follows them down. The middle, not in
 	front of the player: someone at the edge looking out would get cages
-	behind the area's wall, out of reach. Each cage's OpenPrompt (authored on Assets.Cage)
-	opens it: the other cages shrink away, the picked one pops up a little
-	bigger and its parts burst outward, and the animal spins, then flies into
-	the player.
+	behind the area's wall, out of reach. The drop waits CUTSCENE.START_DELAY
+	first, so the clear's slow motion and banner play out. Each cage's
+	OpenPrompt (authored on Assets.Cage) opens it: the other cages shrink away,
+	the picked one builds up to the reveal for longer the rarer its animal
+	(CagesConfig.REVEAL: it glows the rarity's color and shakes to a quickening
+	beat, the camera pushes in, a beam of light rises for the rarest), then
+	pops up a little bigger and its parts burst outward, and the animal spins,
+	glowing its rarity's color, then flies into the player.
 
 	The server already decided what's in every cage; the pick is the only thing
 	sent back, and the server grants the animal once it has reached the player
@@ -38,6 +42,7 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 --//Combat
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
 local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
+local Tint = require(ReplicatedStorage.Shared.Combat.Juice.Tint)
 
 --//Controllers
 local NotificationController = require(script.Parent.Parent.UI.NotificationController)
@@ -47,6 +52,7 @@ local localPlayer = Players.LocalPlayer
 
 local CUTSCENE = CagesConfig.CUTSCENE
 local OPEN = CagesConfig.OPEN
+local REVEAL = CagesConfig.REVEAL
 local CAMERA_STEP = "CageCutsceneCamera"
 -- Bounce Out easing first touches down at this point of its curve.
 local FIRST_BOUNCE = 1 / 2.75
@@ -54,6 +60,15 @@ local FIRST_BOUNCE = 1 / 2.75
 -- lands on the floor rather than on top of a prop.
 local GROUND_PROBE = 4
 local FLAT = Vector3.new(1, 0, 1)
+-- A bounding box's eight corners, as fractions of its size from its centre.
+local BOX_CORNERS = {}
+for _, x in { -0.5, 0.5 } do
+	for _, y in { -0.5, 0.5 } do
+		for _, z in { -0.5, 0.5 } do
+			table.insert(BOX_CORNERS, Vector3.new(x, y, z))
+		end
+	end
+end
 
 type Shown = { Animal: string, Size: string, MoneyPerSecond: number }
 type Drop = {
@@ -307,6 +322,61 @@ local function layOut(root: BasePart, spot: Vector3?): Vector3
 	return forward
 end
 
+-- Where the cutscene camera sits: on the player's side of the cages (`forward`
+-- points from the player to them), `centre` being the middle of their spots.
+-- Further back for big cages, so it's never inside one and the whole row and
+-- the tallest cage fit in view, and short of any wall in the way (see
+-- CUTSCENE.CAMERA_MIN_DISTANCE). Measures the cages, so they must be on their
+-- spots.
+local function cameraSpot(centre: Vector3, forward: Vector3): Vector3
+	local right = forward:Cross(Vector3.yAxis)
+	-- From the middle: the row's half-width, how far the cages reach toward the
+	-- camera, and how tall the tallest one stands.
+	local halfWidth, reach, height = 0, 0, 0
+	for _, drop in drops do
+		for _, model in { drop.Cage, drop.Animal } do
+			local box, size = model:GetBoundingBox()
+			for _, corner in BOX_CORNERS do
+				local offset = box * (size * corner) - centre
+				halfWidth = math.max(halfWidth, math.abs(offset:Dot(right)))
+				reach = math.max(reach, -offset:Dot(forward))
+				height = math.max(height, offset.Y)
+			end
+		end
+	end
+
+	local camera = Workspace.CurrentCamera
+	local tanVertical = math.tan(math.rad(camera.FieldOfView) / 2)
+	local aspect = camera.ViewportSize.X / math.max(camera.ViewportSize.Y, 1)
+	local distance = math.max(
+		CUTSCENE.CAMERA_MIN_DISTANCE,
+		reach + CUTSCENE.CAMERA_CLEARANCE,
+		halfWidth * CUTSCENE.FRAME_MARGIN / (tanVertical * aspect),
+		-- The view ends aimed at the cages' feet, so a cage fills its top half.
+		height * CUTSCENE.FRAME_MARGIN / tanVertical
+	)
+	local rise = CUTSCENE.CAMERA_UP * distance / CUTSCENE.CAMERA_MIN_DISTANCE
+	local spot = centre - forward * distance + Vector3.yAxis * rise
+
+	-- Short of any wall between the cages and the spot.
+	local exclude = { folder :: Instance }
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(exclude, player.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = exclude
+	params.RespectCanCollide = true
+	local from = centre + Vector3.yAxis * rise
+	local hit = Workspace:Raycast(from, spot - from, params)
+	if hit then
+		spot = from + (spot - from).Unit * math.max(hit.Distance - CUTSCENE.CAMERA_WALL_GAP, 0)
+	end
+	return spot
+end
+
 local function placeAt(drop: Drop, rest: CFrame)
 	drop.Cage:PivotTo(rest * drop.CageOffset)
 	drop.Animal:PivotTo(rest * drop.AnimalOffset)
@@ -351,8 +421,72 @@ local function vanish(mySession: number, drop: Drop)
 	drop.Animal:Destroy()
 end
 
+-- A pillar of light rising from the cage, `height` tall.
+local function placeBeam(beam: BasePart, base: Vector3, height: number)
+	beam.Size = Vector3.new(math.max(height, 0.05), REVEAL.BEAM_WIDTH, REVEAL.BEAM_WIDTH)
+	-- A cylinder runs along its X axis; turned to stand up.
+	beam.CFrame = CFrame.new(base + Vector3.yAxis * height / 2) * CFrame.Angles(0, 0, math.pi / 2)
+end
+
+-- The picked cage builds up to its reveal (CagesConfig.REVEAL): it glows its
+-- animal's rarity color, brighter and brighter, and shakes harder to a
+-- quickening beat. Returns the beam, if this rarity raises one, and false if
+-- a newer drop replaced this one.
+local function buildUp(mySession: number, drop: Drop, reveal: CagesConfig.Reveal): (boolean, BasePart?)
+	local cage = drop.Cage
+	local centre = cage:GetBoundingBox().Position
+
+	local beam: BasePart? = nil
+	if reveal.Beam then
+		local part = Instance.new("Part")
+		part.Shape = Enum.PartType.Cylinder
+		part.Material = Enum.Material.Neon
+		part.Color = reveal.Color
+		part.Transparency = REVEAL.BEAM_TRANSPARENCY
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.CastShadow = false
+		placeBeam(part, drop.Rest.Position, 0)
+		part.Parent = folder
+		beam = part
+	end
+	if reveal.Push then
+		-- In through the build-up, held through the pop, out after the burst.
+		JuiceDirector.Push(reveal.Push, reveal.BuildUp, OPEN.POP_TIME + OPEN.POP_HOLD, REVEAL.PUSH_OUT_TIME)
+	end
+
+	local nextBeat = 0
+	local elapsed = 0
+	local last = os.clock()
+	local finished = animate(mySession, reveal.BuildUp, function(alpha)
+		local now = os.clock()
+		elapsed += now - last
+		last = now
+
+		Tint.SetGlow(cage, reveal.Color, 1 - (1 - REVEAL.GLOW_TRANSPARENCY) * alpha)
+		local jitter = (reveal.Jitter or 0) * alpha * alpha
+		local angle = math.random() * math.pi * 2
+		local shove = Vector3.new(math.cos(angle), (math.random() - 0.5) * 0.5, math.sin(angle)) * jitter
+		placeAt(drop, drop.Rest + shove)
+		if beam then
+			placeBeam(beam, drop.Rest.Position, REVEAL.BEAM_HEIGHT * eased(alpha, Enum.EasingStyle.Quad, Enum.EasingDirection.In))
+		end
+
+		if elapsed >= nextBeat then
+			nextBeat = elapsed + REVEAL.BEAT_START_INTERVAL + (REVEAL.BEAT_END_INTERVAL - REVEAL.BEAT_START_INTERVAL) * alpha
+			JuiceDirector.Shake((reveal.Shake or 0) * (0.5 + alpha))
+			JuiceDirector.PlaySound(REVEAL.BEAT_SOUND, nil, 1 + REVEAL.BEAT_PITCH_RISE * alpha)
+			Effects.Burst(centre, reveal.Color, REVEAL.BEAT_PARTICLES)
+		end
+	end)
+	placeAt(drop, drop.Rest)
+	return finished, beam
+end
+
 -- The cage's parts fly out on arcs, land around it and fade away.
-local function explode(mySession: number, drop: Drop)
+local function explode(mySession: number, drop: Drop, reveal: CagesConfig.Reveal)
 	local cage = drop.Cage
 	local label = cage:FindFirstChild("StatsGuiRoot", true)
 	if label then
@@ -383,8 +517,12 @@ local function explode(mySession: number, drop: Drop)
 	end
 
 	playSound(OPEN.EXPLODE_SOUND)
-	JuiceDirector.Shake(OPEN.EXPLODE_SHAKE)
+	if reveal.Sound then
+		JuiceDirector.PlaySound(reveal.Sound)
+	end
+	JuiceDirector.Shake(OPEN.EXPLODE_SHAKE + reveal.BurstShake)
 	Effects.Burst(box.Position, OPEN.VANISH_COLOR, OPEN.VANISH_PARTICLES)
+	Effects.Burst(box.Position, reveal.Color, OPEN.VANISH_PARTICLES)
 
 	animate(mySession, OPEN.EXPLODE_TIME, function(alpha)
 		local inverse = 1 - alpha
@@ -409,12 +547,13 @@ local function explode(mySession: number, drop: Drop)
 	end)
 end
 
--- The animal glows, spins in place, then flies into the player.
-local function showcase(mySession: number, drop: Drop)
+-- The animal glows its rarity's color, spins in place, then flies into the
+-- player.
+local function showcase(mySession: number, drop: Drop, reveal: CagesConfig.Reveal)
 	local animal = drop.Animal
 	local highlight = Instance.new("Highlight")
-	highlight.FillColor = Color3.new(1, 1, 1)
-	highlight.OutlineColor = Color3.new(1, 1, 1)
+	highlight.FillColor = reveal.Color
+	highlight.OutlineColor = reveal.Color
 	highlight.FillTransparency = OPEN.HIGHLIGHT_FILL_TRANSPARENCY
 	highlight.OutlineTransparency = 0
 	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
@@ -471,6 +610,17 @@ local function open(mySession: number, id: string, index: number)
 	end
 	playSound(OPEN.VANISH_SOUND)
 
+	-- The rarer the animal, the longer the build-up.
+	local reveal = CagesConfig.GetReveal(picked.Info.Animal)
+	local beam: BasePart? = nil
+	if reveal.BuildUp > 0 then
+		local finished
+		finished, beam = buildUp(mySession, picked, reveal)
+		if not finished then
+			return
+		end
+	end
+
 	-- The cage pops up a little bigger around its floor, then bursts.
 	local baseScale = picked.Cage:GetScale()
 	if not animate(mySession, OPEN.POP_TIME, function(alpha)
@@ -481,8 +631,11 @@ local function open(mySession: number, id: string, index: number)
 	end
 	task.wait(OPEN.POP_HOLD)
 
-	task.spawn(explode, mySession, picked)
-	showcase(mySession, picked)
+	if beam then
+		TweenService:Create(beam, TweenInfo.new(REVEAL.BEAM_FADE_TIME), { Transparency = 1 }):Play()
+	end
+	task.spawn(explode, mySession, picked, reveal)
+	showcase(mySession, picked, reveal)
 	if session == mySession then
 		clear()
 	end
@@ -495,6 +648,12 @@ end
 local function onDropped(id: string, cages: { Shown }, spot: Vector3?)
 	clear()
 	local mySession = session
+
+	-- The clear's slow motion and banner play first.
+	task.wait(CUTSCENE.START_DELAY)
+	if session ~= mySession then
+		return
+	end
 
 	local root = livingRoot()
 	while not root do
@@ -522,20 +681,19 @@ local function onDropped(id: string, cages: { Shown }, spot: Vector3?)
 	end
 	local forward = layOut(root :: BasePart, spot)
 
-	-- Start every cage up in the sky.
-	local up = Vector3.yAxis * CUTSCENE.DROP_HEIGHT
-	for _, drop in drops do
-		placeAt(drop, drop.Rest + up)
-	end
-
+	-- Measured while the cages are still on their spots.
 	local centre = Vector3.zero
 	for _, drop in drops do
 		centre += drop.Rest.Position
 	end
 	centre /= #drops
-	-- On the player's side of the cages, the same distance from them wherever
-	-- in the area the player stands.
-	local cameraPosition = centre - forward * CUTSCENE.CAMERA_DISTANCE + Vector3.yAxis * CUTSCENE.CAMERA_UP
+	local cameraPosition = cameraSpot(centre, forward)
+
+	-- Start every cage up in the sky.
+	local up = Vector3.yAxis * CUTSCENE.DROP_HEIGHT
+	for _, drop in drops do
+		placeAt(drop, drop.Rest + up)
+	end
 
 	lockMovement()
 	takeCamera()

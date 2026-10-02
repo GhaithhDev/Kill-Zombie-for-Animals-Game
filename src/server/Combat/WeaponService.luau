@@ -3,40 +3,64 @@
 
 	Every player always holds one weapon. It isn't a Tool: it's a model welded
 	into the right hand on every spawn, created here so everyone sees it. The
-	server decides which weapon it is (DEFAULT_WEAPON until the weapon UI
-	exists), and WeaponValidator asks it whether a hit could have come
-	from that weapon.
+	server decides which weapon it is, and WeaponValidator asks it whether a hit
+	could have come from that weapon.
 
 	While the player holds any Tool (an animal) the weapon is hidden
 	and can't hit anything.
+
+	The ladder: WeaponsConfig.Order, each weapon for its Price. Any weapon not
+	yet owned sells to a player who can afford it (Weapons.Buy, from its pad);
+	the shop frame only offers the next one in Order, the player's goal.
+	Owned ones are saved in OwnedWeapons (the first is everyone's), the one in
+	hand in EquippedWeapon; a purchase equips the new weapon, and Weapons.Equip
+	switches to any owned one. Clients get the owned list on Weapons.Owned (a
+	table never reaches PlayerData) and the one in hand as the EquippedWeapon
+	attribute.
 ]]
 
 --//Services
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 --//Configs
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
+local WeaponShopConfig = require(ReplicatedStorage.Shared.Configs.WeaponShopConfig)
 local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 
 --//Modules
+local BigNumber = require(ReplicatedStorage.Shared.Modules.BigNumber)
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
+
+--//Services
+local AffordabilityService = require(ServerScriptService.Server.Currency.AffordabilityService)
+local CurrencyService = require(ServerScriptService.Server.Currency.CurrencyService)
+local DataManager = require(ServerScriptService.Server.Data.Manager)
+local PainPointOffersService = require(ServerScriptService.Server.Monetization.PainPointOffersService)
 
 local WeaponModels = ReplicatedStorage.Shared.Assets.Weapons
 
 local WEAPON_ID_ATTRIBUTE = "WeaponId"
 local HIDDEN_ATTRIBUTE = "Hidden"
 local BASE_TRANSPARENCY_ATTRIBUTE = "BaseTransparency"
+local OWNED_KEY = "OwnedWeapons"
+local EQUIPPED_KEY = "EquippedWeapon"
+local AFFORD_KEY = "Weapon"
+local TEXT = WeaponShopConfig.TEXT
 
 local WeaponService = {}
 
 local equipped: { [Player]: string } = {}
 local equippedAt: { [Player]: number } = {}
+-- Players whose saved weapons are loaded (until then they hold the starter
+-- and can't buy or switch).
+local loaded: { [Player]: true } = {}
 
 local function findWeaponModel(character: Model): Model?
 	for _, child in character:GetChildren() do
@@ -163,19 +187,104 @@ function WeaponService.CanAttack(player: Player): boolean
 	return model ~= nil and model:GetAttribute(HIDDEN_ATTRIBUTE) ~= true
 end
 
-local function onCycleWeapon(player: Player)
-	if not RunService:IsStudio() then
+------------------------------------------------------------------------
+-- The ladder
+------------------------------------------------------------------------
+
+local function owns(player: Player, weaponId: string): boolean
+	return weaponId == WeaponsConfig.STARTER or DataManager.Owns(player, OWNED_KEY, weaponId) == true
+end
+
+-- [weaponId] = true for every weapon the player owns.
+local function ownedSet(player: Player): { [string]: boolean }
+	local set = {}
+	for _, weaponId in WeaponsConfig.Order do
+		if owns(player, weaponId) then
+			set[weaponId] = true
+		end
+	end
+	return set
+end
+
+local function sendOwned(player: Player, boughtId: string?)
+	local list = {}
+	for _, weaponId in WeaponsConfig.Order do
+		if owns(player, weaponId) then
+			table.insert(list, weaponId)
+		end
+	end
+	Net:RemoteEvent(RemoteConfig.Weapons.Owned.Name):FireClient(player, list, boughtId)
+end
+
+-- Holds the weapon and remembers it for next time.
+local function equipAndSave(player: Player, weaponId: string)
+	DataManager.Set(player, EQUIPPED_KEY, weaponId)
+	if equipped[player] ~= weaponId then
+		task.spawn(equip, player, weaponId)
+	end
+end
+
+-- The next weapon on sale and its price, for the "you can afford it" cue.
+local function getNextOnSale(player: Player): (string?, number?)
+	if not loaded[player] then
+		return nil
+	end
+	local nextId = WeaponsConfig.GetNext(ownedSet(player))
+	return nextId, nextId and WeaponsConfig.Items[nextId].Price
+end
+
+local function onBuy(player: Player, weaponId: any): (boolean, string?)
+	if typeof(weaponId) ~= "string" or not WeaponsConfig.Items[weaponId] or not loaded[player] then
+		return false, "Invalid"
+	end
+	if owns(player, weaponId) then
+		return false, "Owned"
+	end
+
+	local price = WeaponsConfig.Items[weaponId].Price
+	if not CurrencyService.TrySpend(player, BigNumber.New(price)) then
+		Notify.Send(player, "error", TEXT.NOT_ENOUGH)
+		PainPointOffersService.OfferCash(player, price)
+		return false, "Cash"
+	end
+
+	DataManager.SetOwned(player, OWNED_KEY, weaponId, true)
+	equipAndSave(player, weaponId)
+	AffordabilityService.Refresh(player, AFFORD_KEY)
+	sendOwned(player, weaponId)
+	return true
+end
+
+local function onEquip(player: Player, weaponId: any)
+	if typeof(weaponId) ~= "string" or not WeaponsConfig.Items[weaponId] or not loaded[player] then
 		return
 	end
-	local index = table.find(WeaponsConfig.Order, equipped[player]) or 0
-	local weaponId = WeaponsConfig.Order[index % #WeaponsConfig.Order + 1]
-	task.spawn(equip, player, weaponId)
+	if owns(player, weaponId) then
+		equipAndSave(player, weaponId)
+	end
+end
+
+-- Studio only: the Q key steps through the weapons the player owns.
+local function onCycleWeapon(player: Player)
+	if not RunService:IsStudio() or not loaded[player] then
+		return
+	end
+	local owned = {}
+	for _, weaponId in WeaponsConfig.Order do
+		if owns(player, weaponId) then
+			table.insert(owned, weaponId)
+		end
+	end
+	local index = table.find(owned, equipped[player]) or 0
+	local weaponId = owned[index % #owned + 1]
+	equipAndSave(player, weaponId)
 	Notify.Send(player, "success", `Equipped {WeaponsConfig.Items[weaponId].Name}!`)
 end
 
 local function setupPlayer(player: Player)
-	equipped[player] = CombatConfig.DEFAULT_WEAPON
-	player:SetAttribute("EquippedWeapon", CombatConfig.DEFAULT_WEAPON)
+	-- The starter until the saved weapons load.
+	equipped[player] = WeaponsConfig.STARTER
+	player:SetAttribute("EquippedWeapon", WeaponsConfig.STARTER)
 
 	player.CharacterAdded:Connect(function(character)
 		onCharacterAdded(player, character)
@@ -183,10 +292,25 @@ local function setupPlayer(player: Player)
 	if player.Character then
 		task.spawn(onCharacterAdded, player, player.Character)
 	end
+
+	DataManager.YieldUntilLoadedOrReleased(player)
+	if not player:IsDescendantOf(Players) then
+		return
+	end
+	loaded[player] = true
+	local saved = DataManager.Get(player, EQUIPPED_KEY)
+	if typeof(saved) == "string" and WeaponsConfig.Items[saved] and owns(player, saved) and saved ~= equipped[player] then
+		equip(player, saved)
+	end
+	sendOwned(player, nil)
+	AffordabilityService.Refresh(player, AFFORD_KEY)
 end
 
 function WeaponService.Start()
 	Net:Connect(RemoteConfig.Combat.CycleWeapon.Name, onCycleWeapon)
+	Net:Handle(RemoteConfig.Weapons.Buy.Name, onBuy)
+	Net:Connect(RemoteConfig.Weapons.Equip.Name, onEquip)
+	AffordabilityService.Register(AFFORD_KEY, TEXT.AFFORDABLE, getNextOnSale)
 
 	for _, player in Players:GetPlayers() do
 		task.spawn(setupPlayer, player)
@@ -195,6 +319,7 @@ function WeaponService.Start()
 	Players.PlayerRemoving:Connect(function(player)
 		equipped[player] = nil
 		equippedAt[player] = nil
+		loaded[player] = nil
 	end)
 end
 

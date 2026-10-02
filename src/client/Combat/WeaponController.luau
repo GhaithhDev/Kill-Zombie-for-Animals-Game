@@ -83,9 +83,14 @@ local equipTrack: AnimationTrack? = nil
 local nextFireAt = 0
 local seq = 0
 local currentTarget = nil
--- R2 or the mobile Attack button.
+-- R2 or the mobile Attack button, and the left mouse button. A press that
+-- starts while a Tool is in hand (placing an animal on the base) never sets
+-- these, so it doesn't turn into an attack once the Tool is gone.
 local manualHeld = false
 local mouseHeld = false
+-- Whether the latest touch started with a Tool in hand; its tap is then the
+-- Tool's, not an aim.
+local touchBeganWithTool = false
 -- Where the last screen tap aimed, and until when it holds the trigger.
 local tapPoint: Vector3? = nil
 local tapUntil = 0
@@ -110,6 +115,10 @@ aimParams.RespectCanCollide = true
 -- The attack cycle
 ------------------------------------------------------------------------
 
+local function toolInHand(): boolean
+	return character ~= nil and character:FindFirstChildOfClass("Tool") ~= nil
+end
+
 local function canUseWeapon(): boolean
 	return weapon ~= nil
 		and humanoid ~= nil
@@ -118,7 +127,7 @@ local function canUseWeapon(): boolean
 		and not humanoid.PlatformStand
 		and rootPart ~= nil
 		and character ~= nil
-		and character:FindFirstChildOfClass("Tool") == nil
+		and not toolInHand()
 end
 
 -- Hit events for the juice. Landed fires once per attack, on the first hits a
@@ -208,7 +217,9 @@ local function tryFire(target, aimPoint: Vector3?)
 	attackWeapon.Events.Swing:Fire(attack)
 	local animation = WeaponStats.Pick(config, "SwingAnimations", step, attackWeapon.PickMemory)
 	if animation then
-		swingTrack = AnimationController.Play(character, animation, false, Enum.AnimationPriority.Action)
+		-- Above the EquipAnimation (Action): at the same priority the two would
+		-- blend half and half, and the swing would only play at half strength.
+		swingTrack = AnimationController.Play(character, animation, false, Enum.AnimationPriority.Action2)
 	end
 
 	task.delay(hitTime, resolveAttack, attackWeapon, attack)
@@ -403,7 +414,14 @@ local function onCharacterAdded(newCharacter: Model, characterTrove)
 			destroyWeapon()
 		elseif child:IsA("Tool") then
 			-- Deferred so swapping straight to another Tool sees the new one.
-			task.defer(refreshEquipAnimation)
+			task.defer(function()
+				refreshEquipAnimation()
+				-- The weapon is back in hand: it waits EQUIP_DELAY, like a fresh
+				-- equip, rather than firing the instant it shows.
+				if not toolInHand() then
+					nextFireAt = math.max(nextFireAt, os.clock() + CombatConfig.EQUIP_DELAY)
+				end
+			end)
 		end
 	end)
 	for _, child in newCharacter:GetChildren() do
@@ -417,7 +435,7 @@ end
 
 local function onAttackAction(_actionName, inputState: Enum.UserInputState)
 	if inputState == Enum.UserInputState.Begin then
-		manualHeld = true
+		manualHeld = not toolInHand()
 	elseif inputState == Enum.UserInputState.End or inputState == Enum.UserInputState.Cancel then
 		manualHeld = false
 	end
@@ -429,7 +447,9 @@ local function bindInput()
 	-- so clicks on UI (gameProcessed) never count as swings.
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 and not gameProcessed then
-			mouseHeld = true
+			mouseHeld = not toolInHand()
+		elseif input.UserInputType == Enum.UserInputType.Touch then
+			touchBeganWithTool = toolInHand()
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
@@ -441,7 +461,7 @@ local function bindInput()
 	-- fires it. Melee ignores taps; it has the Attack button.
 	UserInputService.TouchTap:Connect(function(positions, gameProcessed)
 		local camera = Workspace.CurrentCamera
-		if gameProcessed or not weapon or not character or not camera then
+		if gameProcessed or touchBeganWithTool or not weapon or not character or not camera then
 			return
 		end
 		if not FireModes[weapon.Config.FireMode].AimsAtClick then

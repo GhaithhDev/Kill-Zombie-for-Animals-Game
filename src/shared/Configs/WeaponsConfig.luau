@@ -35,6 +35,8 @@ export type Variants = string | { string }
 
 export type Weapon = {
 	Name: string,
+	-- Cash it costs on the ladder (Order); the first weapon's is ignored.
+	Price: number,
 	-- Model name under ReplicatedStorage.Shared.Assets.Weapons. Needs a Handle
 	-- part (the grip); the swing trail uses TrailTop/TrailBottom attachments,
 	-- and a gun's shots leave from its Muzzle attachment.
@@ -114,12 +116,15 @@ export type Weapon = {
 	Juice: { Juice },
 }
 
--- The order the Studio-only weapon cycle key walks through.
+-- The ladder, each weapon for its Price (the first is everyone's from the
+-- start). The shop frame offers the next one in this order; the pads sell any
+-- of them. Lists every weapon exactly once.
 WeaponsConfig.Order = { "Sword", "Katana", "Greatsword", "Pistol", "Rifle", "Shotgun", "Minigun" }
 
 WeaponsConfig.Items = {
 	Sword = {
 		Name = "Sword",
+		Price = 0,
 		Model = "Sword",
 		FireMode = "Melee",
 		Damage = 25,
@@ -136,16 +141,18 @@ WeaponsConfig.Items = {
 		Juice = {
 			{ Component = "SwingTrail", Color = Color3.fromRGB(200, 230, 255), Lifetime = 0.15 },
 			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 1 },
 			{ Component = "DamageNumbers" },
 			{ Component = "Knockback", Force = 22 },
 			{ Component = "ScreenShake", On = "Landed", Strength = 0.18 },
 			{ Component = "HitStop", On = "Kill", Duration = 0.05 },
-			{ Component = "DeathPop" },
+			{ Component = "DeathPop", FlingChance = 0.4 },
 		},
 	},
 
 	Katana = {
 		Name = "Katana",
+		Price = 5_000,
 		Model = "Katana",
 		FireMode = "Melee",
 		ChainAttack = true,
@@ -163,16 +170,18 @@ WeaponsConfig.Items = {
 		Juice = {
 			{ Component = "SwingTrail", Color = Color3.fromRGB(255, 120, 160), Lifetime = 0.1 },
 			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 1 },
 			{ Component = "DamageNumbers" },
 			{ Component = "Knockback", Force = 12 },
 			{ Component = "ScreenShake", On = "Landed", Strength = 0.1 },
 			{ Component = "HitStop", On = "Kill", Duration = 0.04 },
-			{ Component = "DeathPop" },
+			{ Component = "DeathPop", FlingChance = 0.5 },
 		},
 	},
 
 	Greatsword = {
 		Name = "Greatsword",
+		Price = 25_000,
 		Model = "Greatsword",
 		FireMode = "Melee",
 		Damage = 60,
@@ -189,17 +198,19 @@ WeaponsConfig.Items = {
 		Juice = {
 			{ Component = "SwingTrail", Color = Color3.fromRGB(255, 170, 60), Lifetime = 0.22 },
 			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 1.4 },
 			{ Component = "DamageNumbers" },
 			{ Component = "Knockback", Force = 40 },
 			{ Component = "ScreenShake", On = "Landed", Strength = 0.35 },
 			{ Component = "HitStop", On = "Landed", Duration = 0.07 },
-			{ Component = "DeathPop" },
+			{ Component = "DeathPop", FlingChance = 0.95 },
 		},
 	},
 
 	-- Guns. Sounds and models are placeholders.
 	Pistol = {
 		Name = "Pistol",
+		Price = 100_000,
 		Model = "Pistol",
 		FireMode = "Projectile",
 		Damage = 14,
@@ -209,11 +220,12 @@ WeaponsConfig.Items = {
 		MaxTargets = 1,
 		ProjectileSpeed = 220,
 		Spread = 1.5,
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- Any of HitRadius, ExtraDistance, Color, Width, Length.
 		Projectile = {},
 		-- AnimationsConfig keys: the hold pose, and the animation on every shot.
-		EquipAnimation = nil,
-		SwingAnimations = nil,
+		EquipAnimation = "PistolHold",
+		SwingAnimations = "PistolShoot",
 		SwingSounds = "SlashHit1",
 		ImpactSounds = "FlashRed",
 		Juice = {
@@ -221,6 +233,7 @@ WeaponsConfig.Items = {
 			{ Component = "Recoil", Distance = 0.25, Angle = 10, Time = 0.12 },
 			{ Component = "ImpactBurst", Count = 5 },
 			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 0.8 },
 			{ Component = "DamageNumbers" },
 			{ Component = "Knockback", Force = 6 },
 			{ Component = "ScreenShake", On = "Fired", Strength = 0.04 },
@@ -231,19 +244,21 @@ WeaponsConfig.Items = {
 
 	Rifle = {
 		Name = "Rifle",
+		Price = 350_000,
 		Model = "Rifle",
 		FireMode = "Projectile",
 		Damage = 33,
 		Cooldown = 0.6,
 		HitTime = 0,
 		Range = 70,
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- Passes through the first enemy into a second.
 		MaxTargets = 2,
 		ProjectileSpeed = 320,
 		Spread = 0,
 		Projectile = { Length = 4 },
-		EquipAnimation = nil,
-		SwingAnimations = nil,
+		EquipAnimation = "RifleHold",
+		SwingAnimations = "RifleShoot",
 		SwingSounds = "SlashHit3",
 		ImpactSounds = "FlashRed",
 		Juice = {
@@ -251,6 +266,7 @@ WeaponsConfig.Items = {
 			{ Component = "Recoil", Distance = 0.45, Angle = 14, Time = 0.18 },
 			{ Component = "ImpactBurst", Count = 8 },
 			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 1.2 },
 			{ Component = "DamageNumbers" },
 			{ Component = "Knockback", Force = 14 },
 			{ Component = "ScreenShake", On = "Fired", Strength = 0.1 },
@@ -261,8 +277,10 @@ WeaponsConfig.Items = {
 
 	Shotgun = {
 		Name = "Shotgun",
+		Price = 1_000_000,
 		Model = "Shotgun",
 		FireMode = "Projectile",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- Per pellet.
 		Damage = 7,
 		Cooldown = 0.85,
@@ -273,8 +291,8 @@ WeaponsConfig.Items = {
 		Pellets = 7,
 		Spread = 9,
 		Projectile = { Length = 1.5 },
-		EquipAnimation = nil,
-		SwingAnimations = nil,
+		EquipAnimation = "ShotgunHold",
+		SwingAnimations = "ShotgunShoot",
 		SwingSounds = "GroundSmash",
 		ImpactSounds = "EggCracking",
 		Juice = {
@@ -282,19 +300,22 @@ WeaponsConfig.Items = {
 			{ Component = "Recoil", Distance = 0.6, Angle = 20, Time = 0.25 },
 			{ Component = "ImpactBurst", Count = 4 },
 			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 0.7 },
 			{ Component = "DamageNumbers" },
 			-- Per pellet, so a full blast shoves 7 times as hard.
 			{ Component = "Knockback", Force = 4 },
 			{ Component = "ScreenShake", On = "Fired", Strength = 0.16 },
 			{ Component = "HitStop", On = "Landed", Duration = 0.04 },
-			{ Component = "DeathPop" },
+			{ Component = "DeathPop", FlingChance = 0.5 },
 		},
 	},
 
 	Minigun = {
 		Name = "Minigun",
+		Price = 3_000_000,
 		Model = "Minigun",
 		FireMode = "Projectile",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		Damage = 5,
 		Cooldown = 0.08,
 		HitTime = 0,
@@ -304,8 +325,8 @@ WeaponsConfig.Items = {
 		Spread = 4,
 		SpinUpTime = 0.6,
 		Projectile = { Width = 0.15 },
-		EquipAnimation = nil,
-		SwingAnimations = nil,
+		EquipAnimation = "MiniGunHold",
+		SwingAnimations = "MiniGunShoot",
 		SwingSounds = "Click",
 		ImpactSounds = "FlashRed",
 		Juice = {
@@ -314,6 +335,7 @@ WeaponsConfig.Items = {
 			{ Component = "BarrelSpin", Speed = 25, Sound = "SpeedBoost" },
 			{ Component = "ImpactBurst", Count = 3 },
 			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 0.6 },
 			{ Component = "DamageNumbers" },
 			{ Component = "Knockback", Force = 3 },
 			{ Component = "ScreenShake", On = "Fired", Strength = 0.025 },
@@ -427,6 +449,35 @@ for id, weapon in WeaponsConfig.Items do
 			error(`WeaponsConfig.{id}.{stat} has {#value} steps, but SwingAnimations has {chainLength}`)
 		end
 	end
+
+	if typeof(weapon.Price) ~= "number" or weapon.Price < 0 then
+		error(`WeaponsConfig.{id}: needs a Price`)
+	end
+	if not table.find(WeaponsConfig.Order, id) then
+		error(`WeaponsConfig.{id}: isn't in Order, so it can never be bought`)
+	end
+end
+for index, id in WeaponsConfig.Order do
+	if not WeaponsConfig.Items[id] then
+		error(`WeaponsConfig.Order: no weapon {id}`)
+	end
+	if table.find(WeaponsConfig.Order, id) ~= index then
+		error(`WeaponsConfig.Order: {id} is listed twice`)
+	end
+end
+
+-- The weapon everyone owns from the start: the ladder's first.
+WeaponsConfig.STARTER = WeaponsConfig.Order[1]
+
+-- The next weapon on the ladder for a player owning `owned` ([id] = true),
+-- or nil once they own them all.
+function WeaponsConfig.GetNext(owned: { [string]: boolean }): string?
+	for _, id in WeaponsConfig.Order do
+		if not owned[id] then
+			return id
+		end
+	end
+	return nil
 end
 
 return WeaponsConfig

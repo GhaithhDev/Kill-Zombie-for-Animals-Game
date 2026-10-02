@@ -12,8 +12,8 @@
 	middle of the area, which is sent along, since the client may not have the
 	area's box (streaming). The server rolls them and keeps them in the profile
 	(PendingCages). The pick is saved at once, and the animal is granted
-	CagesConfig.GetOpenTime() later, as the client's animation brings it to the
-	player.
+	CagesConfig.GetOpenTime(animal) later (rarer animals build up longer), as
+	the client's animation brings it to the player.
 
 	Cages are never lost: a new clear, or joining with cages still saved (they
 	left before the animal arrived), grants the picked one, or a random one if
@@ -138,7 +138,7 @@ local function onPick(player: Player, id: any, index: any)
 		return
 	end
 	pending.Picked = index
-	task.delay(CagesConfig.GetOpenTime(), finishPick, player, id)
+	task.delay(CagesConfig.GetOpenTime(cage.Animal), finishPick, player, id)
 end
 
 function CageService.Start(Services)

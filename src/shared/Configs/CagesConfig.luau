@@ -7,6 +7,8 @@
 	is the Assets.Cage model, scaled to fit its animal.
 ]]
 
+local AnimalsConfig = require(script.Parent.AnimalsConfig)
+
 local CagesConfig = {}
 
 -- Cages dropped per player per clear.
@@ -25,10 +27,21 @@ CagesConfig.SPACING = 4
 -- after another (bouncing on landing) while the camera follows them down,
 -- then it eases back to the player. The player can't move until it's over.
 CagesConfig.CUTSCENE = {
-	-- Camera position: this far from the middle cage toward the player, and
-	-- this high above the ground, wherever in the area the player is.
-	CAMERA_DISTANCE = 30,
+	-- Seconds after the drop arrives before it starts, so the clear's slow
+	-- motion and banner (EncounterConfig.JUICE.CLEAR) play first.
+	START_DELAY = 1.6,
+	-- Camera position: on the player's side of the cages, at least
+	-- CAMERA_MIN_DISTANCE from their middle and CAMERA_UP above the ground,
+	-- wherever in the area the player is. Big cages push it further back: it
+	-- stays CAMERA_CLEARANCE studs in front of the nearest cage, and far enough
+	-- that the whole row and the tallest cage fit in view with FRAME_MARGIN to
+	-- spare (1.25 fills 80% of the view). It rises as it backs off, keeping the
+	-- same angle, and stops CAMERA_WALL_GAP studs short of a wall in the way.
+	CAMERA_MIN_DISTANCE = 30,
 	CAMERA_UP = 12,
+	CAMERA_CLEARANCE = 6,
+	FRAME_MARGIN = 1.25,
+	CAMERA_WALL_GAP = 1,
 	LOOK_UP_TIME = 0.7,
 	DROP_HEIGHT = 70,
 	-- Seconds a cage takes to fall, and between one cage starting and the next.
@@ -83,12 +96,121 @@ CagesConfig.OPEN = {
 	GOT_KIND = "success",
 }
 
--- Seconds from opening a cage to its animal reaching the player: the pop, then
--- the spin and flight (the burst plays alongside the spin). The server grants
--- the animal after this long, so it lands in the backpack as it arrives.
-function CagesConfig.GetOpenTime(): number
+-- Before the picked cage pops, it builds up to the reveal for longer the rarer
+-- its animal: it glows the rarity's Color (brighter as it builds) and shakes
+-- harder and harder (Jitter, studs) to a quickening beat, each beat shaking
+-- the camera (Shake) and playing BEAT_SOUND a little higher. Push moves the
+-- camera in (studs) through it; Beam raises a pillar of light from the cage.
+-- At the burst it plays Sound (or OPEN.EXPLODE_SOUND) and shakes BurstShake.
+-- The animal then glows the rarity's Color as it spins. A rarity with no
+-- BuildUp opens at once.
+CagesConfig.REVEAL = {
+	GLOW_TRANSPARENCY = 0.25,
+	BEAT_SOUND = "ShakeTrophy",
+	-- Seconds between beats at the start and at the end of the build-up.
+	BEAT_START_INTERVAL = 0.32,
+	BEAT_END_INTERVAL = 0.07,
+	-- The last beat plays this much faster than the first.
+	BEAT_PITCH_RISE = 0.6,
+	BEAT_PARTICLES = 6,
+	BEAM_HEIGHT = 70,
+	BEAM_WIDTH = 3,
+	BEAM_TRANSPARENCY = 0.35,
+	BEAM_FADE_TIME = 0.8,
+	-- After the build-up, the camera eases back over this long.
+	PUSH_OUT_TIME = 0.8,
+	-- Rarities missing here open like Common.
+	Rarities = {
+		Common = { Color = Color3.fromRGB(255, 255, 255), BuildUp = 0, BurstShake = 0 },
+		UnCommon = { Color = Color3.fromRGB(47, 255, 0), BuildUp = 0.45, Jitter = 0.12, Shake = 0.04, BurstShake = 0.1 },
+		Rare = { Color = Color3.fromRGB(0, 251, 255), BuildUp = 0.75, Jitter = 0.2, Shake = 0.06, BurstShake = 0.2 },
+		Epic = {
+			Color = Color3.fromRGB(219, 16, 255),
+			BuildUp = 1.05,
+			Jitter = 0.3,
+			Shake = 0.09,
+			Push = 3,
+			BurstShake = 0.3,
+			Sound = "Sparkle",
+		},
+		Legendary = {
+			Color = Color3.fromRGB(255, 200, 0),
+			BuildUp = 1.4,
+			Jitter = 0.4,
+			Shake = 0.12,
+			Push = 4,
+			Beam = true,
+			BurstShake = 0.45,
+			Sound = "Levelup",
+		},
+		Mythic = {
+			Color = Color3.fromRGB(255, 85, 255),
+			BuildUp = 1.7,
+			Jitter = 0.45,
+			Shake = 0.14,
+			Push = 5,
+			Beam = true,
+			BurstShake = 0.55,
+			Sound = "Secret/Eternal Spawning",
+		},
+		Secret = {
+			Color = Color3.fromRGB(255, 255, 255),
+			BuildUp = 2,
+			Jitter = 0.5,
+			Shake = 0.16,
+			Push = 6,
+			Beam = true,
+			BurstShake = 0.65,
+			Sound = "Secret/Eternal Spawning",
+		},
+		Cosmic = {
+			Color = Color3.fromRGB(170, 85, 255),
+			BuildUp = 2,
+			Jitter = 0.5,
+			Shake = 0.16,
+			Push = 6,
+			Beam = true,
+			BurstShake = 0.65,
+			Sound = "Secret/Eternal Spawning",
+		},
+		Eternal = {
+			Color = Color3.fromRGB(255, 0, 221),
+			BuildUp = 2.4,
+			Jitter = 0.55,
+			Shake = 0.18,
+			Push = 7,
+			Beam = true,
+			BurstShake = 0.8,
+			Sound = "Secret/Eternal Spawning",
+		},
+	},
+}
+
+export type Reveal = {
+	Color: Color3,
+	BuildUp: number,
+	Jitter: number?,
+	Shake: number?,
+	Push: number?,
+	Beam: boolean?,
+	BurstShake: number,
+	Sound: string?,
+}
+
+-- How the cage holding this animal builds up to its reveal.
+function CagesConfig.GetReveal(animalName: string): Reveal
+	local rarities = CagesConfig.REVEAL.Rarities
+	local rarity = AnimalsConfig.GetRarity(animalName)
+	return (rarity and rarities[rarity]) or rarities.Common
+end
+
+-- Seconds from opening a cage to its animal reaching the player: the build-up,
+-- the pop, then the spin and flight (the burst plays alongside the spin). The
+-- server grants the animal after this long, so it lands in the backpack as it
+-- arrives.
+function CagesConfig.GetOpenTime(animalName: string): number
 	local open = CagesConfig.OPEN
-	return open.POP_TIME + open.POP_HOLD + open.SPIN_TIME + open.FLIGHT_TIME
+	return CagesConfig.GetReveal(animalName).BuildUp + open.POP_TIME + open.POP_HOLD + open.SPIN_TIME + open.FLIGHT_TIME
 end
 
 -- Toast for cages the player didn't finish opening (a new clear came first,

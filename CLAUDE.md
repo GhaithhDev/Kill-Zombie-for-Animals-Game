@@ -28,6 +28,7 @@ the shop and the admin panel.
 - `init.server.luau` and `init.client.luau` require every ModuleScript under `src/server`,
   `src/client` and `Shared.Modules`, then call `Init` and `Start(Services/Controllers)`. Library code
   that must not be auto-required lives in `src/shared/Combat`.
+- `tools/` holds Edit-mode scripts that Rojo doesn't sync, such as `GunPoses.luau`.
 - Remotes are declared in `Configs/RemoteConfig.lua` with Type `Event`, `Function` or
   `UnreliableEvent`. `RemotesService` creates them; use `Net:RemoteEvent(name)`, `Net:Connect` and
   `Net:UnreliableRemoteEvent`.
@@ -48,10 +49,17 @@ the shop and the admin panel.
 - **Holding:** every player always holds one weapon, a model welded to the hand (not a Tool). It
   hides, and can't attack, while any Tool is held. Its `EquipAnimation` (e.g. the never-ending
   `KatanaIdle` pose) stops then too; at Action priority it would hold the arm down over the Tool's
-  `toolnone` pose and point held animals at the ground. The model streams to clients atomically,
-  so juice always finds its parts and attachments.
+  `toolnone` pose and point held animals at the ground. A single-keyframe animation holds its pose
+  until stopped, so a hold pose needs no looping. Swing and shoot animations play at Action2, above
+  it; at the same priority the two would blend half and half. The model streams to clients
+  atomically, so juice always finds its parts and attachments.
+- **The ladder (buying and switching):** see "Weapon ladder" below.
 - **Targeting:** auto-attack sticks to the nearest enemy (`Targeter`, which measures to the enemy's
   edge using its `Radius`). Manual input shares the same cooldown.
+- **Tools come first:** a press (left mouse, a touch, R2 or the Attack button) that starts while a
+  Tool is in hand belongs to the Tool (placing an animal on the base), so it never becomes an
+  attack, even once the Tool is gone and the button is still down. Putting a Tool away re-arms the
+  weapon after `EQUIP_DELAY`, like a fresh equip.
 - **Attack order:**
   1. `CanFire` hook
   2. `AdvanceChain`
@@ -69,12 +77,20 @@ the shop and the admin panel.
       `ProjectileSpeed`, strays up to `Spread` degrees, and flies `Range` + its `ExtraDistance`.
     - A gun's `Projectile` entry overrides any of `CombatConfig.PROJECTILE`: `HitRadius`,
       `ExtraDistance`, `Color`, `Width`, `Length` (read through `WeaponsConfig.GetProjectileStat`).
-    - Animations: `EquipAnimation` is the hold pose and `SwingAnimations` plays on every shot (both
-      empty for now). A hold pose that raises the arm turns the gun with the hand; set the gun's
-      `Grip` to point it forward again. Weapon animation names are checked against
-      `AnimationsConfig` at load.
+    - Animations: `EquipAnimation` is the hold pose and `SwingAnimations` plays on every shot. A
+      hold pose that raises the arm turns the gun with the hand; set the gun's `Grip` to point it
+      forward again. Weapon animation names are checked against `AnimationsConfig` at load.
+    - The four guns' hold and shoot animations are KeyframeSequences in
+      `ServerStorage.GunAnimations` (`<Gun>Hold`, `<Gun>Shoot`), not yet published, so the guns'
+      animation fields are still empty. `tools/GunPoses.luau` builds them (see "Gun animations"
+      below). They key only the arms, so the legs keep walking, and were built for
+      `Grip = CFrame.Angles(-math.pi / 2, 0, 0)` (barrel along the forearm).
     - `Projectiles` sweeps a sphere along its path each frame (paused by hit-stop). On a gun,
       `MaxTargets` is how many enemies one projectile passes through. `Damage` is per pellet.
+      A projectile is gone at the first thing that stops it: its last target, an enemy body that
+      can't be hit (dying, or still rising), or the world (a thin ray against colliding,
+      queryable, visible parts and terrain; characters ignored). It flies on through the body of an
+      enemy it already struck, even one that hit killed.
     - Aim: at the auto-target's centre. Holding the left mouse, or tapping the screen
       (`TAP_FIRE_TIME`), turns the character to that point and shoots there, ahead of auto-target.
       R2 and the mobile Attack button shoot where the character faces. Melee ignores clicks for aim.
@@ -86,10 +102,32 @@ the shop and the admin panel.
 - **Chains:** `ChainAttack = true` (only the Katana chains; guns can't). `SwingAnimations` sets the
   chain length, and every stat in `PER_STEP_STATS` may be a per-step table.
 - **Juice:** components in `Combat/Juice/Components` listen to `WeaponInstance` events.
-  `JuiceDirector` owns screen shake, hit-stop (`Frozen` signal), sounds and merged damage numbers.
-  `Juice/Effects` holds the flash and death pop that other code reuses. Gun juice: `MuzzleFlash`,
-  `Recoil` (moves the hand weld on each client), `ImpactBurst` (at `hit.Contact`) and `BarrelSpin`.
-  One hit per target per attack (or per frame, for a gun) carries `Count`, the pellets in it.
+  `JuiceDirector` owns screen shake, the camera push (`Push`, moving the camera along its look
+  direction; field of view belongs to `ZoomController`), hit-stop (`Frozen` signal), slow motion,
+  sounds (with an optional pitch) and merged damage numbers. `Juice/Effects` holds the flash,
+  death pop, kill fling and particle burst that other code reuses.
+  - **Slow motion** (`JuiceDirector.SlowMo`, `TimeScale()`): Roblox can't slow the world, so the
+    things worth slowing multiply their dt by `TimeScale()`: enemy movement and reactions, the
+    corpse timer, projectiles, death pops, flings, kill orbs and new particle bursts.
+  - **Every hit** (`HitReaction` juice, and teammates' hits): the enemy leans away and squashes
+    (a uniform `ScaleTo` from its feet), then wobbles back on a spring
+    (`EncounterConfig.JUICE.HIT_REACTION`), sized by the hit's share of its health.
+  - **Every kill:** orbs burst out and fly to the killer, chiming with a rising pitch for the local
+    player (`Juice/KillOrbs`, `JUICE.ORBS`). `DeathPop`'s `FlingChance` (Greatsword, Shotgun)
+    flings a copy of the corpse instead, tumbling, and sinks it where it lands (`JUICE.FLING`;
+    bosses always pop).
+  - **The clearing kill** (`EncounterContext.FinalKill`, predicted): `ClearCelebrationController`
+    slows time, pushes the camera in and flashes `Main.ClearFlash`; when the server's Cleared
+    arrives, `Main.ClearedBanner` slams in with confetti (`JUICE.CLEAR`). The cage drop waits
+    `CagesConfig.CUTSCENE.START_DELAY` so this plays first.
+  - **Tints go through `Juice/Tint`:** hit flashes, wind-up glows, the hurt flash and the world
+    boss flashes. Roblox draws only one Highlight per model: the last one added, even while it's
+    disabled. So Tint keeps one Highlight per model and mixes two layers into it, a glow the
+    caller keeps up to date and a flash that fades on its own over it. Never add another
+    Highlight to an enemy or character, or it will hide these.
+  - Gun juice: `MuzzleFlash`, `Recoil` (moves the hand weld on each client), `ImpactBurst` (at
+    `hit.Contact`) and `BarrelSpin`.
+  - One hit per target per attack (or per frame, for a gun) carries `Count`, the pellets in it.
 - **Server checks (`WeaponValidator`):**
   - Every attack is a shot: it checks replays, the equipped weapon, `EQUIP_DELAY`, the chain step and
     a fire budget per player.
@@ -105,6 +143,50 @@ the shop and the admin panel.
   override that `Set` installs while it's active (`SharedContext`, the world boss). A context
   owns targets and hits, not geometry: `GetTargets`, `GetHittable`, `TargetOf(part)` and
   `ApplyHits(intent, contacts)` (its header documents them).
+
+### Weapon ladder: `WeaponService`, `WeaponLadderClient`, `WeaponShopController`, `WeaponPadsController`, `WeaponRevealController`
+
+Buying better weapons is the main progression.
+
+- **The ladder:** `WeaponsConfig.Order` ranks the weapons, each sold for its `Price`. Any weapon not
+  owned sells to a player who can afford it, in any order; only the shop frame sticks to the
+  next one in `Order`. The first (`WeaponsConfig.STARTER`, the Sword) is everyone's without being saved.
+  `WeaponsConfig.GetNext(owned)` gives the next one; load-time checks make sure `Order` lists every
+  weapon once and every weapon has a `Price`.
+- **Server (`WeaponService`):** owned weapons are saved in `OwnedWeapons` (`[id] = true`) and the one
+  in hand in `EquippedWeapon` (restored on join). `Weapons.Buy` (Function) checks it isn't owned
+  and spends the Cash (`CurrencyService.TrySpend`; a failure toasts and offers a cash pack, like
+  base upgrades), then equips it. `Weapons.Equip` switches to an owned one. `Weapons.Owned` sends
+  the owned list on join and after each purchase (a table never reaches `PlayerData`); the one in
+  hand is the `EquippedWeapon` Player attribute. AffordabilityService key `"Weapon"` toasts when
+  the next one becomes affordable. The Studio Q cycle only cycles owned weapons.
+- **Client:** `WeaponLadderClient` holds the owned list and buys (a successful buy plays the reveal).
+  - `Main.Frames.WeaponShop` (`WeaponShopController`), the main way to buy: the next weapon
+    spinning in a ViewportFrame, its stats against the one in hand (`WeaponStats.Summary`), its
+    price, a Cash progress bar and Buy. It opens from the HUD Weapons icon, or by walking into the
+    stand in front of the weapon pads (`Workspace.Functional.OpenFrames.WeaponShop`, PopupController's
+    walk-in mechanism).
+  - The pads (`WeaponPadsController`): every weapon floats and spins over its anchor part in
+    `Workspace.Functional.WeaponPads` (named by weapon id; the model is Persistent for streaming),
+    with a sign and a prompt: Purchase (the price on the sign) on every weapon not owned, Equip on
+    owned ones, none on the one in hand. Nothing is locked or dimmed.
+  - The reveal (`WeaponRevealController`, `WeaponShopConfig.REVEAL`), after a purchase. Movement
+    is locked. The weapon shows on the player's +Z side, and the camera looks along world -Z at it
+    without turning (only the weapon spins):
+    1. Charge: the world dims (a client `ColorCorrectionEffect`), and the weapon appears as a dark
+       silhouette (its `Tint` glow). Energy is pulled into it (an inward sphere `ParticleEmitter`),
+       and it spins faster to a quickening, rising beat as the camera creeps in (`Push`), then
+       freezes for a beat.
+    2. Reveal: a white flash (`Main.ClearFlash`), a boom, a camera kick, the weapon punching up in
+       size, the gold glow, a shockwave disc, rotating light rays and a beam.
+    3. Showcase: the weapon spins in the middle of the screen with `Main.WeaponReveal` ("NEW
+       WEAPON!" and its name) at the top. After `CONTINUE_DELAY`, `Main.WeaponRevealContinue` asks
+       for any input (key, click, tap, gamepad) at the bottom; the reveal waits for it.
+    4. Finale: the weapon streaks into the hand with a trail. The real one (equipped by the server,
+       hidden locally until then) appears, with a ring at the feet.
+
+    Skipped while another cutscene has the camera.
+- Tunables: `WeaponShopConfig` (texts, frame, pads, reveal, the compared stats).
 
 ### Area fights (Type 1): `EncounterService`, `AreaPresence`, `EncounterContext`, `EncounterHudController`
 
@@ -146,7 +228,7 @@ the shop and the admin panel.
   name) name a `Kind`, a module in `Shared.Combat.EnemyAttacks` holding both halves of that attack
   (its header documents the interface). `Common/` holds helpers kinds share and isn't a kind:
   `Melee` (server: nearest member within `Range` of the edge, still in `Range` at the hit) and
-  `WindupGlow` (client: red glow through the wind-up). Kinds: `Animation` (Melee + plays the
+  `WindupGlow` (client: red glow through the wind-up, the glow layer of the model's `Tint`). Kinds: `Animation` (Melee + plays the
   attack's `Animation`; `Windup` = seconds from the animation's start to its impact), `Lunge`
   (Melee + leans back, then lunges), `JumpSmash` (leaps at a member within `MaxDistance`, hits
   everyone within `Radius` of the landing spot; a ground circle fills as it lands; no glow).
@@ -228,16 +310,25 @@ the shop and the admin panel.
 - **Client, all local:** `Cages.Dropped` builds each cage from `Assets.Cage` scaled to fit its
   animal (`FIT_MARGIN`), with the animal inside and the `StatsGui` label over it. It lines them up
   across the middle of the area, facing the player. The server sends the middle of the area's
-  floor, because a player at the edge looking out would otherwise get cages behind the wall. Then
-  it plays the cutscene: the camera sits `CAMERA_DISTANCE` from the cages on the player's side and
-  looks up, the cages fall and bounce, the camera follows, then returns. Movement is locked
-  throughout. Each cage's `OpenPrompt` (on `Assets.Cage.Bottom.
-  PromptPoint`, authored in Studio) opens it: the others shrink away, the picked one pops up bigger
-  and its parts burst on arcs, the animal glows, spins and flies into the player, then a toast.
-  The pick is saved at once; the server grants the animal `CagesConfig.GetOpenTime()` later, as it
-  reaches the player (a picked cage left unopened by leaving is granted on rejoin).
-- The camera is driven through a render step at camera priority, so `JuiceDirector.Shake` still
-  lands on top.
+  floor, because a player at the edge looking out would otherwise get cages behind the wall. After
+  `CUTSCENE.START_DELAY` (the clear celebration plays first) it plays the cutscene: the camera
+  sits on the player's side of the cages and looks up, the cages fall and bounce, the camera
+  follows, then returns. Its distance is measured from the cages (`cameraSpot`): at least
+  `CAMERA_MIN_DISTANCE`, further for big cages so it stays `CAMERA_CLEARANCE` in front of the
+  nearest one and fits the row and the tallest cage in view (`FRAME_MARGIN`), rising to keep its
+  angle and stopping short of walls. Movement is locked throughout. Each cage's
+  `OpenPrompt` (on `Assets.Cage.Bottom.PromptPoint`, authored in Studio) opens it: the others
+  shrink away, the picked one builds up to the reveal, pops up bigger and its parts burst on arcs,
+  the animal glows its rarity's color, spins and flies into the player, then a toast.
+- **The reveal (`CagesConfig.REVEAL`, by rarity):** the rarer the animal, the longer the build-up
+  (`BuildUp` seconds; Common has none). The cage glows its rarity's color (its `Tint`) and shakes
+  harder to a quickening, rising beat; from Epic the camera pushes in, from Legendary a beam of
+  light rises. The burst plays the rarity's `Sound` and extra shake.
+- The pick is saved at once; the server grants the animal `CagesConfig.GetOpenTime(animal)` later
+  (it includes the build-up), as it reaches the player (a picked cage left unopened by leaving is
+  granted on rejoin).
+- The camera is driven through a render step at camera priority, so `JuiceDirector.Shake` and
+  `Push` still land on top.
 
 ### Rewards and progress
 
@@ -258,6 +349,12 @@ the shop and the admin panel.
   Players.Empty, LeaveFrame.Leave, DisbandFrame.Disband.
 - `Main.Frames.PartyInvite`: cloned from AcceptGift, with `NoBlur` and `KeepHUD` set.
 - `HUD.WorldBoss`: Invite, BossBar, Leaderboard, Leave, Result.
+- `Main.Frames.WeaponShop`: Header{Title, X}, Viewport, WeaponName, Stats{StatTemplate}, Price,
+  Progress{Fill, Text}, Buy, AllOwned (cloned from the Party frame). HUD icon
+  `HUD.LeftIcons.LeftIconsFrame.Weapons`. `Main.WeaponReveal`: hidden CanvasGroup at the top with a UIScale,
+  Title and WeaponName. `Main.WeaponRevealContinue`: hidden TextLabel at the bottom, with a UIScale.
+- `Main.ClearFlash`: a full-screen white Frame, hidden. `Main.ClearedBanner`: a CanvasGroup,
+  hidden, with a UIScale and Title and Subtitle TextLabels (texts come from `JUICE.CLEAR`).
 - `Main.HurtCorners`: four red corner ImageLabels, hidden, cloned from the user's
   `Main_Backup.DangerCorners`.
 
@@ -275,8 +372,9 @@ the shop and the admin panel.
 - **Enemy attack kind:** add a module under `Combat/EnemyAttacks` with `Plan` and `Hits` (server),
   `Draw` (client) and optionally `Step`, `Stop` and `Validate`, and its look values under
   `EnemyAttacksConfig.Kinds`. Reuse `Common/` helpers rather than copying them.
-- **Weapon:** add a model to `Assets.Weapons` and a `WeaponsConfig.Items` entry, then add it to
-  `WeaponsConfig.Order`. Models are built along the `Handle`'s +Y with their top toward +Z (that's
+- **Weapon:** add a model to `Assets.Weapons` and a `WeaponsConfig.Items` entry with its `Price`,
+  add it to `WeaponsConfig.Order` (its place on the ladder), and add an anchor part named by its id
+  in `Workspace.Functional.WeaponPads` on a free pad (pads 8-18 of `Workspace.Weapons.Upgrades`). Models are built along the `Handle`'s +Y with their top toward +Z (that's
   forward and up in the hand). A gun needs a `Muzzle` attachment at the barrel tip; a spinning gun
   needs a `Barrels` part held by a Weld named `BarrelsWeld`.
 - **Fire mode:** add a module under `Combat/FireModes` with `Fire(shot)` (find what was touched,
@@ -284,6 +382,26 @@ the shop and the admin panel.
   flags (set `AnnouncesShots` when hits arrive after the attack, and give it a `FlightTime`). List
   its required fields in `WeaponsConfig`'s `REQUIRED_BY_FIRE_MODE`.
 - **Juice:** add a component in `Juice/Components` and list it in the weapon's `Juice` table.
+
+## Gun animations (`tools/GunPoses.luau`)
+
+The guns' hold and shoot animations are generated, not hand-animated. `tools/` isn't synced by
+Rojo; the script runs in Edit mode (the command bar, or an MCP `execute_luau` in the Edit
+DataModel) and rebuilds `ServerStorage.GunAnimations`. Its header documents the details.
+
+- **Poses say where the gun is,** not how the joints bend. Each spec gives the Handle's
+  position and tilt in UpperTorso space (+X right, +Y up, -Z forward), and the point on the gun
+  the left hand holds. A two-bone IK solver turns that into shoulder, elbow and wrist rotations
+  from the R15 joint offsets in its `RIG` table, measured on one avatar in a play session.
+- **Only the arms are keyed:** the HumanoidRootPart, LowerTorso and UpperTorso poses have Weight
+  0. A hold is one keyframe; a shoot animation goes hold, kick, back to hold. A keyframe's easing
+  shapes the move to the next one (CubicV2 Out for a snap that settles).
+- **To change a pose or fit a new gun model:** edit its spec, rerun the script, and check the
+  printed "worst hand miss" (studs a hand falls short, usually from an out-of-reach target).
+  Preview it in play without publishing (see Testing), then publish the changed
+  KeyframeSequences (right-click > Save to Roblox) and update their ids in `AnimationsConfig`.
+- **Limitation:** the placeholder guns are long next to the arms, so the left hand can't reach
+  their front and holds the gun just ahead of the right hand. Real models can do better.
 
 ## Hooks waiting for future features
 
@@ -313,8 +431,8 @@ the shop and the admin panel.
 - **Overlap:** the world boss leaderboard overlaps the right-side icons.
 - **Guns are placeholders:** the four gun models are simple parts and their sounds reuse existing
   SFX (set in `WeaponsConfig`). Guns have no animations; the arm hangs and the gun points forward.
-- **Projectiles:** they fly through walls and terrain (only targets stop them), and aim at where an
-  enemy is drawn now, with no lead, so a fast enemy far away can be missed.
+- **Projectiles** aim at where an enemy is drawn now, with no lead, so a fast enemy far away can be
+  missed. A prop between the player and the target stops the shot.
 
 ## Testing in Studio (MCP)
 
@@ -341,5 +459,18 @@ the shop and the admin panel.
 - `ProximityPrompt:InputHoldBegin()` / `InputHoldEnd()` trigger a prompt from a client execute.
 - Studio API access is off, so profiles load from the template and never save. Anything that must
   survive a rejoin (like `UnlockedAreas`) can only be checked with API access on or in a live server.
-- To see a client-only effect without playing it through, fire its remote from the Server window
-  (`ReplicatedStorage.Shared.Packages.Net["RE/<Name>"]:FireClient(...)`).
+- Animations can be built in code as KeyframeSequences. To preview one unpublished, a Client
+  execute can pass it to `KeyframeSequenceProvider:RegisterKeyframeSequence` and load the returned
+  id on the character's Animator. Publishing needs the user (right-click > Save to Roblox).
+- Rojo can lag behind an edit; a play session started too soon runs the old code. Before testing a
+  change, check the running script's `Source` has it (e.g. `PlayerScripts` for client code).
+- The admin panel queues commands through a DataStore, so Add/Set Cash do nothing in Studio without
+  API access. Test Cash comes from the daily reward ($3K, top-bar calendar icon) and the 5-minute
+  playtime reward ($5K, enough for the Katana).
+- A client-made Tool gets removed; to test something with a Tool in hand, create it in the
+  player's Backpack from the Server window and equip it from the Client.
+- MCP code can't fire the game's remotes from the Server window either (Capabilities), so a
+  client-only effect has to be reached by playing it through, e.g. clearing an area for the cage
+  reveal.
+- A `ProximityPrompt` with `Exclusivity` OnePerButton only responds to `InputHoldBegin` while it's
+  the nearest one; stand closest to the prompt you want.

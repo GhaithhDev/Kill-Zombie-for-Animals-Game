@@ -2,9 +2,10 @@
 	JuiceDirector
 
 	Client-side owner of the effects that every hit would otherwise pile on at
-	once: camera shake, hit-stop, sounds and damage numbers. Juice components ask it
-	for an effect and it caps, blends and merges them, so auto-attacking into a
-	crowd stays readable instead of shaking the screen apart.
+	once: camera shake and push, hit-stop, slow motion, sounds and damage
+	numbers. Juice components ask it for an effect and it caps, blends and
+	merges them, so auto-attacking into a crowd stays readable instead of
+	shaking the screen apart.
 ]]
 
 --//Services
@@ -33,18 +34,45 @@ local MAX_SHAKE_ANGLE = math.rad(2.5)
 local SHAKE_FREQUENCY = 22
 
 local trauma = 0
-local shakeBound = false
+local cameraBound = false
 
-local function updateShake(dt: number)
-	if trauma <= 0 then
-		return
+-- The camera push (Push): studs forward, and when it eases in, holds and
+-- eases out.
+local push = { Studs = 0, Start = 0, In = 0, Hold = 0, Out = 0 }
+
+local function pushAmount(now: number): number
+	local elapsed = now - push.Start
+	if push.Studs == 0 or elapsed < 0 then
+		return 0
 	end
-	trauma = math.max(0, trauma - TRAUMA_DECAY * dt)
+	if elapsed < push.In then
+		return push.Studs * TweenService:GetValue(elapsed / push.In, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	end
+	elapsed -= push.In + push.Hold
+	if elapsed <= 0 then
+		return push.Studs
+	end
+	if elapsed >= push.Out then
+		push.Studs = 0
+		return 0
+	end
+	return push.Studs * (1 - TweenService:GetValue(elapsed / push.Out, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+end
 
+local function updateCamera(dt: number)
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return
 	end
+	local forward = pushAmount(os.clock())
+	if forward ~= 0 then
+		camera.CFrame += camera.CFrame.LookVector * forward
+	end
+
+	if trauma <= 0 then
+		return
+	end
+	trauma = math.max(0, trauma - TRAUMA_DECAY * dt)
 	local strength = trauma * trauma * MAX_SHAKE_ANGLE
 	local t = os.clock() * SHAKE_FREQUENCY
 	camera.CFrame *= CFrame.Angles(
@@ -54,14 +82,61 @@ local function updateShake(dt: number)
 	)
 end
 
-function JuiceDirector.Shake(amount: number)
-	if not shakeBound then
-		shakeBound = true
+local function bindCamera()
+	if not cameraBound then
+		cameraBound = true
 		-- Right after the camera scripts, so the offset rides on top of this
 		-- frame's camera instead of feeding into the next one.
-		RunService:BindToRenderStep("JuiceDirectorShake", Enum.RenderPriority.Camera.Value + 1, updateShake)
+		RunService:BindToRenderStep("JuiceDirectorCamera", Enum.RenderPriority.Camera.Value + 1, updateCamera)
 	end
+end
+
+function JuiceDirector.Shake(amount: number)
+	bindCamera()
 	trauma = math.min(MAX_TRAUMA, trauma + amount)
+end
+
+-- Moves the camera `studs` along where it looks, easing in over inTime,
+-- holding for holdTime, then easing back over outTime. A newer push replaces
+-- one still running.
+function JuiceDirector.Push(studs: number, inTime: number, holdTime: number, outTime: number)
+	bindCamera()
+	push.Studs = studs
+	push.Start = os.clock()
+	push.In = math.max(inTime, 0.001)
+	push.Hold = holdTime
+	push.Out = math.max(outTime, 0.001)
+end
+
+------------------------------------------------------------------------
+-- Slow motion
+------------------------------------------------------------------------
+
+-- Roblox can't slow the whole world, so slow motion is a time scale that the
+-- effects worth slowing multiply their dt by: enemy movement, projectiles,
+-- death pops and flings, kill orbs and new particles.
+local slowScale = 1
+local slowHoldUntil = 0
+local slowEase = 0
+
+-- Time runs at `scale` for holdTime seconds, then eases back to normal over
+-- easeTime.
+function JuiceDirector.SlowMo(scale: number, holdTime: number, easeTime: number)
+	slowScale = scale
+	slowHoldUntil = os.clock() + holdTime
+	slowEase = math.max(easeTime, 0.001)
+end
+
+-- 1 normally, less during slow motion.
+function JuiceDirector.TimeScale(): number
+	local since = os.clock() - slowHoldUntil
+	if since <= 0 then
+		return slowScale
+	end
+	if since >= slowEase then
+		return 1
+	end
+	return slowScale + (1 - slowScale) * TweenService:GetValue(since / slowEase, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 end
 
 ------------------------------------------------------------------------
@@ -110,8 +185,9 @@ function JuiceDirector.SetSoundPlayer(player: (Sound) -> Sound?)
 	soundPlayer = player
 end
 
--- `name` is a sound under SoundService.SFX, or a "Folder/Name" path.
-function JuiceDirector.PlaySound(name: string, pitchVariation: number?)
+-- `name` is a sound under SoundService.SFX, or a "Folder/Name" path. `speed`
+-- multiplies its playback speed (its pitch), before any random variation.
+function JuiceDirector.PlaySound(name: string, pitchVariation: number?, speed: number?)
 	local sound: Instance? = SFX
 	for _, part in string.split(name, "/") do
 		sound = sound and sound:FindFirstChild(part)
@@ -128,6 +204,9 @@ function JuiceDirector.PlaySound(name: string, pitchVariation: number?)
 	end
 
 	local playing = soundPlayer(sound)
+	if playing and speed then
+		playing.PlaybackSpeed *= speed
+	end
 	if playing and pitchVariation and pitchVariation > 0 then
 		playing.PlaybackSpeed *= 1 + (math.random() * 2 - 1) * pitchVariation
 	end

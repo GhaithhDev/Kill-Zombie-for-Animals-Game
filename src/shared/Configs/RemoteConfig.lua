@@ -121,6 +121,19 @@ return {
 		CycleWeapon = { Name = "CombatCycleWeapon", Type = "Event" },
 	},
 
+	-- The weapon ladder (WeaponService).
+	Weapons = {
+		-- Client to server (weaponId) -> (ok, reason?): buy a weapon not yet
+		-- owned, if the player can afford it; it's equipped at once.
+		Buy = { Name = "WeaponsBuy", Type = "Function" },
+		-- Client to server (weaponId): hold an owned weapon.
+		Equip = { Name = "WeaponsEquip", Type = "Event" },
+		-- Server to client (ownedIds, boughtId?): every weapon the player owns,
+		-- on join and after each purchase (boughtId is the one just bought).
+		-- The one in hand is the Player's EquippedWeapon attribute.
+		Owned = { Name = "WeaponsOwned", Type = "Event" },
+	},
+
 	Party = {
 		Invite = { Name = "PartyInvite", Type = "Event" }, -- Client to server (target: Player)
 		-- Client to server (leader: Player, accept: boolean): answer an invite.

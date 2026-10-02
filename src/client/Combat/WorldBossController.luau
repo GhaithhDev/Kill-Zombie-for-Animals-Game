@@ -16,7 +16,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
@@ -30,6 +29,7 @@ local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 local ContextRouter = require(ReplicatedStorage.Shared.Combat.ContextRouter)
 local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
 local SharedContext = require(ReplicatedStorage.Shared.Combat.SharedContext)
+local Tint = require(ReplicatedStorage.Shared.Combat.Juice.Tint)
 local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
 
 local localPlayer = Players.LocalPlayer
@@ -37,7 +37,7 @@ local localPlayer = Players.LocalPlayer
 local BossConfig = WorldBossConfig.Boss
 local JUICE = WorldBossConfig.JUICE
 local IN_WORLD_BOSS_ATTRIBUTE = "InWorldBoss"
-local FLASH_TWEEN = TweenInfo.new(JUICE.HIT_FLASH_DURATION, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local WHITE = Color3.new(1, 1, 1)
 
 local WorldBossController = {}
 
@@ -93,27 +93,13 @@ local function burst(position: Vector3, color: Color3, count: number, speed: num
 	end)
 end
 
-local function flash(model: Model, color: Color3, fromTransparency: number, tweenInfo: TweenInfo)
-	local highlight = model:FindFirstChild("HitFlash") :: Highlight?
-	if not highlight then
-		highlight = Instance.new("Highlight")
-		highlight.Name = "HitFlash"
-		highlight.OutlineTransparency = 1
-		highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-		highlight.Parent = model
-	end
-	highlight.FillColor = color
-	highlight.FillTransparency = fromTransparency
-	TweenService:Create(highlight, tweenInfo, { FillTransparency = 1 }):Play()
-end
-
 local function playDeath(model: Model)
 	if isInFight() then
 		JuiceDirector.Shake(JUICE.DEATH_SHAKE)
 		JuiceDirector.HitStop(JUICE.DEATH_HIT_STOP)
 		playSound(BossConfig.DeathSound)
 	end
-	flash(model, Color3.new(1, 1, 1), 0, TweenInfo.new(0.8))
+	Tint.Flash(model, WHITE, JUICE.DEATH_FLASH_TIME)
 
 	local root = model.PrimaryPart
 	if not root then
@@ -246,7 +232,7 @@ local function watchBoss(boss: Model?)
 		local health = boss:GetAttribute("Health") or 0
 		if health < lastHealth and os.clock() - lastFlash >= JUICE.HIT_FLASH_INTERVAL then
 			lastFlash = os.clock()
-			flash(boss, Color3.new(1, 1, 1), 0.2, FLASH_TWEEN)
+			Tint.Flash(boss, WHITE, JUICE.HIT_FLASH_DURATION, JUICE.HIT_FLASH_TRANSPARENCY)
 		end
 		lastHealth = health
 	end)

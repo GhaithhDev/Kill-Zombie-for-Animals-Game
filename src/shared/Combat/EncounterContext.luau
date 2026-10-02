@@ -16,13 +16,18 @@
 	damage, so a teammate's hits never make one of ours bounce back.
 
 	Hits by other party members arrive as health updates and get the same
-	flash, damage number and death pop.
+	flash, damage number, hit reaction and death pop.
+
+	Every hit makes the enemy lean away and squash, then wobble back
+	(Enemy:React). Every kill bursts into orbs that fly to the killer
+	(KillOrbs). The kill that clears the area fires FinalKill.
 
 	Enemy attacks on players are the server's (EncounterService); this only
 	shows them. When one starts, its kind (Shared.Combat.EnemyAttacks) draws
 	it every frame, on the same delayed clock as the enemy's movement. Each
 	enemy plays its idle or walk animation as it stands or moves
-	(EnemyAnimations).
+	(EnemyAnimations). Movement, reactions and corpses run on JuiceDirector's
+	time scale, so they slow down with slow motion.
 ]]
 
 --//Services
@@ -32,6 +37,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
+local AreasConfig = require(ReplicatedStorage.Shared.Configs.AreasConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
 local EnemiesConfig = require(ReplicatedStorage.Shared.Configs.EnemiesConfig)
@@ -51,6 +57,7 @@ local EnemyAttacks = require(script.Parent.EnemyAttacks)
 local EnemyBrain = require(script.Parent.EnemyBrain)
 local Effects = require(script.Parent.Juice.Effects)
 local JuiceDirector = require(script.Parent.Juice.JuiceDirector)
+local KillOrbs = require(script.Parent.Juice.KillOrbs)
 
 local EnemyModels = ReplicatedStorage.Shared.Assets.Enemies
 
@@ -60,7 +67,13 @@ local GROUND_PROBE_EXTRA = 10
 -- How quickly the speed that picks idle or walk follows the real one (per
 -- second), so a nudge doesn't flicker the animation.
 local SPEED_SMOOTHING = 10
+-- The reaction wobble steps at most this much at a time, so a slow frame
+-- can't throw it.
+local MAX_REACTION_STEP = 1 / 30
+local FLAT = Vector3.new(1, 0, 1)
+local UP = Vector3.new(0, 1, 0)
 local JUICE = EncounterConfig.JUICE
+local REACTION = JUICE.HIT_REACTION
 
 local localPlayer = Players.LocalPlayer
 
@@ -84,6 +97,18 @@ end
 function Enemy:Push(velocity: Vector3)
 	self.KnockVelocity += velocity * (self.Config.KnockbackTaken or 1)
 	self.KnockHoldUntil = os.clock() + EncounterConfig.KNOCKBACK_PREDICTION_HOLD
+end
+
+-- A hit from `from` for `damage`: the enemy leans away and squashes, then
+-- wobbles back (EncounterConfig.JUICE.HIT_REACTION). `strength` scales it.
+function Enemy:React(from: Vector3, damage: number, strength: number?)
+	local share = if self.MaxHealth > 0 then damage / self.MaxHealth else 0
+	local amount = math.clamp(share * REACTION.DAMAGE_SCALE, REACTION.MIN, REACTION.MAX) * (strength or 1)
+	local away = (self.RenderPosition - from) * FLAT
+	if away.Magnitude > 0.01 then
+		self.LeanVelocity += away.Unit * math.rad(REACTION.LEAN_SPEED) * amount
+	end
+	self.SquashVelocity -= REACTION.SQUASH_SPEED * amount
 end
 
 -- The server's health minus this player's hits it hasn't answered yet.
@@ -122,6 +147,9 @@ function EncounterContext.new()
 		EncounterChanged = Signal.new(),
 		-- (encounter, reason): it's gone ("Cleared", "Abandoned", "Removed").
 		EncounterEnded = Signal.new(),
+		-- (encounter, enemy): the kill that clears the area, as soon as this
+		-- client sees it (predicted, so ahead of the server's Cleared).
+		FinalKill = Signal.new(),
 	}, EncounterContext)
 
 	local folder = self.Trove:Add(Instance.new("Folder"))
@@ -214,6 +242,14 @@ function EncounterContext:_AddEnemy(encounterId: number, data)
 		KnockOffset = Vector3.zero,
 		KnockVelocity = Vector3.zero,
 		KnockHoldUntil = 0,
+		-- The hit reaction: the lean (its direction times its angle, radians)
+		-- and the squash (share of its size), each a spring back to rest.
+		Lean = Vector3.zero,
+		LeanVelocity = Vector3.zero,
+		Squash = 0,
+		SquashVelocity = 0,
+		BaseScale = 1,
+		Squashed = false,
 		-- The attack being drawn: Name, Config, Kind, Plan, StartAt, LandsAt
 		-- and State (the kind's own).
 		Attack = nil,
@@ -241,6 +277,9 @@ function EncounterContext:_BuildModel(enemy)
 	model.Parent = self.Folder
 	enemy.Model = model
 	enemy.Root = model.PrimaryPart
+	enemy.BaseScale = model:GetScale()
+	enemy.Squash, enemy.SquashVelocity, enemy.Squashed = 0, 0, false
+	enemy.Lean, enemy.LeanVelocity = Vector3.zero, Vector3.zero
 	-- To the lowest point, not the root's bottom, so a rig's legs reach the
 	-- ground.
 	local boxCFrame, boxSize = model:GetBoundingBox()
@@ -285,19 +324,67 @@ function EncounterContext:_Forget(enemy)
 	end
 end
 
+-- Whether killing `enemy` clears its area: it's the last wave's boss, or, on
+-- a last wave without one, its last enemy standing.
+function EncounterContext:_IsFinalKill(enemy): boolean
+	local encounter = self.Encounters[enemy.EncounterId]
+	local area = encounter and AreasConfig.Items[encounter.Area]
+	if not area or encounter.Wave < #area.Waves then
+		return false
+	end
+	if area.Waves[encounter.Wave].Boss then
+		return enemy.IsBoss and encounter.Phase == "Boss"
+	end
+	if encounter.Phase ~= "Wave" then
+		return false
+	end
+	for _, other in self.Enemies do
+		if other ~= enemy and other.EncounterId == enemy.EncounterId and other.Alive then
+			return false
+		end
+	end
+	return true
+end
+
+-- Orbs from the dead enemy fly to `killer`'s character, while it has one.
+function EncounterContext:_SpawnOrbs(enemy, killer: Player)
+	local count = if enemy.IsBoss then JUICE.ORBS.BOSS_COUNT else JUICE.ORBS.COUNT
+	KillOrbs.Spawn(enemy.RenderPosition, count, function(): Vector3?
+		local character = killer.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		return root and root.Position + Vector3.yAxis * JUICE.ORBS.TARGET_HEIGHT
+	end, killer == localPlayer)
+end
+
 -- `effects` plays the flash-free death pop, for a kill that didn't come from
--- this player's weapon (whose own juice already played it).
-function EncounterContext:_Kill(enemy, effects: boolean)
+-- this player's weapon (whose own juice already played it). `killer`, when
+-- known, gets the kill's orbs.
+function EncounterContext:_Kill(enemy, effects: boolean, killer: Player?)
 	enemy.Alive = false
 	enemy.KnockVelocity = Vector3.zero
 	self:_EndAttack(enemy)
+
+	local encounter = self.Encounters[enemy.EncounterId]
+	-- First, so slow motion is already on as the death effects start.
+	if encounter and not encounter.FinalKillSeen and self:_IsFinalKill(enemy) then
+		encounter.FinalKillSeen = true
+		self.FinalKill:Fire(encounter, enemy)
+	end
+	if killer then
+		self:_SpawnOrbs(enemy, killer)
+	end
 	if effects and enemy.Model then
 		Effects.DeathPop(enemy.Model, enemy.RenderPosition, JUICE.DEATH_COLOR, JUICE.DEATH_PARTICLES)
 	end
 	if enemy.CorpseThread then
 		task.cancel(enemy.CorpseThread)
 	end
-	enemy.CorpseThread = task.delay(CombatConfig.CORPSE_TIME, function()
+	-- Counted on the slow-motion clock, so a slowed death pop gets to finish.
+	enemy.CorpseThread = task.spawn(function()
+		local left = CombatConfig.CORPSE_TIME
+		while left > 0 do
+			left -= RunService.Heartbeat:Wait() * JuiceDirector.TimeScale()
+		end
 		enemy.CorpseThread = nil
 		if enemy.Model then
 			enemy.Model:Destroy()
@@ -316,19 +403,24 @@ end
 function EncounterContext:_Revive(enemy)
 	self:_DestroyModel(enemy)
 	enemy.Alive = true
+	local encounter = self.Encounters[enemy.EncounterId]
+	if encounter then
+		encounter.FinalKillSeen = nil
+	end
 	if serverNow() >= enemy.SpawnAt then
 		self:_BuildModel(enemy)
 	end
 end
 
--- Settles what's shown with the latest health.
-function EncounterContext:_SettleLife(enemy, killEffects: boolean)
+-- Settles what's shown with the latest health. `killer` is whoever's hit
+-- this was, if it kills.
+function EncounterContext:_SettleLife(enemy, killEffects: boolean, killer: Player?)
 	if self.Enemies[enemy.Id] ~= enemy then
 		return
 	end
 	local health = enemy:GetHealth()
 	if health <= 0 and enemy.Alive then
-		self:_Kill(enemy, killEffects)
+		self:_Kill(enemy, killEffects, killer)
 	elseif health > 0 and not enemy.Alive and enemy.ServerHealth > 0 then
 		self:_Revive(enemy)
 	elseif enemy.ServerHealth <= 0 and not enemy.Alive and not enemy.CorpseThread then
@@ -429,6 +521,7 @@ function EncounterContext:_OnHealth(encounterId: number, changes)
 		end
 
 		local byTeammate = change.By ~= nil and not mine
+		local attacker = if change.By then Players:GetPlayerByUserId(change.By) else nil
 		local wasAlive = enemy.Alive
 		if byTeammate and enemy.Model and wasAlive then
 			Effects.Flash(enemy.Model, JUICE.HIT_FLASH_COLOR, JUICE.HIT_FLASH_DURATION)
@@ -438,8 +531,13 @@ function EncounterContext:_OnHealth(encounterId: number, changes)
 				enemy.RenderPosition + Vector3.new(0, enemy.HipHeight, 0),
 				change.Health <= 0
 			)
+			local character = attacker and attacker.Character
+			local attackerRoot = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if attackerRoot then
+				enemy:React(attackerRoot.Position, change.Damage or 0)
+			end
 		end
-		self:_SettleLife(enemy, byTeammate)
+		self:_SettleLife(enemy, byTeammate, attacker)
 	end
 end
 
@@ -555,13 +653,36 @@ function EncounterContext:_AdvanceClock(dt: number): number
 	if not clock or target - clock > 1 then
 		clock = target
 	elseif not JuiceDirector.IsFrozen() then
-		-- Hit-stop holds the clock; afterwards it runs faster until it's back.
-		clock = math.min(target, clock + dt * EncounterConfig.CATCH_UP_SPEED)
+		-- Hit-stop holds the clock and slow motion slows it; afterwards it runs
+		-- faster until it's back.
+		clock = math.min(target, clock + dt * EncounterConfig.CATCH_UP_SPEED * JuiceDirector.TimeScale())
 	end
 	self.RenderClock = clock
 	return clock
 end
 
+-- Moves the hit reaction's springs back toward rest by dt.
+local function settleReaction(enemy, dt: number)
+	local omega = 2 * math.pi * REACTION.FREQUENCY
+	local stiffness = omega * omega
+	local damping = 2 * REACTION.DAMPING * omega
+	local remaining = dt
+	while remaining > 0 do
+		local stepDt = math.min(remaining, MAX_REACTION_STEP)
+		remaining -= stepDt
+		enemy.LeanVelocity += (enemy.Lean * -stiffness - enemy.LeanVelocity * damping) * stepDt
+		enemy.Lean += enemy.LeanVelocity * stepDt
+		enemy.SquashVelocity += (-stiffness * enemy.Squash - damping * enemy.SquashVelocity) * stepDt
+		enemy.Squash += enemy.SquashVelocity * stepDt
+	end
+	local maxLean = math.rad(REACTION.MAX_LEAN)
+	if enemy.Lean.Magnitude > maxLean then
+		enemy.Lean = enemy.Lean.Unit * maxLean
+	end
+	enemy.Squash = math.clamp(enemy.Squash, -REACTION.MAX_SQUASH, REACTION.MAX_SQUASH)
+end
+
+-- `dt` is on the slow-motion clock.
 function EncounterContext:_Draw(enemy, clock: number, now: number, dt: number, frozen: boolean)
 	if not frozen then
 		enemy.KnockOffset += enemy.KnockVelocity * dt
@@ -569,12 +690,25 @@ function EncounterContext:_Draw(enemy, clock: number, now: number, dt: number, f
 		if os.clock() > enemy.KnockHoldUntil then
 			enemy.KnockOffset *= math.exp(-EncounterConfig.KNOCKBACK_PREDICTION_FADE * dt)
 		end
+		settleReaction(enemy, dt)
 	end
+
+	-- The squash scales the whole model, from its feet.
+	local scale = 1 + enemy.Squash
+	if math.abs(enemy.Squash) > 0.001 then
+		enemy.Model:ScaleTo(enemy.BaseScale * scale)
+		enemy.Squashed = true
+	elseif enemy.Squashed then
+		enemy.Model:ScaleTo(enemy.BaseScale)
+		enemy.Squashed = false
+		scale = 1
+	end
+	local hipHeight = enemy.HipHeight * scale
 
 	local position, yaw = sampleAt(enemy.Samples, clock)
 	local emerge = math.clamp((now - enemy.SpawnAt) / CombatConfig.HITTABLE_AFTER, 0, 1)
 	local sink = (1 - emerge) * enemy.HipHeight * 2
-	local center = position + enemy.KnockOffset + Vector3.new(0, enemy.HipHeight - sink, 0)
+	local center = position + enemy.KnockOffset + Vector3.new(0, hipHeight - sink, 0)
 	local pose = CFrame.new(center) * CFrame.Angles(0, yaw, 0)
 	local attack = enemy.Attack
 	if attack then
@@ -585,6 +719,13 @@ function EncounterContext:_Draw(enemy, clock: number, now: number, dt: number, f
 		if done then
 			self:_EndAttack(enemy)
 		end
+	end
+	-- Leaning away from the hit, tipped over its feet.
+	local lean = enemy.Lean.Magnitude
+	if lean > 1e-4 then
+		local feet = center - Vector3.yAxis * hipHeight
+		local axis = UP:Cross(enemy.Lean / lean)
+		pose = CFrame.new(feet) * CFrame.fromAxisAngle(axis, lean) * CFrame.new(-feet) * pose
 	end
 	enemy.Root.CFrame = pose
 	enemy.RenderPosition = center
@@ -605,6 +746,7 @@ function EncounterContext:_Step(dt: number)
 	local now = serverNow()
 	local clock = self:_AdvanceClock(dt)
 	local frozen = JuiceDirector.IsFrozen()
+	local scaledDt = dt * JuiceDirector.TimeScale()
 
 	for _, enemy in self.Enemies do
 		if not enemy.Alive then
@@ -614,7 +756,7 @@ function EncounterContext:_Step(dt: number)
 			self:_BuildModel(enemy)
 		end
 		if enemy.Root then
-			self:_Draw(enemy, clock, now, dt, frozen)
+			self:_Draw(enemy, clock, now, scaledDt, frozen)
 		end
 	end
 
@@ -733,7 +875,7 @@ function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
 	for _, hit in hits do
 		if hit.Target:GetHealth() <= 0 then
 			hit.Killed = true
-			self:_Kill(hit.Target, false)
+			self:_Kill(hit.Target, false, localPlayer)
 		end
 	end
 	return hits

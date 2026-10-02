@@ -23,6 +23,12 @@ local Template = {
 	-- before it (AreasConfig.Order). The first area is always open.
 	UnlockedAreas = {},
 
+	-- [weaponId] = true for every weapon bought on the ladder
+	-- (WeaponsConfig.Order); the first one is everyone's without being listed.
+	-- EquippedWeapon is the one in hand ("" = the first).
+	OwnedWeapons = {},
+	EquippedWeapon = "",
+
 	-- The cages from the player's last clear, until they open one: { Id, Area,
 	-- Cages = { { Animal, Size } } }, or {} when there are none (CageService).
 	PendingCages = {},

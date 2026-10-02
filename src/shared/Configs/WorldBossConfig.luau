@@ -80,12 +80,16 @@ WorldBossConfig.JUICE = {
 	-- Participants within this many studs of an attack's impact feel it.
 	IMPACT_RANGE = 45,
 	IMPACT_DUST_COLOR = Color3.fromRGB(150, 130, 110),
-	-- The boss flashes white when its health drops, at most this often.
+	-- The boss flashes white when its health drops, at most this often,
+	-- starting at HIT_FLASH_TRANSPARENCY and fading over HIT_FLASH_DURATION.
 	HIT_FLASH_INTERVAL = 0.08,
 	HIT_FLASH_DURATION = 0.14,
+	HIT_FLASH_TRANSPARENCY = 0.2,
 	INTRO_SHAKE = 0.5,
 	DEATH_SHAKE = 1,
 	DEATH_HIT_STOP = 0.2,
+	-- Seconds its white flash takes to fade as it dies.
+	DEATH_FLASH_TIME = 0.8,
 
 	-- The HUD (StarterGui.HUD.WorldBoss). The health bar's fill drops over
 	-- HEALTH_FILL_TIME; the pale trail behind it waits HEALTH_TRAIL_DELAY and

@@ -42,6 +42,7 @@ local NEVER_REPLICATED: { [string]: string } = {
 	ClaimedIndexRewards = "server-owned collection - use the AnimalIndex remotes",
 	UnlockedAreas = "server-owned collection - use the Areas remotes",
 	PendingCages = "server-owned collection - use the Cages remotes",
+	OwnedWeapons = "server-owned collection - use the Weapons.Owned remote",
 }
 
 local function Guard(valueName: string): boolean

@@ -92,6 +92,122 @@ EncounterConfig.JUICE = {
 	-- and out over ANIMATION_FADE_TIME.
 	WALK_ANIMATION_MIN_SPEED = 1.5,
 	ANIMATION_FADE_TIME = 0.15,
+
+	-- Every hit makes an enemy lean away and squash, then wobble back
+	-- (EncounterContext's Enemy:React, from the HitReaction juice and from
+	-- teammates' hits). A hit's size is the share of the enemy's max health it
+	-- took, times DAMAGE_SCALE, kept between MIN and MAX, times the weapon's
+	-- Strength: so every hit shows, and big ones on small enemies show most.
+	HIT_REACTION = {
+		DAMAGE_SCALE = 4,
+		MIN = 0.15,
+		MAX = 1,
+		-- Degrees per second of lean, and of squash (share of its size per
+		-- second), a full-size hit starts.
+		LEAN_SPEED = 260,
+		SQUASH_SPEED = 1.6,
+		-- Never leans or squashes past these (degrees, share of its size).
+		MAX_LEAN = 22,
+		MAX_SQUASH = 0.12,
+		-- The wobble back: how fast it swings (per second) and how quickly it
+		-- settles (0 never, 1 without overshooting).
+		FREQUENCY = 3.5,
+		DAMPING = 0.35,
+	},
+
+	-- A kill can fling the corpse instead of popping it (the DeathPop juice's
+	-- FlingChance): a copy of it flies off away from the killer, tumbling, then
+	-- lands and sinks away. The weapon's DeathPop entry can override SPEED,
+	-- LIFT and SPIN (FlingSpeed, FlingLift, FlingSpin).
+	FLING = {
+		-- Studs per second away from the killer and up, and degrees per second
+		-- of tumble.
+		SPEED = 32,
+		LIFT = 42,
+		SPIN = 540,
+		-- Studs per second squared pulling it down.
+		GRAVITY = 110,
+		-- A corpse that hasn't landed by then (off a ledge) sinks anyway.
+		MAX_FLIGHT = 2,
+		SINK_TIME = 0.6,
+		LAUNCH_PARTICLES = 10,
+		DUST_COLOR = Color3.fromRGB(196, 178, 140),
+		DUST_PARTICLES = 14,
+	},
+
+	-- Every kill bursts into glowing orbs that hang for a moment, then fly into
+	-- whoever killed it (KillOrbs). Just for show. The ones reaching you chime,
+	-- each a little higher than the last while they keep coming.
+	ORBS = {
+		COUNT = 4,
+		BOSS_COUNT = 16,
+		COLOR = Color3.fromRGB(110, 255, 160),
+		SIZE = 0.55,
+		-- The burst: studs per second outward and up, slowed by DRAG (per
+		-- second) and pulled down by GRAVITY.
+		BURST_SPEED = 18,
+		DRAG = 5,
+		GRAVITY = 20,
+		-- Seconds before they start homing; each orb waits up to HOME_STAGGER
+		-- more, so they arrive one after another.
+		HANG_TIME = 0.35,
+		HOME_STAGGER = 0.25,
+		-- Homing speed: starts at HOME_SPEED and gains HOME_ACCELERATION per
+		-- second; TURN is how quickly it bends toward the target (per second).
+		HOME_SPEED = 20,
+		HOME_ACCELERATION = 120,
+		TURN = 10,
+		-- Collected this close to the player's root, raised by TARGET_HEIGHT.
+		PICKUP_RADIUS = 1.5,
+		TARGET_HEIGHT = 1,
+		-- Gone without being collected after this long.
+		MAX_LIFETIME = 3,
+		TRAIL_LIFETIME = 0.18,
+		-- The chime (a sound under SoundService.SFX) and its pitch: it starts at
+		-- PITCH_START, rises PITCH_STEP per orb, tops out at PITCH_MAX, and starts
+		-- over after CHAIN_RESET seconds without one.
+		SOUND = "Hover",
+		PITCH_START = 1,
+		PITCH_STEP = 0.06,
+		PITCH_MAX = 2,
+		CHAIN_RESET = 0.6,
+		PICKUP_PARTICLES = 4,
+	},
+
+	-- The kill that clears an area (its last wave's boss, or its last enemy):
+	-- time slows, the camera pushes in, the screen flashes white
+	-- (Main.ClearFlash). When the server confirms the clear, Main.ClearedBanner
+	-- slams in with confetti (ClearCelebrationController). Only for players
+	-- standing in that area.
+	CLEAR = {
+		-- JuiceDirector.SlowMo: time runs at SLOW_SCALE for SLOW_HOLD seconds,
+		-- then eases back over SLOW_EASE.
+		SLOW_SCALE = 0.25,
+		SLOW_HOLD = 0.55,
+		SLOW_EASE = 0.45,
+		-- JuiceDirector.Push: studs the camera moves in, over PUSH_IN, held
+		-- PUSH_HOLD, back over PUSH_OUT.
+		PUSH = 5,
+		PUSH_IN = 0.12,
+		PUSH_HOLD = 0.5,
+		PUSH_OUT = 0.6,
+		SHAKE = 0.5,
+		KILL_SOUND = "Boss Stomp",
+		FLASH_TRANSPARENCY = 0.35,
+		FLASH_FADE = 0.5,
+		-- Seconds from the kill before the banner may slam in.
+		BANNER_DELAY = 0.6,
+		BANNER_TITLE = "AREA CLEARED!",
+		-- {area} is filled in.
+		BANNER_SUBTITLE = "{area}",
+		BANNER_SLAM_SCALE = 2.6,
+		BANNER_SLAM_TIME = 0.28,
+		BANNER_HOLD = 1.6,
+		BANNER_FADE = 0.45,
+		BANNER_SHAKE = 0.35,
+		BANNER_SOUND = "GroundSmash",
+		CONFETTI = true,
+	},
 }
 
 return EncounterConfig

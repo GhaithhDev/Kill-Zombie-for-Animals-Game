@@ -23,6 +23,17 @@ function WeaponStats.Get(weaponConfig, stat: string, step: number): any
 	return value
 end
 
+-- What the shop compares weapons by, at the first chain step: Damage (per
+-- attack, all of a gun's pellets together), AttacksPerSecond and Range.
+function WeaponStats.Summary(weaponConfig): { [string]: number }
+	local cooldown = WeaponStats.Get(weaponConfig, "Cooldown", 1)
+	return {
+		Damage = WeaponStats.Get(weaponConfig, "Damage", 1) * (weaponConfig.Pellets or 1),
+		AttacksPerSecond = if cooldown > 0 then 1 / cooldown else 0,
+		Range = WeaponStats.Get(weaponConfig, "Range", 1),
+	}
+end
+
 -- Picks one name from a Variants value: a string is itself, a table gives a
 -- random entry that isn't the one picked last time from that same table.
 -- `memory` remembers the last pick per table and belongs to the caller.

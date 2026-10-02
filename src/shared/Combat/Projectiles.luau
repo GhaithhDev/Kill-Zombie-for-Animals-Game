@@ -4,16 +4,22 @@
 	Flies guns' projectiles on the client (FireModes/Projectile). Each one moves
 	every frame and sweeps a sphere along its path through the active context's
 	hittable parts (ContextRouter). What it touches is reported to the shot
-	that fired it, grouped per frame. A projectile stops at its MaxTargets'th
-	target, or once it has flown its Distance; a target that's dead or already
-	struck by it is flown through.
+	that fired it, grouped per frame. A projectile is gone at the first thing
+	that stops it, or once it has flown its Distance:
+	  - its MaxTargets'th target (an earlier one is flown through, as is the
+	    body of any enemy it already struck, even if that hit killed it)
+	  - an enemy's body that can't be hit (dying, or still rising)
+	  - the world: any part that collides and can be queried, or terrain,
+	    along a thin ray. Characters are ignored, and so are invisible parts.
 
 	A shot without OnContacts (someone else's, drawn here) reports nothing:
 	its projectiles only stop at what they touch.
 
-	Hit-stop (JuiceDirector.Frozen) holds projectiles in the air, like enemies.
+	Hit-stop (JuiceDirector.Frozen) holds projectiles in the air, like enemies,
+	and slow motion (JuiceDirector.TimeScale) slows them.
 ]]
 
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
@@ -24,6 +30,9 @@ local JuiceDirector = require(script.Parent.Juice.JuiceDirector)
 -- looks one frame may take (each part it flies through costs one).
 local SKIP_DISTANCE = 0.05
 local MAX_CASTS_PER_STEP = 8
+-- A world part at least this transparent (an invisible wall) doesn't stop a
+-- projectile.
+local INVISIBLE = 0.9
 
 export type Spec = {
 	Origin: Vector3,
@@ -47,6 +56,9 @@ type Projectile = {
 	Flown: number,
 	HitsLeft: number,
 	Struck: { [any]: true },
+	-- The models of the targets it struck, so it flies on through one that
+	-- died of the hit.
+	StruckModels: { Instance },
 	Part: BasePart,
 }
 
@@ -60,6 +72,12 @@ local castParams = RaycastParams.new()
 castParams.FilterType = Enum.RaycastFilterType.Include
 local overlapParams = OverlapParams.new()
 overlapParams.FilterType = Enum.RaycastFilterType.Include
+-- The world: everything but the hittable parts (castParams' job) and
+-- characters. Effects (projectiles, orbs, corpses, cages) can't be queried.
+local worldParams = RaycastParams.new()
+worldParams.FilterType = Enum.RaycastFilterType.Exclude
+worldParams.RespectCanCollide = true
+worldParams.IgnoreWater = true
 
 local function getFolder(): Folder
 	if not folder or not folder.Parent then
@@ -91,6 +109,9 @@ end
 
 local function strike(projectile: Projectile, target: any, position: Vector3, contacts: { [Spec]: { any } })
 	projectile.Struck[target] = true
+	if typeof(target.Model) == "Instance" then
+		table.insert(projectile.StruckModels, target.Model)
+	end
 	projectile.HitsLeft -= 1
 	local spec = projectile.Spec
 	if spec.OnContacts then
@@ -103,8 +124,46 @@ local function strike(projectile: Projectile, target: any, position: Vector3, co
 	end
 end
 
--- Moves one projectile `distance` along its path. Returns whether it stopped
--- on a target.
+local function advance(projectile: Projectile, distance: number)
+	projectile.Position += projectile.Direction * distance
+	projectile.Flown += distance
+end
+
+-- How far along `travel` from `from` the world stops a projectile, if it does.
+local function worldStop(from: Vector3, travel: Vector3): number?
+	local covered = 0
+	for _ = 1, MAX_CASTS_PER_STEP do
+		local result = Workspace:Raycast(from, travel, worldParams)
+		if not result then
+			return nil
+		end
+		local part = result.Instance
+		if part:IsA("Terrain") or (part :: BasePart).Transparency < INVISIBLE then
+			return covered + result.Distance
+		end
+		-- An invisible wall: on past it.
+		local past = result.Distance + SKIP_DISTANCE
+		if past >= travel.Magnitude then
+			return nil
+		end
+		covered += past
+		from += travel.Unit * past
+		travel = travel.Unit * (travel.Magnitude - past)
+	end
+	return nil
+end
+
+local function struckBody(projectile: Projectile, part: Instance): boolean
+	for _, model in projectile.StruckModels do
+		if part:IsDescendantOf(model) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Moves one projectile `distance` along its path. Returns whether something
+-- stopped it.
 local function fly(projectile: Projectile, distance: number, contacts: { [Spec]: { any } }): boolean
 	local direction = projectile.Direction
 	local remaining = distance
@@ -112,30 +171,38 @@ local function fly(projectile: Projectile, distance: number, contacts: { [Spec]:
 		if remaining <= 0 then
 			break
 		end
+		local wall = worldStop(projectile.Position, direction * remaining)
 		local result = Workspace:Spherecast(projectile.Position, projectile.Spec.HitRadius, direction * remaining, castParams)
-		if not result then
-			break
-		end
-		projectile.Position += direction * result.Distance
-		projectile.Flown += result.Distance
-		remaining -= result.Distance
+		if result and (not wall or result.Distance <= wall) then
+			advance(projectile, result.Distance)
+			remaining -= result.Distance
 
-		local target = ContextRouter.TargetOf(result.Instance :: BasePart)
-		if target and not projectile.Struck[target] then
-			strike(projectile, target, result.Position, contacts)
-			if projectile.HitsLeft <= 0 then
+			local part = result.Instance
+			local target = ContextRouter.TargetOf(part :: BasePart)
+			if target then
+				if not projectile.Struck[target] then
+					strike(projectile, target, result.Position, contacts)
+					if projectile.HitsLeft <= 0 then
+						return true
+					end
+				end
+			elseif not struckBody(projectile, part) then
+				-- A body that can't be hit (dying, or still rising) stops it.
 				return true
 			end
+			-- A sphere that starts inside a part doesn't see it, so this one is
+			-- flown through.
+			local skip = math.min(SKIP_DISTANCE, remaining)
+			advance(projectile, skip)
+			remaining -= skip
+		elseif wall then
+			advance(projectile, wall)
+			return true
+		else
+			break
 		end
-		-- A sphere that starts inside a part doesn't see it, so this one is
-		-- flown through.
-		local skip = math.min(SKIP_DISTANCE, remaining)
-		projectile.Position += direction * skip
-		projectile.Flown += skip
-		remaining -= skip
 	end
-	projectile.Position += direction * remaining
-	projectile.Flown += remaining
+	advance(projectile, remaining)
 	return false
 end
 
@@ -143,7 +210,16 @@ local function step(dt: number)
 	if JuiceDirector.IsFrozen() then
 		return
 	end
-	castParams.FilterDescendantsInstances = ContextRouter.GetHittable()
+	dt *= JuiceDirector.TimeScale()
+	local hittable = ContextRouter.GetHittable()
+	castParams.FilterDescendantsInstances = hittable
+	local exclude = table.clone(hittable)
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(exclude, player.Character)
+		end
+	end
+	worldParams.FilterDescendantsInstances = exclude
 
 	local contacts: { [Spec]: { any } } = {}
 	for index = #active, 1, -1 do
@@ -219,6 +295,7 @@ function Projectiles.Fire(spec: Spec)
 			Flown = 0,
 			HitsLeft = spec.MaxTargets,
 			Struck = {},
+			StruckModels = {},
 			Part = part,
 		}
 		draw(projectile)

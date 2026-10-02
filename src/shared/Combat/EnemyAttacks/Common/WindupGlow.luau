@@ -3,41 +3,26 @@
 
 	The red glow an attack can show through its wind-up (Animation and Lunge
 	use it, JumpSmash doesn't): it builds from the attack's start to its hit,
-	then fades over EnemyAttacksConfig.WindupGlow.FadeTime. It's its own
-	Highlight on the model, so hit flashes don't fight it.
+	then fades over EnemyAttacksConfig.WindupGlow.FadeTime. It's the glow
+	layer of the model's Tint, so a hit flash shows over it.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
+local Tint = require(ReplicatedStorage.Shared.Combat.Juice.Tint)
+
 local GLOW = EnemyAttacksConfig.WindupGlow
-local GLOW_NAME = "AttackGlow"
 
 local WindupGlow = {}
 
+-- Glows at `fill` transparency, or stops glowing (nil).
 local function show(enemy, fill: number?)
 	local model = enemy.Model
-	local glow = model and model:FindFirstChild(GLOW_NAME) :: Highlight?
-	if not fill then
-		if glow then
-			glow.Enabled = false
-		end
-		return
+	if model then
+		Tint.SetGlow(model, if fill then GLOW.Color else nil, fill)
 	end
-	if not model then
-		return
-	end
-	if not glow then
-		glow = Instance.new("Highlight")
-		glow.Name = GLOW_NAME
-		glow.FillColor = GLOW.Color
-		glow.OutlineTransparency = 1
-		glow.DepthMode = Enum.HighlightDepthMode.Occluded
-		glow.Parent = model
-	end
-	glow.Enabled = true
-	glow.FillTransparency = fill
 end
 
 -- Shows the glow for `clock`; returns false once it has faded out.

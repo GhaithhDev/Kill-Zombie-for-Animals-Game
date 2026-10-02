@@ -1,7 +1,5 @@
 local CombatConfig = {}
 
-CombatConfig.DEFAULT_WEAPON = "Sword"
-
 -- How often the client sends its batched hit records.
 CombatConfig.HIT_FLUSH_INTERVAL = 0.1
 
@@ -56,15 +54,14 @@ CombatConfig.HURT = {
 
 -- Guns (FireModes/Projectile). Every shot is a projectile per pellet that
 -- flies from the gun's Muzzle attachment at the weapon's ProjectileSpeed.
--- A gun's Projectile entry (WeaponsConfig) overrides any of these:
--- HitRadius, ExtraDistance, Color, Width, Length.
 CombatConfig.PROJECTILE = {
 	-- Studs of forgiveness around a projectile when it checks what it touched.
 	HIT_RADIUS = 0.6,
 	-- A projectile flies the weapon's Range plus this far, so a target whose
 	-- edge is just in Range is still reached.
 	EXTRA_DISTANCE = 6,
-	-- How it looks: a neon streak.
+	-- How it looks (a neon streak); a weapon overrides each with
+	-- ProjectileColor, ProjectileWidth and ProjectileLength.
 	COLOR = Color3.fromRGB(255, 225, 120),
 	WIDTH = 0.2,
 	LENGTH = 2.5,
