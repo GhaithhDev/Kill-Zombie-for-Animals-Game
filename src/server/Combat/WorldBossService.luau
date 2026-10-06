@@ -37,6 +37,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
+local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local WorldBossConfig = require(ReplicatedStorage.Shared.Configs.WorldBossConfig)
 
@@ -564,10 +565,26 @@ local function onAttack(player: Player, record: any)
 		return
 	end
 	local weaponConfig, step = shot.Config, shot.Step
+	local fireMode = FireModes[weaponConfig.FireMode]
 	local gap = shot:DistanceTo(currentBoss.Root.Position) - currentBoss.Radius
-	local reach = FireModes[weaponConfig.FireMode].Reach(weaponConfig, step)
+	local reach = fireMode.Reach(weaponConfig, step)
 	if gap > reach + WorldBossConfig.RANGE_TOLERANCE then
 		return
+	end
+
+	-- An Explosive shot hurts the boss from the one point it burst at, by how
+	-- far that is from the boss's edge.
+	local scale = nil
+	if fireMode.ReadBlast then
+		local blast = fireMode.ReadBlast(shot, record, WorldBossConfig.RANGE_TOLERANCE)
+		if not blast then
+			return
+		end
+		local fromBlast = math.max(flatDistance(currentBoss.Root.Position, blast) - currentBoss.Radius, 0)
+		if fromBlast > weaponConfig.BlastRadius + CombatConfig.EXPLOSIVE.BLAST_TOLERANCE then
+			return
+		end
+		scale = fireMode.Falloff(weaponConfig, fromBlast)
 	end
 
 	-- A gun's pellets that struck in the same frame come as one record.
@@ -582,7 +599,8 @@ local function onAttack(player: Player, record: any)
 		return
 	end
 
-	local damage = DamageMath.Compute(weaponConfig, step) * granted
+	local damage = (if scale then DamageMath.Scaled(weaponConfig, step, scale) else DamageMath.Compute(weaponConfig, step))
+		* granted
 	currentBoss.Health -= damage
 	currentBoss.Model:SetAttribute("Health", math.max(currentBoss.Health, 0))
 	damageBy[player] = (damageBy[player] or 0) + damage

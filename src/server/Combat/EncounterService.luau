@@ -802,17 +802,32 @@ local function onHits(player: Player, records: any)
 		end
 
 		local weaponConfig, step = shot.Config, shot.Step
-		local damage = DamageMath.Compute(weaponConfig, step)
-		local reach = FireModes[weaponConfig.FireMode].Reach(weaponConfig, step) + EncounterConfig.RANGE_TOLERANCE
+		local fireMode = FireModes[weaponConfig.FireMode]
+		local fullDamage = DamageMath.Compute(weaponConfig, step)
+		local reach = fireMode.Reach(weaponConfig, step) + EncounterConfig.RANGE_TOLERANCE
 		local force = knockbackForce(weaponConfig)
+
+		-- An Explosive shot's hits all come from the one point it burst at.
+		local blast = if fireMode.ReadBlast then fireMode.ReadBlast(shot, record, EncounterConfig.RANGE_TOLERANCE) else nil
+		if fireMode.ReadBlast and not blast then
+			for _, id in targets do
+				table.insert(rejected, { Seq = seq, Id = id })
+			end
+			continue
+		end
 
 		for _, id in targets do
 			local enemy = enemies[id]
+			-- Studs from the blast to the enemy's edge.
+			local fromBlast = if blast and enemy
+				then math.max(((enemy.Position - blast) * FLAT).Magnitude - (enemy.Config.Radius or 0), 0)
+				else 0
 			local valid = enemy ~= nil
 				and enemy.Alive
 				and enemy.Encounter.PartyId == party.Id
 				and now >= enemy.HittableAt
 				and shot:DistanceTo(enemy.Position) - (enemy.Config.Radius or 0) <= reach
+				and (not blast or fromBlast <= weaponConfig.BlastRadius + CombatConfig.EXPLOSIVE.BLAST_TOLERANCE)
 				-- Last, so a refused target doesn't use up one of the shot's hits.
 				and shot:Claim(id)
 			if not valid then
@@ -820,8 +835,12 @@ local function onHits(player: Player, records: any)
 				continue
 			end
 
+			local damage = if blast
+				then DamageMath.Scaled(weaponConfig, step, fireMode.Falloff(weaponConfig, fromBlast))
+				else fullDamage
 			enemy.Health -= damage
-			local away = (enemy.Position - root.Position) * FLAT
+			-- Shoved away from the attacker, or from the blast.
+			local away = (enemy.Position - (blast or root.Position)) * FLAT
 			if force > 0 and away.Magnitude > 0.01 then
 				enemy.Knockback += away.Unit * force * (enemy.Config.KnockbackTaken or 1)
 			end

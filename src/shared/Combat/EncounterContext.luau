@@ -63,6 +63,9 @@ local EnemyModels = ReplicatedStorage.Shared.Assets.Enemies
 
 local ENEMY_ID_ATTRIBUTE = "EnemyId"
 local MAX_SAMPLES = 6
+-- Seconds without a new position after which an enemy counts as standing
+-- (GetVelocity): a few of the server's ticks.
+local STANDING_AFTER = 2.5 / EncounterConfig.TICK_RATE
 local GROUND_PROBE_EXTRA = 10
 -- How quickly the speed that picks idle or walk follows the real one (per
 -- second), so a nudge doesn't flicker the animation.
@@ -90,6 +93,22 @@ Enemy.__index = Enemy
 
 function Enemy:GetPosition(): Vector3
 	return self.RenderPosition
+end
+
+-- How fast it's walking, along the ground, from the server's last two
+-- positions. The server only sends an enemy's position while it moves, so one
+-- that hasn't arrived for a few ticks (or an enemy mid-attack) is standing.
+function Enemy:GetVelocity(): Vector3
+	local samples = self.Samples
+	local count = #samples
+	if count < 2 or self.Attack then
+		return Vector3.zero
+	end
+	local a, b = samples[count - 1], samples[count]
+	if b.T - a.T <= 1e-3 or serverNow() - b.T > STANDING_AFTER then
+		return Vector3.zero
+	end
+	return (b.Position - a.Position) * FLAT / (b.T - a.T)
 end
 
 -- Knockback from the local player's hit, shown at once. The server applies
@@ -831,7 +850,7 @@ function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
 	if not weaponConfig then
 		return {}
 	end
-	local damage = DamageMath.Compute(weaponConfig, intent.ChainStep)
+	local fullDamage = DamageMath.Compute(weaponConfig, intent.ChainStep)
 
 	-- One hit per enemy, however many of the contacts struck it.
 	local hits = {}
@@ -842,6 +861,8 @@ function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
 		if enemy:GetHealth() <= 0 then
 			continue
 		end
+		-- A blast's contact (FireModes/Explosive) carries its falloff.
+		local damage = if contact.Scale then DamageMath.Scaled(weaponConfig, intent.ChainStep, contact.Scale) else fullDamage
 		enemy.PendingDamage += damage
 
 		local pending = self.PendingHits[intent.Seq]
@@ -851,7 +872,12 @@ function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
 		end
 		pending.At = os.clock()
 		table.insert(pending.Entries, { Enemy = enemy, Damage = damage })
-		table.insert(self:_RecordFor(intent).Targets, enemy.Id)
+		local record = self:_RecordFor(intent)
+		table.insert(record.Targets, enemy.Id)
+		-- The server checks every target against the one point it burst at.
+		if contact.Blast then
+			record.Blast = contact.Blast
+		end
 
 		local hit = hitOf[enemy]
 		if not hit then
@@ -861,6 +887,7 @@ function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
 				Count = 0,
 				Position = enemy.RenderPosition + Vector3.new(0, enemy.HipHeight, 0),
 				Contact = contact.Position,
+				Blast = contact.Blast,
 				Killed = false,
 				-- Trusted on the spot; the server undoes the rare one it refuses.
 				Confirmed = true,

@@ -90,8 +90,8 @@ function Projectile.Directions(weaponConfig, aim: Vector3, seed: number): { Vect
 	return directions
 end
 
--- The part a gun flies instead of a streak, if it has one.
-local function templateOf(weaponConfig): BasePart?
+-- The part a gun flies instead of a streak, if it has one (Explosive's too).
+function Projectile.TemplateOf(weaponConfig): BasePart?
 	local name = stat(weaponConfig, "Part")
 	if not name then
 		return nil
@@ -135,7 +135,7 @@ local function tetherOf(weaponConfig, template: BasePart?, weapon): any
 end
 
 local function spec(weaponConfig, step: number, origin: Vector3, aim: Vector3, seed: number, onContacts, weapon)
-	local template = templateOf(weaponConfig)
+	local template = Projectile.TemplateOf(weaponConfig)
 	return {
 		Origin = origin,
 		Directions = Projectile.Directions(weaponConfig, aim, seed),

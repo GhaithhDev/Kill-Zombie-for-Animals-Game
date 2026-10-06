@@ -60,7 +60,8 @@ export type Weapon = {
 	-- and a gun's shots leave from its Muzzle attachment.
 	Model: string,
 	-- Module name under ReplicatedStorage.Shared.Combat.FireModes: "Melee"
-	-- (a hitbox in front of the player) or "Projectile" (a gun).
+	-- (a hitbox in front of the player), "Projectile" (a gun) or "Explosive"
+	-- (a gun whose shells burst, hurting everything around).
 	FireMode: string,
 
 	-- Chaining: consecutive swings step through SwingAnimations in order
@@ -97,9 +98,9 @@ export type Weapon = {
 	-- through before it stops (1 = the first one it touches).
 	MaxTargets: PerStep<number>,
 
-	-- Guns only (FireMode "Projectile"); none of these can be per step, and a
-	-- gun can't ChainAttack.
-	-- Studs per second.
+	-- Guns only (FireMode "Projectile" or "Explosive"); none of these can be
+	-- per step, and a gun can't ChainAttack.
+	-- Studs per second (an Explosive lob's: across the ground).
 	ProjectileSpeed: number?,
 	-- Projectiles per shot (default 1), e.g. a shotgun's pellets.
 	Pellets: number?,
@@ -111,6 +112,15 @@ export type Weapon = {
 	-- Overrides CombatConfig.PROJECTILE for this gun (see ProjectileStats);
 	-- read through WeaponsConfig.GetProjectileStat.
 	Projectile: ProjectileStats?,
+	-- Explosive only. Studs from the burst within which enemies are hurt (with
+	-- CombatConfig.EXPLOSIVE's falloff); MaxTargets caps how many.
+	BlastRadius: number?,
+	-- Explosive only. Studs per second squared pulling the shell down, so it
+	-- lobs; without it, it flies straight.
+	Gravity: number?,
+	-- Explosive only. Whether the shooter sees a ring where each shell will
+	-- land (default true); a rapid-fire gun turns it off.
+	LandingRing: boolean?,
 
 	-- AnimationsConfig keys, played on every swing; on a gun, on every shot
 	-- (its shoot animation). Without ChainAttack a table is a set of random
@@ -137,7 +147,20 @@ export type Weapon = {
 -- The ladder, each weapon for its Price (the first is everyone's from the
 -- start). The shop frame offers the next one in this order; the pads sell any
 -- of them. Lists every weapon exactly once.
-WeaponsConfig.Order = { "Sword", "Katana", "Greatsword", "Pistol", "Rifle", "Shotgun", "Minigun", "HarpoonGun" }
+WeaponsConfig.Order = {
+	"Sword",
+	"Katana",
+	"Greatsword",
+	"Pistol",
+	"Rifle",
+	"Shotgun",
+	"Minigun",
+	"GrenadeLauncher",
+	"HarpoonGun",
+	"RocketLauncher",
+	"PlasmaCannon",
+	"ApocalypseMinigun",
+}
 
 WeaponsConfig.Items = {
 	Sword = {
@@ -366,6 +389,49 @@ WeaponsConfig.Items = {
 		},
 	},
 
+	-- Lava Lands. Lobs its grenade (Projectile Part) where the target will be,
+	-- bursting on the first thing it touches. DrumTurn hides the grenade in the
+	-- barrel as it flies and turns the drum to the next one. Placeholder hold
+	-- and shoot animations (the Rifle's).
+	GrenadeLauncher = {
+		Name = "Grenade Launcher",
+		Price = 125_000_000,
+		Model = "GrenadeLauncher",
+		FireMode = "Explosive",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
+		-- At the middle of the blast; EXPLOSIVE's falloff takes it to half at
+		-- the edge.
+		Damage = 80,
+		Cooldown = 0.9,
+		HitTime = 0,
+		Range = 55,
+		-- Enemies one blast can hurt.
+		MaxTargets = 12,
+		-- Across the ground: a full-range lob takes 55/80 = 0.7 s.
+		ProjectileSpeed = 80,
+		Gravity = 70,
+		BlastRadius = 8,
+		Spread = 0,
+		Projectile = { Part = "Grenade" },
+		EquipAnimation = "RifleHold",
+		SwingAnimations = "RifleShoot",
+		SwingSounds = "GroundSmash",
+		-- No ImpactSounds: the burst plays EXPLOSIVE.BLAST_SOUND, hit or miss.
+		Juice = {
+			{ Component = "DrumTurn" },
+			{ Component = "MuzzleFlash", Size = 1.6 },
+			{ Component = "Recoil", Distance = 0.55, Angle = 16, Time = 0.22 },
+			{ Component = "ImpactBurst", Count = 10 },
+			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 1.4 },
+			{ Component = "DamageNumbers" },
+			{ Component = "Knockback", Force = 30 },
+			{ Component = "ScreenShake", On = "Landed", Strength = 0.25 },
+			{ Component = "HitStop", On = "Kill", Duration = 0.05 },
+			{ Component = "DeathPop", FlingChance = 0.9 },
+		},
+	},
+
 	-- Ocean Depths. Its shot is the harpoon itself (Projectile Part) on a rope,
 	-- reeled back in to dock on the gun (ReturnSpeed), and it hits on the way
 	-- back too. HarpoonReel hides the one on the gun meanwhile and turns the
@@ -404,6 +470,148 @@ WeaponsConfig.Items = {
 			{ Component = "DeathPop", FlingChance = 0.6 },
 		},
 	},
+
+	-- Ancient Lands. Flies its rocket (Projectile Part) straight where the
+	-- target will be (no Gravity), for a big blast that shoves hard. ReloadPart
+	-- hides the rocket on the launcher until it reloads, and a second
+	-- MuzzleFlash fires out of the back (Backblast). Placeholder hold and shoot
+	-- animations (the Rifle's) and sounds.
+	RocketLauncher = {
+		Name = "Rocket Launcher",
+		Price = 5_000_000_000,
+		Model = "RocketLauncher",
+		FireMode = "Explosive",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
+		-- At the middle of the blast; EXPLOSIVE's falloff takes it to half at
+		-- the edge.
+		Damage = 200,
+		Cooldown = 1.6,
+		HitTime = 0,
+		Range = 70,
+		-- Enemies one blast can hurt.
+		MaxTargets = 20,
+		-- A full-range shot takes 70/110 = 0.64 s.
+		ProjectileSpeed = 110,
+		BlastRadius = 14,
+		Spread = 0,
+		Projectile = { Part = "Rocket" },
+		EquipAnimation = "RifleHold",
+		SwingAnimations = "RifleShoot",
+		SwingSounds = "Boss Stomp",
+		-- No ImpactSounds: the burst plays EXPLOSIVE.BLAST_SOUND, hit or miss.
+		Juice = {
+			{ Component = "ReloadPart" },
+			{ Component = "MuzzleFlash", Size = 2 },
+			{
+				Component = "MuzzleFlash",
+				Attachment = "Backblast",
+				Size = 3,
+				Color = Color3.fromRGB(255, 190, 120),
+				Duration = 0.12,
+			},
+			{ Component = "Recoil", Distance = 0.8, Angle = 10, Time = 0.3 },
+			{ Component = "ImpactBurst", Count = 14 },
+			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 1.8 },
+			{ Component = "DamageNumbers" },
+			{ Component = "Knockback", Force = 50 },
+			{ Component = "ScreenShake", On = "Fired", Strength = 0.15 },
+			{ Component = "ScreenShake", On = "Landed", Strength = 0.4 },
+			{ Component = "HitStop", On = "Kill", Duration = 0.06 },
+			{ Component = "DeathPop", FlingChance = 1 },
+		},
+	},
+
+	-- The last area's, the top of the ladder: a Minigun of small explosive
+	-- rounds, flown straight (no Gravity) as orange balls (no Projectile
+	-- Part), with no landing ring at this rate. Spins up and turns its
+	-- Barrels like the Minigun, and uses its hold and shoot animations.
+	ApocalypseMinigun = {
+		Name = "Apocalypse Minigun",
+		Price = 500_000_000_000,
+		Model = "ApocalypseMinigun",
+		FireMode = "Explosive",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
+		-- At the middle of each round's blast; EXPLOSIVE's falloff takes it to
+		-- half at the edge.
+		Damage = 20,
+		Cooldown = 0.1,
+		HitTime = 0,
+		Range = 50,
+		-- Enemies one round's blast can hurt.
+		MaxTargets = 6,
+		ProjectileSpeed = 160,
+		BlastRadius = 4,
+		LandingRing = false,
+		SpinUpTime = 0.8,
+		Projectile = { Color = Color3.fromRGB(255, 120, 30), Width = 0.15 },
+		EquipAnimation = "MiniGunHold",
+		SwingAnimations = "MiniGunShoot",
+		SwingSounds = "Firearms/Minigun/MinigunShoot2",
+		-- No ImpactSounds: each burst plays EXPLOSIVE.BLAST_SOUND.
+		Juice = {
+			{ Component = "MuzzleFlash", Size = 1.2, Color = Color3.fromRGB(255, 140, 50) },
+			{ Component = "Recoil", Distance = 0.14, Angle = 3, Time = 0.06 },
+			{
+				Component = "BarrelSpin",
+				Speed = 30,
+				Sound = "Firearms/Minigun/MinigunWindup",
+				EndSound = { Path = "Firearms/Minigun/MinigunWinddown", StartAt = 0.4 },
+			},
+			{ Component = "ImpactBurst", Count = 4 },
+			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 0.8 },
+			{ Component = "DamageNumbers" },
+			{ Component = "Knockback", Force = 4 },
+			{ Component = "ScreenShake", On = "Fired", Strength = 0.03 },
+			{ Component = "DeathPop", FlingChance = 0.8 },
+		},
+	},
+
+	-- Area 9. Charges for its HitTime (ChargeGlow swells and brightens its
+	-- Core meanwhile, the character keeps facing the target), then flies a
+	-- slow plasma ball straight (no Gravity, no Projectile Part) for a huge
+	-- blast. No shoot animation: it would play as the charge starts, so the
+	-- kick is Recoil's, on the shot. Placeholder hold animation (the Rifle's)
+	-- and sounds; the charge-up whirr plays as SwingSounds.
+	PlasmaCannon = {
+		Name = "Plasma Cannon",
+		Price = 75_000_000_000,
+		Model = "PlasmaCannon",
+		FireMode = "Explosive",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
+		-- At the middle of the blast; EXPLOSIVE's falloff takes it to half at
+		-- the edge.
+		Damage = 450,
+		-- From the trigger: 1.5 s of charge, then the shot, then 0.7 s more.
+		HitTime = 1.5,
+		Cooldown = 2.2,
+		Range = 75,
+		-- Enemies one blast can hurt.
+		MaxTargets = 25,
+		-- A full-range shot takes 81/70 = 1.2 s.
+		ProjectileSpeed = 70,
+		BlastRadius = 18,
+		-- A plasma ball 1.8 studs across (3 x Width), as forgiving to hit with.
+		Projectile = { Color = Color3.fromRGB(80, 220, 255), Width = 0.6, HitRadius = 0.9 },
+		EquipAnimation = "RifleHold",
+		SwingSounds = "MinigunSpinUp",
+		-- No ImpactSounds: the burst plays EXPLOSIVE.BLAST_SOUND, hit or miss.
+		Juice = {
+			{ Component = "ChargeGlow" },
+			{ Component = "MuzzleFlash", Size = 2.6, Color = Color3.fromRGB(120, 230, 255), Duration = 0.12 },
+			{ Component = "Recoil", Distance = 0.7, Angle = 14, Time = 0.35 },
+			{ Component = "ImpactBurst", Count = 16 },
+			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 2 },
+			{ Component = "DamageNumbers" },
+			{ Component = "Knockback", Force = 60 },
+			{ Component = "ScreenShake", On = "Fired", Strength = 0.2 },
+			{ Component = "ScreenShake", On = "Landed", Strength = 0.5 },
+			{ Component = "HitStop", On = "Kill", Duration = 0.06 },
+			{ Component = "DeathPop", FlingChance = 1 },
+		},
+	},
 } :: { [string]: Weapon }
 
 -- Stats that can be given per chain step.
@@ -413,6 +621,7 @@ WeaponsConfig.PER_STEP_STATS = { "Damage", "Cooldown", "HitTime", "Range", "Hitb
 local REQUIRED_BY_FIRE_MODE = {
 	Melee = { "Hitbox", "HitboxOffset" },
 	Projectile = { "ProjectileSpeed" },
+	Explosive = { "ProjectileSpeed", "BlastRadius" },
 }
 
 -- Each ProjectileStats field, the CombatConfig.PROJECTILE value it overrides
@@ -476,8 +685,8 @@ for id, weapon in WeaponsConfig.Items do
 		end
 	end
 	if weapon.Projectile ~= nil then
-		if weapon.FireMode ~= "Projectile" then
-			error(`WeaponsConfig.{id}: only a Projectile weapon can have a Projectile entry`)
+		if weapon.FireMode ~= "Projectile" and weapon.FireMode ~= "Explosive" then
+			error(`WeaponsConfig.{id}: only a gun can have a Projectile entry`)
 		end
 		for field, value in weapon.Projectile :: any do
 			local stat = PROJECTILE_STATS[field]
@@ -499,8 +708,8 @@ for id, weapon in WeaponsConfig.Items do
 			error(`WeaponsConfig.{id}: FireMode {weapon.FireMode} needs {field}`)
 		end
 	end
-	if weapon.FireMode == "Projectile" and weapon.ChainAttack then
-		error(`WeaponsConfig.{id}: a Projectile weapon can't ChainAttack`)
+	if (weapon.FireMode == "Projectile" or weapon.FireMode == "Explosive") and weapon.ChainAttack then
+		error(`WeaponsConfig.{id}: a gun can't ChainAttack`)
 	end
 
 	local chainLength = 1

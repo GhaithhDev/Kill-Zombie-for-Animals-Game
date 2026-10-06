@@ -24,6 +24,8 @@
 	Claim(targetKey), which allows at most Pellets hits on one target and
 	Pellets * MaxTargets in all (a swing: each target once, up to MaxTargets),
 	both times the fire mode's Passes (a tethered projectile's way back).
+	PinBlast(point) holds an Explosive shot to one burst: the first point its
+	hits name is the only one later hits may name.
 	What the attack hit is each fight type's own business.
 ]]
 
@@ -63,9 +65,14 @@ export type Shot = {
 	ClaimedTotal: number,
 	Claim: (self: Shot, targetKey: any) -> boolean,
 	DistanceTo: (self: Shot, position: Vector3) -> number,
+	-- Where its shell burst, once a hit has said (Explosive).
+	BlastAt: Vector3?,
+	PinBlast: (self: Shot, point: Vector3) -> boolean,
 }
 
 local FLAT = Vector3.new(1, 0, 1)
+-- Studs two reports of one shot's burst may differ by and still be the same.
+local BLAST_MATCH = 0.5
 
 local lastSeq: { [Player]: number } = {}
 local budgets: { [Player]: { Value: number, At: number } } = {}
@@ -137,6 +144,14 @@ local function distanceTo(self: Shot, position: Vector3): number
 	return distance
 end
 
+local function pinBlast(self: Shot, point: Vector3): boolean
+	if not self.BlastAt then
+		self.BlastAt = point
+		return true
+	end
+	return (point - self.BlastAt).Magnitude <= BLAST_MATCH
+end
+
 -- Checks a new attack and spends its budget. Returns its shot, or nil.
 local function open(player: Player, record: any): Shot?
 	if typeof(record) ~= "table" or typeof(record.Seq) ~= "number" or typeof(record.WeaponId) ~= "string" then
@@ -183,6 +198,8 @@ local function open(player: Player, record: any): Shot?
 		ClaimedTotal = 0,
 		Claim = claim,
 		DistanceTo = distanceTo,
+		BlastAt = nil,
+		PinBlast = pinBlast,
 	}
 end
 

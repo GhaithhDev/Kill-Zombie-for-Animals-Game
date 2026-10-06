@@ -18,9 +18,11 @@
 	  ApplyHits(intent, contacts) -> { hit }
 	    contacts are { Target, Position }, where Position is the point it was
 	    struck; a target may be listed more than once (a shotgun's pellets).
-	    Each call for the same intent.Seq adds to that attack (a gun's
+	    A blast's contacts (FireModes/Explosive) also carry Scale (its share
+	    of the damage) and Blast (the point it burst at, which goes to the
+	    server). Each call for the same intent.Seq adds to that attack (a gun's
 	    projectiles land over several frames). Returns one hit per target:
-	    { Target, Damage, Count, Position, Contact, Killed, Confirmed }.
+	    { Target, Damage, Count, Position, Contact, Blast?, Killed, Confirmed }.
 
 	A hit with Confirmed = false is only the client's prediction; the context
 	calls hit.OnConfirmed() (set by whoever received the hit) once the server

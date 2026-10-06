@@ -73,6 +73,32 @@ CombatConfig.PROJECTILE = {
 	ROPE_SAG = 0.06,
 }
 
+-- Explosive guns (FireModes/Explosive): a shell lobbed (a weapon's Gravity)
+-- or flown straight at where the target will be, bursting on whatever it
+-- touches first and hurting every enemy within the weapon's BlastRadius.
+CombatConfig.EXPLOSIVE = {
+	-- A lob never lands sooner than this, so a close one still arcs.
+	MIN_ARC_TIME = 0.3,
+	-- Full damage within this share of BlastRadius from the middle, falling
+	-- off evenly to EDGE_DAMAGE (a share of full) at its edge.
+	FULL_DAMAGE_SHARE = 0.35,
+	EDGE_DAMAGE = 0.5,
+	-- Studs the server lets an enemy stand beyond the blast's edge: the client
+	-- sees enemies a little in the past, and the hit takes time to arrive.
+	BLAST_TOLERANCE = 4,
+	-- The burst: its colour, how long it takes to swell and fade, and its sound.
+	BLAST_COLOR = Color3.fromRGB(255, 150, 50),
+	BLAST_TIME = 0.35,
+	BLAST_SOUND = "EggExplosion",
+	-- Seconds between two blast sounds at least, so a rapid-fire gun's bursts
+	-- don't pile up into one wall of noise.
+	BLAST_SOUND_GAP = 0.15,
+	-- The ring on the ground where the local player's shell will land.
+	RING_COLOR = Color3.fromRGB(255, 80, 60),
+	RING_WIDTH = 0.35,
+	RING_TRANSPARENCY = 0.35,
+}
+
 -- How long after a gun's projectile could have landed (its flight time) the
 -- server still counts that shot's hits: the hit report waits for the next
 -- send (HIT_FLUSH_INTERVAL) and then crosses the network.

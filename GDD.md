@@ -243,20 +243,20 @@ The ladder grows from 7 to 20 weapons, 2 per area. Each weapon should feel diffe
 | 8 | 4 | Sniper Rifle | 8M | Projectile | Slow, heavy, pierces 5 | High damage, 1.4 s, 110 studs | Config only |
 | 9 | 5 | War Hammer | 20M | Melee | 360° slam around the player | Huge hitbox centred on the player | Config only |
 | 10 | 5 | Dual Pistols | 50M | Projectile | Fast, alternating hands | Muzzle on each hand | Small code |
-| 11 | 6 | Grenade Launcher | 125M | Explosive (new) | Arcing shot, area damage | Blast radius about 8 | New fire mode |
+| 11 | 6 | Grenade Launcher | 125M | Explosive (new) | Arcing shot, area damage | 80 dmg, 0.9 s, blast radius 8 | Exists |
 | 12 | 6 | Flamethrower | 300M | Stream (new) | Short cone, damage over time | Ticks every 0.1 s | New fire mode |
 | 13 | 7 | Scythe | 750M | Melee chain | 3-step chain, spin finisher | Finisher hits all around | Config and animations |
 | 14 | 7 | Harpoon Gun | 2B | Projectile | Pierces every enemy in a line, out and back | 120 dmg, 1.2 s, 60 studs, 50 targets | Exists |
-| 15 | 8 | Rocket Launcher | 5B | Explosive | Big blast, big knockback | Blast radius about 14 | Reuses Explosive |
+| 15 | 8 | Rocket Launcher | 5B | Explosive | Big blast, big knockback | 200 dmg, 1.6 s, blast radius 14 | Exists |
 | 16 | 8 | Laser Rifle | 12B | Beam (new) | Continuous hitscan | Ticks while held | New fire mode |
 | 17 | 9 | Tesla Gun | 30B | Chain (new) | Hits one, arcs to 4 nearby | Damage falls off per jump | New fire mode |
-| 18 | 9 | Plasma Cannon | 75B | Explosive | Slow, huge blast | 1.5 s charge | Reuses Explosive |
+| 18 | 9 | Plasma Cannon | 75B | Explosive | Slow, huge blast | 450 dmg, 1.5 s charge, 2.2 s a shot, blast radius 18 | Exists |
 | 19 | 10 | Soul Reaper | 200B | Melee chain | Finisher sends a shockwave forward | Melee and a projectile | Small code |
-| 20 | 10 | Apocalypse Minigun | 500B | Projectile + Explosive | Minigun with small explosive rounds | Spin-up, blast radius about 4 | Reuses Explosive |
+| 20 | 10 | Apocalypse Minigun | 500B | Explosive | Minigun with small explosive rounds | 20 dmg, 0.1 s, spin-up 0.8 s, blast radius 4 | Exists |
 
 **New fire modes (4):**
 
-- **Explosive:** a projectile that arcs and deals area damage where it lands, with falloff. It's used by 4 weapons, so it comes first.
+- **Explosive:** a projectile that arcs and deals area damage where it lands, with falloff. It's used by 4 weapons, so it comes first. Built: it leads the auto-target (nearest, as for every gun), bursts on contact or at its landing point, does full damage near the middle falling to half at the edge, and shows the shooter a ring where it will land. A straight shot (no `Gravity`) is ready for the Rocket Launcher.
 - **Stream:** a short cone that ticks damage while held (the Flamethrower).
 - **Beam:** continuous hitscan along a line (the Laser Rifle).
 - **Chain:** hits the auto-target, then jumps to the nearest enemies (the Tesla Gun).
@@ -265,6 +265,10 @@ The repo's CLAUDE.md currently lists hitscan and flamethrowers as out of scope; 
 
 **Model effects:**
 
+- **Grenade Launcher:** the model is three parts: Body, Cylinder and Grenade. Each shot lobs the Grenade part as the shell (`Projectile = { Part = "Grenade" }`), and the `DrumTurn` Juice component hides the grenade in the barrel and turns the 6-chamber drum one chamber (60°) on its `CylinderWeld`, bringing the next grenade up.
+- **Plasma Cannon:** the model is two parts, Body and Core (the plasma capsule in the cage on top, Neon with a light). Its 1.5 s charge is its `HitTime`; `ChargeGlow` swells the Core and brightens its light through the charge, then it flashes as the cyan plasma ball leaves. Teammates see only the flash, since other players' shots arrive already fired.
+- **Apocalypse Minigun:** the model is two parts, Body and Barrels (8 of them), laid out like the Minigun so its hold pose fits. The Barrels spin on their `BarrelsWeld` (`BarrelSpin`), and its rounds fly as small orange balls, with no landing ring at ten a second.
+- **Rocket Launcher:** the model is two parts: Body and Rocket, with a `Backblast` attachment at the open back of the blast cone. Each shot flies the Rocket straight as the shell (`Projectile = { Part = "Rocket" }`, no `Gravity`); `ReloadPart` hides the one on the launcher until it reloads, and a second `MuzzleFlash` fires out of the `Backblast`. The flying rocket trails smoke and a flame jet (the `Exhaust` attachment's emitters on the Rocket, off on the launcher).
 - **Harpoon Gun:** the model is three parts: Body, Harpoon and Reel. Each shot flies the Harpoon part out as the projectile, tied to the gun by a rope from the reel that sags as it pays out. Where it stops, the rope pulls taut and reels it back, hitting enemies again on the way, until it docks back on the gun; the gun's harpoon is hidden until then. The Reel (the spool and its crank) turns with the rope, out and back. Done in code: the gun's `Projectile = { Part = "Harpoon", ReturnSpeed = 140 }` and the `HarpoonReel` Juice component. Its hold and shoot animations are the Rifle's for now.
 - **Harpoon Gun balance:** hitting on the way back roughly doubles its damage on a line (each enemy can be hit out and back), so its 120 damage may want lowering in the balance pass.
 

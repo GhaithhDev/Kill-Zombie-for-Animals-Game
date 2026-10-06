@@ -1,14 +1,17 @@
 -- A flash of light at the gun's Muzzle attachment on every shot, on every
 -- client that sees the gun.
--- Params: Size (studs), Color (Color3), Duration (seconds).
+-- Params: Size (studs), Color (Color3), Duration (seconds), Attachment (the
+-- attachment it flashes at instead, e.g. the Rocket Launcher's Backblast).
+-- A gun can have several.
 
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 return function(ctx, params)
-	local muzzle = ctx.Model:FindFirstChild("Muzzle", true) :: Attachment?
+	local name = params.Attachment or "Muzzle"
+	local muzzle = ctx.Model:FindFirstChild(name, true) :: Attachment?
 	if not muzzle or not muzzle:IsA("Attachment") then
-		warn(`MuzzleFlash: {ctx.Model.Name} has no Muzzle attachment`)
+		warn(`MuzzleFlash: {ctx.Model.Name} has no {name} attachment`)
 		return
 	end
 	local size = params.Size or 1.2

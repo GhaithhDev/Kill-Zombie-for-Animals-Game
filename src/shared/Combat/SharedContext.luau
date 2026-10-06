@@ -115,12 +115,17 @@ function SharedContext:ApplyHits(intent, contacts: { any }): { any }
 		return {}
 	end
 	local count = #contacts
+	-- A blast (FireModes/Explosive) is one contact carrying its falloff and
+	-- the point it burst at, which the server checks the boss against.
+	local blast = contacts[1].Blast
+	local scale = contacts[1].Scale
 
 	self.AttackRemote:FireServer({
 		Seq = intent.Seq,
 		WeaponId = intent.WeaponId,
 		ChainStep = intent.ChainStep,
 		Count = count,
+		Blast = blast,
 	})
 
 	local clock = os.clock()
@@ -133,11 +138,13 @@ function SharedContext:ApplyHits(intent, contacts: { any }): { any }
 	local contact = contacts[1].Position
 	local hit = {
 		Target = self.Boss,
-		Damage = DamageMath.Compute(weaponConfig, intent.ChainStep) * count,
+		Damage = (if scale then DamageMath.Scaled(weaponConfig, intent.ChainStep, scale) else DamageMath.Compute(weaponConfig, intent.ChainStep))
+			* count,
 		Count = count,
 		-- Where the attack met the boss, so numbers appear on the attacker's side.
 		Position = contact + Vector3.new(0, 2, 0),
 		Contact = contact,
+		Blast = blast,
 		-- The boss's death belongs to the whole fight, not to one weapon's
 		-- kill juice (see WorldBossController).
 		Killed = false,

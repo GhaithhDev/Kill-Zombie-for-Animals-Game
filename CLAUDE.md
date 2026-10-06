@@ -76,7 +76,7 @@ the shop and the admin panel.
   9. `SwingEnd` (a gun's hits can still arrive after it)
 - **Fire modes** (`Shared.Combat.FireModes`; the header of `Melee` documents the interface):
   - `Melee`: a box in front of the player at the hit moment (`Hitbox`, `HitboxOffset`, `MaxTargets`).
-  - `Projectile`, the guns (Pistol, Rifle, Shotgun, Minigun):
+  - `Projectile`, the guns (Pistol, Rifle, Shotgun, Minigun, Harpoon Gun):
     - Each shot flies one projectile per `Pellets` from the gun's `Muzzle` attachment at
       `ProjectileSpeed`, strays up to `Spread` degrees, and flies `Range` + its `ExtraDistance`.
     - A gun's `Projectile` entry overrides any of `CombatConfig.PROJECTILE`: `HitRadius`,
@@ -109,6 +109,31 @@ the shop and the admin panel.
     - Teammates' shots: `ShotService` relays each counted shot (`Combat.ShotFired`) to the
       shooter's party and fellow world boss fighters. `RemoteWeaponsController` draws it from that
       gun's muzzle with the same seed, so the pellets match.
+  - `Explosive`, guns whose shells burst (the Grenade Launcher, which lobs; the Rocket Launcher,
+    Plasma Cannon and Apocalypse Minigun, which fly straight). Needs `ProjectileSpeed` and
+    `BlastRadius`; `Gravity` makes it lob, and `SpinUpTime` works as on the Minigun. A gun's
+    `HitTime` delays its shot after the trigger, so the Plasma Cannon's 1.5 is its charge (the
+    character keeps facing the target meanwhile; its shoot animation would play at the charge's
+    start, so it has none). Tunables in `CombatConfig.EXPLOSIVE`.
+    - Aim: a landing point on the ground, never past `Range` + `ExtraDistance`. With an
+      auto-target it leads: where the target will be when the shell arrives (its position plus
+      `GetVelocity()` times the flight time; area enemies have it, from their last two server
+      positions). A click or tap aims at that point; R2 and the Attack button at `Range` ahead.
+    - Flight (`Explosives`): a lob takes its distance across the ground over `ProjectileSpeed`
+      (at least `MIN_ARC_TIME`), arcing under `Gravity`; without it, it flies straight. It bursts on
+      the first enemy it touches, the world, or its landing point. The shell is the gun's
+      `Projectile.Part` (the grenade, the rocket) or a neon ball. That part's ParticleEmitters and
+      Trails, off on the gun, run while it flies (the rocket's `Exhaust` smoke and flame); after the
+      burst they stop and their smoke fades in place. The shooter sees a ring where it will land,
+      unless the gun's `LandingRing` is false (the Apocalypse Minigun, at ten rounds a second).
+      Blast sounds are at least `BLAST_SOUND_GAP` apart, so rapid bursts don't pile up.
+    - Blast: every target within `BlastRadius` of the burst (flat, to a big target's edge),
+      nearest first and at most `MaxTargets`, takes `Damage` scaled by `Explosive.Falloff`: full
+      within `FULL_DAMAGE_SHARE` of the radius, falling evenly to `EDGE_DAMAGE` at the edge
+      (`DamageMath.Scaled`). Contacts and hits carry `Scale` and `Blast`; knockback and the lean
+      push away from the blast.
+    - `Combat.Shot` carries its `Landing`, which `ShotService` relays so teammates draw the same
+      shell (without the ring).
 - **Chains:** `ChainAttack = true` (the Katana and Greatsword chain; guns can't). `SwingAnimations`
   sets the chain length, and every stat in `PER_STEP_STATS` may be a per-step table.
 - **Animation speed:** any `SwingAnimations` entry can be `{ Name = key, Speed = n }`
@@ -139,8 +164,13 @@ the shop and the admin panel.
     caller keeps up to date and a flash that fades on its own over it. Never add another
     Highlight to an enemy or character, or it will hide these.
   - Gun juice: `MuzzleFlash`, `Recoil` (moves the hand weld on each client), `ImpactBurst` (at
-    `hit.Contact`), `BarrelSpin` and `HarpoonReel` (on `Tether`: hides the gun's harpoon until the flying
-    one docks, and turns the reel with the rope).
+    `hit.Contact`), `BarrelSpin`, `HarpoonReel` (on `Tether`: hides the gun's harpoon until the flying
+    one docks, and turns the reel with the rope), `DrumTurn` (the Grenade Launcher: hides the
+    grenade in the barrel as it flies and turns the drum a chamber to the next one) and `ReloadPart`
+    (hides the gun's Projectile Part, the Rocket Launcher's rocket, until it reloads). `ChargeGlow`
+    swells a part and brightens its light through a charge (`Swing` to `Fired`, the Plasma
+    Cannon's Core), then flashes and settles; teammates only see the flash. `MuzzleFlash`
+    can flash at another attachment (`Attachment`), like the Rocket Launcher's `Backblast`.
   - One hit per target per attack (or per frame, for a gun) carries `Count`, the pellets in it.
 - **Server checks (`WeaponValidator`):**
   - Every attack is a shot: it checks replays, the equipped weapon, `EQUIP_DELAY`, the chain step and
@@ -153,7 +183,12 @@ the shop and the admin panel.
     times the fire mode's `Passes` (2 for a tethered projectile, which hits again on the way back).
   - Reach is the fire mode's `Reach` plus the fight's `RANGE_TOLERANCE`, measured from where the
     attacker stood when the shot was accepted.
-  - `DamageMath.Compute` is the only place damage is calculated, on both client and server.
+  - An Explosive shot's hit records name the point it burst at (`Blast`). `Explosive.ReadBlast`
+    checks it's within the landing reach and, through `shot:PinBlast`, that it's the same point
+    as the shot's other hits. Each target must be within `BlastRadius` + `BLAST_TOLERANCE` of it by
+    the server's positions, and its damage is scaled by the server's own distance.
+  - `DamageMath.Compute` (and `Scaled`, for a blast's falloff) is the only place damage is
+    calculated, on both client and server.
 - **Contexts:** `ContextRouter` has a default context (`EncounterContext`, area fights) plus an
   override that `Set` installs while it's active (`SharedContext`, the world boss). A context
   owns targets and hits, not geometry: `GetTargets`, `GetHittable`, `TargetOf(part)` and
@@ -472,7 +507,8 @@ DataModel) and rebuilds `ServerStorage.GunAnimations`. Its header documents the 
 - **Guns are placeholders:** the four gun models are simple parts and their sounds reuse existing
   SFX (set in `WeaponsConfig`). Guns have no animations; the arm hangs and the gun points forward.
 - **Projectiles** aim at where an enemy is drawn now, with no lead, so a fast enemy far away can be
-  missed. A prop between the player and the target stops the shot.
+  missed. A prop between the player and the target stops the shot. Explosive shells lead, but
+  only in a straight line: an enemy that turns mid-flight can step out of the blast.
 
 ## Testing in Studio (MCP)
 

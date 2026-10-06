@@ -218,7 +218,8 @@ local function onShotFired(data: any)
 	local attack = { ChainStep = 1 }
 	weapon.Events.Swing:Fire(attack)
 	weapon.Events.Fired:Fire(attack)
-	fireMode.Replay(weapon.Config, origin, data.Direction.Unit, data.Seed, weapon)
+	local landing = if typeof(data.Landing) == "Vector3" then data.Landing else nil
+	fireMode.Replay(weapon.Config, origin, data.Direction.Unit, data.Seed, weapon, landing)
 	task.delay(CombatConfig.SWING_FOLLOW_THROUGH, function()
 		weapon.Events.SwingEnd:Fire(attack)
 	end)

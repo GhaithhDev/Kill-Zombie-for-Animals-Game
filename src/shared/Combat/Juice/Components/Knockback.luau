@@ -1,5 +1,5 @@
--- Shoves whatever was hit away from the attacker, once per pellet that struck
--- it (hit.Count), as the server does.
+-- Shoves whatever was hit away from the attacker (or the blast, hit.Blast),
+-- once per pellet that struck it (hit.Count), as the server does.
 -- Params: Force (studs per second of initial push).
 
 return function(ctx, params)
@@ -10,7 +10,7 @@ return function(ctx, params)
 		if not root or not hit.Target.Push then
 			return
 		end
-		local away = (hit.Target:GetPosition() - root.Position) * Vector3.new(1, 0, 1)
+		local away = (hit.Target:GetPosition() - (hit.Blast or root.Position)) * Vector3.new(1, 0, 1)
 		if away.Magnitude < 0.01 then
 			return
 		end
