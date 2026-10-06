@@ -78,6 +78,7 @@ local rootPart: BasePart? = nil
 local humanoid: Humanoid? = nil
 local weapon = nil -- WeaponInstance
 local swingTrack: AnimationTrack? = nil
+local swingSpeed = 1 -- what swingTrack plays at, to resume to after a hit-stop
 local equipTrack: AnimationTrack? = nil
 
 local nextFireAt = 0
@@ -215,11 +216,14 @@ local function tryFire(target, aimPoint: Vector3?)
 	end
 
 	attackWeapon.Events.Swing:Fire(attack)
-	local animation = WeaponStats.Pick(config, "SwingAnimations", step, attackWeapon.PickMemory)
+	local animation, speed =
+		WeaponStats.AnimationOf(WeaponStats.Pick(config, "SwingAnimations", step, attackWeapon.PickMemory))
 	if animation then
 		-- Above the EquipAnimation (Action): at the same priority the two would
 		-- blend half and half, and the swing would only play at half strength.
-		swingTrack = AnimationController.Play(character, animation, false, Enum.AnimationPriority.Action2)
+		swingSpeed = speed
+		swingTrack =
+			AnimationController.Play(character, animation, false, Enum.AnimationPriority.Action2, nil, nil, speed)
 	end
 
 	task.delay(hitTime, resolveAttack, attackWeapon, attack)
@@ -483,7 +487,7 @@ function WeaponController.Start()
 
 	JuiceDirector.Frozen:Connect(function(isFrozen)
 		if swingTrack and swingTrack.IsPlaying then
-			swingTrack:AdjustSpeed(if isFrozen then 0 else 1)
+			swingTrack:AdjustSpeed(if isFrozen then 0 else swingSpeed)
 		end
 	end)
 

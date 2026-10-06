@@ -22,7 +22,8 @@
 	Accept returns the attack as a Shot: its weapon, step, where the attacker
 	stood (Origin), DistanceTo(position) for reach checks, and
 	Claim(targetKey), which allows at most Pellets hits on one target and
-	Pellets * MaxTargets in all (a swing: each target once, up to MaxTargets).
+	Pellets * MaxTargets in all (a swing: each target once, up to MaxTargets),
+	both times the fire mode's Passes (a tethered projectile's way back).
 	What the attack hit is each fight type's own business.
 ]]
 
@@ -167,6 +168,8 @@ local function open(player: Player, record: any): Shot?
 	local pellets = weaponConfig.Pellets or 1
 	local fireMode = FireModes[weaponConfig.FireMode]
 	local lifetime = if fireMode.FlightTime then fireMode.FlightTime(weaponConfig, step) else 0
+	-- A tethered projectile can hit each target again on its way back.
+	local passes = if fireMode.Passes then fireMode.Passes(weaponConfig) else 1
 	return {
 		Player = player,
 		WeaponId = weaponId,
@@ -174,8 +177,8 @@ local function open(player: Player, record: any): Shot?
 		Step = step,
 		Origin = root.Position,
 		ExpiresAt = os.clock() + lifetime + CombatConfig.SHOT_HIT_GRACE,
-		PerTarget = pellets,
-		Total = pellets * WeaponStats.Get(weaponConfig, "MaxTargets", step),
+		PerTarget = pellets * passes,
+		Total = pellets * WeaponStats.Get(weaponConfig, "MaxTargets", step) * passes,
 		Claimed = {},
 		ClaimedTotal = 0,
 		Claim = claim,

@@ -3,7 +3,8 @@
 -- local gun spins on its Spin event; other players' guns spin while their
 -- shots keep arriving.
 -- Params: Speed (radians per second at full spin), Sound (played as the local
--- gun starts spinning).
+-- gun starts spinning), EndSound (played as it stops wanting to spin). Either
+-- may be { Path = name, StartAt = seconds } (see JuiceDirector.PlaySound).
 
 local RunService = game:GetService("RunService")
 
@@ -28,8 +29,11 @@ return function(ctx, params)
 	local angle = 0
 
 	ctx.Trove:Connect(ctx.Events.Spin, function(isSpinning: boolean)
-		if isSpinning and not spinning and ctx.IsLocal and params.Sound then
-			ctx.Director.PlaySound(params.Sound)
+		if ctx.IsLocal and isSpinning ~= spinning then
+			local sound = if isSpinning then params.Sound else params.EndSound
+			if sound then
+				ctx.Director.PlaySound(sound)
+			end
 		end
 		spinning = isSpinning
 	end)

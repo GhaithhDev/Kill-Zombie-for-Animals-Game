@@ -19,6 +19,11 @@
 	SwingEnd. Outside the attack order:
 	  Spin(spinning)         a gun with SpinUpTime starts or stops spinning
 	                         (local weapon only)
+	  Tether(key, paidOut, docked)
+	                         every frame a tethered gun's projectile (its
+	                         ReturnSpeed) is out: `key` tells its projectiles
+	                         apart, paidOut is studs from its tip back to the
+	                         gun, docked is true once it's back (or dropped)
 
 	Other players' weapons (IsLocal = false) only get Swing and SwingEnd, plus
 	Fired for guns.
@@ -46,7 +51,7 @@ local WeaponStats = require(script.Parent.WeaponStats)
 
 local JuiceComponents = script.Parent.Juice.Components
 
-local EVENT_NAMES = { "Swing", "Fired", "HitPredicted", "HitConfirmed", "Kill", "Landed", "SwingEnd", "Spin" }
+local EVENT_NAMES = { "Swing", "Fired", "HitPredicted", "HitConfirmed", "Kill", "Landed", "SwingEnd", "Spin", "Tether" }
 
 -- Juice every weapon gets, driven by weapon fields rather than its Juice list.
 local BUILT_IN_JUICE = {

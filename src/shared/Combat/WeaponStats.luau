@@ -34,11 +34,12 @@ function WeaponStats.Summary(weaponConfig): { [string]: number }
 	}
 end
 
--- Picks one name from a Variants value: a string is itself, a table gives a
--- random entry that isn't the one picked last time from that same table.
--- `memory` remembers the last pick per table and belongs to the caller.
-function WeaponStats.PickVariant(variants: any, memory: { [any]: number }): string?
-	if typeof(variants) ~= "table" then
+-- Picks one entry from a Variants value: a string (or an animation's
+-- { Name, Speed } table) is itself, a list gives a random entry that isn't the
+-- one picked last time from that same list. `memory` remembers the last pick
+-- per list and belongs to the caller.
+function WeaponStats.PickVariant(variants: any, memory: { [any]: number }): any
+	if typeof(variants) ~= "table" or variants.Name ~= nil then
 		return variants
 	end
 	local count = #variants
@@ -61,11 +62,12 @@ function WeaponStats.PickVariant(variants: any, memory: { [any]: number }): stri
 	return variants[index]
 end
 
--- The name to use for a swing's animation or sound. On a chain weapon a table
--- lists one entry per step (wrapping when it's shorter than the chain), and
--- each entry can itself be a set of variants; otherwise the whole value is one
--- set of variants.
-function WeaponStats.Pick(weaponConfig, field: string, step: number, memory: { [any]: number }): string?
+-- The entry to use for a swing's animation or sound: a name, or for an
+-- animation possibly a { Name, Speed } table (see AnimationOf). On a chain
+-- weapon a table lists one entry per step (wrapping when it's shorter than the
+-- chain), and each entry can itself be a set of variants; otherwise the whole
+-- value is one set of variants.
+function WeaponStats.Pick(weaponConfig, field: string, step: number, memory: { [any]: number }): any
 	local value = weaponConfig[field]
 	if value == nil then
 		return nil
@@ -74,6 +76,14 @@ function WeaponStats.Pick(weaponConfig, field: string, step: number, memory: { [
 		value = value[(step - 1) % #value + 1]
 	end
 	return WeaponStats.PickVariant(value, memory)
+end
+
+-- A picked animation's AnimationsConfig key and the speed to play it at.
+function WeaponStats.AnimationOf(picked: any): (string?, number)
+	if typeof(picked) == "table" then
+		return picked.Name, picked.Speed or 1
+	end
+	return picked, 1
 end
 
 return WeaponStats

@@ -13,7 +13,12 @@
 	strays up to Spread degrees, drawn from the shot's Seed so every client
 	draws the same pellets. How far they fly past Range, how forgiving they are
 	and how they look come from WeaponsConfig.GetProjectileStat (the gun's
-	Projectile entry over CombatConfig.PROJECTILE).
+	Projectile entry over CombatConfig.PROJECTILE). A gun with a Projectile
+	Part flies that part of its model (from Assets.Weapons) instead of a
+	streak. A gun with a ReturnSpeed tethers it: a rope from the gun's
+	RopeStart attachment (else its Muzzle) reels it back after it stops, onto
+	the gun's own copy of that part, and it hits on the way back too (a second
+	pass, see Passes). The gun's Tether event follows each one out and back.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,6 +40,8 @@ Projectile.AimsAtClick = true
 -- Client only, so the server can require this module for Reach.
 local Projectiles = nil
 local shotRemote: RemoteEvent? = nil
+-- Guns whose Projectile Part is missing from their model, warned about once.
+local missingParts: { [string]: true } = {}
 
 local function runner()
 	if not Projectiles then
@@ -49,9 +56,18 @@ function Projectile.Reach(weaponConfig, step: number): number
 	return WeaponStats.Get(weaponConfig, "Range", step) + stat(weaponConfig, "ExtraDistance")
 end
 
--- Seconds a shot's projectiles can stay in the air.
+-- Seconds a shot's projectiles can keep hitting: in the air, and on the way
+-- back if they're tethered.
 function Projectile.FlightTime(weaponConfig, step: number): number
-	return Projectile.Reach(weaponConfig, step) / weaponConfig.ProjectileSpeed
+	local reach = Projectile.Reach(weaponConfig, step)
+	local returnSpeed = stat(weaponConfig, "ReturnSpeed")
+	return reach / weaponConfig.ProjectileSpeed + (if returnSpeed then reach / returnSpeed else 0)
+end
+
+-- How many times one projectile can hit the same target: once out, and once
+-- more on the way back if it's tethered.
+function Projectile.Passes(weaponConfig): number
+	return if stat(weaponConfig, "ReturnSpeed") then 2 else 1
 end
 
 -- Each pellet's direction: the aim turned up to Spread degrees, any way round.
@@ -74,7 +90,52 @@ function Projectile.Directions(weaponConfig, aim: Vector3, seed: number): { Vect
 	return directions
 end
 
-local function spec(weaponConfig, step: number, origin: Vector3, aim: Vector3, seed: number, onContacts)
+-- The part a gun flies instead of a streak, if it has one.
+local function templateOf(weaponConfig): BasePart?
+	local name = stat(weaponConfig, "Part")
+	if not name then
+		return nil
+	end
+	local model = ReplicatedStorage.Shared.Assets.Weapons:FindFirstChild(weaponConfig.Model)
+	local part = model and model:FindFirstChild(name, true)
+	if part and part:IsA("BasePart") then
+		return part
+	end
+	if not missingParts[weaponConfig.Model] then
+		missingParts[weaponConfig.Model] = true
+		warn(`Projectile: Assets.Weapons.{weaponConfig.Model} has no part {name}; drawing a streak instead`)
+	end
+	return nil
+end
+
+-- The rope a tethered gun's projectile flies on, from `weapon` (the
+-- WeaponInstance holding it), or nil.
+local function tetherOf(weaponConfig, template: BasePart?, weapon): any
+	local speed = stat(weaponConfig, "ReturnSpeed")
+	if not speed or not template or not weapon then
+		return nil
+	end
+	local model = weapon.Model
+	local dock = model:FindFirstChild(template.Name, true)
+	local anchor = model:FindFirstChild("RopeStart", true) or model:FindFirstChild("Muzzle", true)
+	if not dock or not dock:IsA("BasePart") or not anchor or not anchor:IsA("Attachment") then
+		return nil
+	end
+	return {
+		Anchor = anchor,
+		Dock = dock,
+		Speed = speed,
+		RopeColor = stat(weaponConfig, "RopeColor"),
+		RopeWidth = stat(weaponConfig, "RopeWidth"),
+		RopeSag = stat(weaponConfig, "RopeSag"),
+		OnUpdate = function(key, paidOut: number, docked: boolean)
+			weapon.Events.Tether:Fire(key, paidOut, docked)
+		end,
+	}
+end
+
+local function spec(weaponConfig, step: number, origin: Vector3, aim: Vector3, seed: number, onContacts, weapon)
+	local template = templateOf(weaponConfig)
 	return {
 		Origin = origin,
 		Directions = Projectile.Directions(weaponConfig, aim, seed),
@@ -85,6 +146,8 @@ local function spec(weaponConfig, step: number, origin: Vector3, aim: Vector3, s
 		Color = stat(weaponConfig, "Color"),
 		Width = stat(weaponConfig, "Width"),
 		Length = stat(weaponConfig, "Length"),
+		Template = template,
+		Tether = tetherOf(weaponConfig, template, weapon),
 		OnContacts = onContacts,
 	}
 end
@@ -122,12 +185,13 @@ function Projectile.Fire(shot)
 		Seed = seed,
 	})
 
-	runner().Fire(spec(shot.Config, shot.Step, shot.Muzzle, aim, seed, shot.Report))
+	runner().Fire(spec(shot.Config, shot.Step, shot.Muzzle, aim, seed, shot.Report, shot.Weapon))
 end
 
--- Someone else's shot, drawn from `origin` (their gun's muzzle here).
-function Projectile.Replay(weaponConfig, origin: Vector3, direction: Vector3, seed: number)
-	runner().Fire(spec(weaponConfig, 1, origin, direction, seed, nil))
+-- Someone else's shot, drawn from `origin` (their gun's muzzle here). With
+-- their WeaponInstance, a tethered one is tied to their gun.
+function Projectile.Replay(weaponConfig, origin: Vector3, direction: Vector3, seed: number, weapon)
+	runner().Fire(spec(weaponConfig, 1, origin, direction, seed, nil, weapon))
 end
 
 return Projectile

@@ -50,11 +50,73 @@ EnemyAttacksConfig.Kinds = {
 		DustColor = Color3.fromRGB(150, 130, 110),
 		DustParticles = 40,
 	},
+
+	-- Through the wind-up it leans WindupLean degrees back, throws at
+	-- LaunchTime seconds (snapping ThrowLean degrees forward and back to
+	-- standing over ThrowTime), and the projectile flies on an arc ArcHeight
+	-- studs high to land when the Windup ends.
+	Lob = {
+		LaunchTime = 0.6,
+		WindupLean = 14,
+		ThrowLean = 18,
+		ThrowTime = 0.35,
+		ArcHeight = 12,
+		ProjectileColor = Color3.fromRGB(120, 220, 60),
+		ProjectileSize = 2.2,
+		-- Sound names are under SoundService.SFX ("Folder/Name" works).
+		ThrowSound = "Slide",
+		-- The circle where it lands, as in JumpSmash.
+		EdgeGrace = 1,
+		TelegraphColor = Color3.fromRGB(110, 230, 50),
+		TelegraphTransparency = 0.75,
+		TelegraphFillTransparency = 0.5,
+		-- On landing, for party members within ImpactRange of it; the shake
+		-- fades to nothing at ImpactRange.
+		LandSound = "Keyboard/Slime",
+		LandShake = 0.3,
+		ImpactRange = 45,
+		DustColor = Color3.fromRGB(120, 220, 60),
+		DustParticles = 30,
+	},
+
+	-- Through the wind-up it rears RearLean degrees back; HitDelay seconds
+	-- before the first hit it lurches LurchLean degrees forward over
+	-- LurchTime and sprays until its last tick (the attack's Ticks and
+	-- TickInterval), then straightens up over SettleTime. The first hit is
+	-- still at the attack's Windup.
+	Cone = {
+		RearLean = 15,
+		LurchLean = 20,
+		LurchTime = 0.12,
+		-- Seconds from the spray starting to the first damage, so the
+		-- particles are on their way when it lands. Under the attack's Windup.
+		HitDelay = 0.3,
+		SettleTime = 0.3,
+		-- A player counts as hit only this many studs inside the cone's far
+		-- edge and this many degrees inside its sides: the server sees players
+		-- a moment late.
+		EdgeGrace = 1,
+		AngleGrace = 4,
+		TelegraphColor = Color3.fromRGB(255, 50, 40),
+		TelegraphTransparency = 0.75,
+		TelegraphFillTransparency = 0.5,
+		-- The spray: particles that cross the cone in BreathLifetime seconds.
+		BreathColor = Color3.fromRGB(140, 200, 60),
+		BreathTexture = "rbxasset://textures/particles/smoke_main.dds",
+		BreathSize = 4,
+		BreathLifetime = 0.5,
+		BreathRate = 120,
+		-- For party members within ImpactRange of its mouth; the shake fades
+		-- to nothing at ImpactRange.
+		BreathSound = "Slide",
+		BreathShake = 0.25,
+		ImpactRange = 45,
+	},
 }
 
 -- The red glow an attack can show through its wind-up, building to
 -- FillTransparency at the hit, then fading over FadeTime
--- (EnemyAttacks/Common/WindupGlow; Animation and Lunge use it).
+-- (EnemyAttacks/Common/WindupGlow; Animation, Lunge, Lob and Cone use it).
 EnemyAttacksConfig.WindupGlow = {
 	Color = Color3.fromRGB(255, 40, 40),
 	FillTransparency = 0.35,

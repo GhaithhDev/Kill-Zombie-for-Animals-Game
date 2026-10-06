@@ -117,10 +117,17 @@ type ActiveAttack = {
 	Kind: any,
 	Plan: any,
 	StartAt: number,
+	-- Its first hit.
 	LandsAt: number,
-	-- LandsAt plus its Recovery.
+	-- LandsAt plus its Recovery, or its last tick if that's later.
 	EndsAt: number,
+	-- True from its first hit on.
 	Landed: boolean,
+	-- Hits still to come (its Ticks, counting down), and when the next one is.
+	TicksLeft: number,
+	NextTickAt: number,
+	-- Players it has already knocked back, so later ticks only hurt them.
+	KnockedBack: { [Player]: true },
 }
 
 -- A party member standing in the area, alive.
@@ -561,8 +568,12 @@ local function warnLeaver(encounter: Encounter, inside: { Player })
 	Notify.Send(leaver, EncounterConfig.LEAVE_WARNING.COUNTDOWN_KIND, leaveWarning(encounter, "COUNTDOWN_TEXT", seconds))
 end
 
+-- One hit of the attack: its first at LandsAt, then one per tick. The
+-- cooldown counts from the last.
 local function landAttack(enemy: Enemy, attack: ActiveAttack, context)
 	attack.Landed = true
+	attack.TicksLeft -= 1
+	attack.NextTickAt += attack.Config.TickInterval or 0
 	local config = attack.Config
 	enemy.AttackReadyAt[attack.Name] = context.Now + config.Cooldown
 
@@ -574,27 +585,32 @@ local function landAttack(enemy: Enemy, attack: ActiveAttack, context)
 		end
 		humanoid:TakeDamage(config.Damage)
 		local knockback = config.Knockback
-		if knockback then
+		if knockback and not attack.KnockedBack[player] then
+			attack.KnockedBack[player] = true
 			KnockbackService.RagdollAndKnockback(character, enemy.Position, knockback.Force, knockback.Up, knockback.Stun)
 		end
 	end
 end
 
 -- One of the enemy's attacks that's off cooldown and whose kind has a plan
--- for right now, picked at random by Weight.
+-- for right now, picked at random by Weight. An attack with Weight 0 is never
+-- picked.
 local function chooseAttack(enemy: Enemy, context): { Name: string, Plan: any }?
 	local options = {}
 	local total = 0
 	for name, config in enemy.Config.Attacks :: { [string]: EnemiesConfig.Attack } do
-		if context.Now < (enemy.AttackReadyAt[name] or enemy.HittableAt) then
+		local weight = config.Weight or 1
+		if weight <= 0 or context.Now < (enemy.AttackReadyAt[name] or enemy.HittableAt) then
 			continue
 		end
 		local plan = EnemyAttacks[config.Kind].Plan(enemy, config, context)
 		if plan then
-			local weight = config.Weight or 1
 			total += weight
 			table.insert(options, { Name = name, Plan = plan, Weight = weight })
 		end
+	end
+	if #options == 0 then
+		return nil
 	end
 
 	local roll = math.random() * total
@@ -617,16 +633,19 @@ local function startAttack(encounter: Encounter, enemy: Enemy, name: string, pla
 		Plan = plan,
 		StartAt = now,
 		LandsAt = landsAt,
-		EndsAt = landsAt + (config.Recovery or 0),
+		EndsAt = landsAt + math.max(config.Recovery or 0, EnemiesConfig.HitWindow(config)),
 		Landed = false,
+		TicksLeft = config.Ticks or 1,
+		NextTickAt = landsAt,
+		KnockedBack = {},
 	}
 	enemy.Rooted = true
 	fireViewers(encounter, RemoteConfig.Combat.EnemyAttack.Name, encounter.Id, enemy.Id, name, now, landsAt, plan)
 end
 
--- Moves every attack along: its kind's Step until the hit, the hit when it's
--- due, and the end after Recovery. An enemy not attacking starts one if it
--- can.
+-- Moves every attack along: its kind's Step until it ends, each hit (or tick)
+-- when it's due, and the end after Recovery. An enemy not attacking starts
+-- one if it can.
 local function tickAttacks(encounter: Encounter, moving: { Enemy }, context)
 	for _, enemy in moving do
 		if not enemy.Alive or not enemy.Config.Attacks then
@@ -641,15 +660,14 @@ local function tickAttacks(encounter: Encounter, moving: { Enemy }, context)
 			continue
 		end
 
-		if not attack.Landed then
-			if attack.Kind.Step then
-				attack.Kind.Step(enemy, attack, context.Now)
-			end
-			if context.Now >= attack.LandsAt then
-				landAttack(enemy, attack, context)
-			end
+		if attack.Kind.Step then
+			attack.Kind.Step(enemy, attack, context.Now)
 		end
-		if attack.Landed and context.Now >= attack.EndsAt then
+		-- Ticks shorter than the server's own tick can be due together.
+		while attack.TicksLeft > 0 and context.Now >= attack.NextTickAt do
+			landAttack(enemy, attack, context)
+		end
+		if attack.TicksLeft == 0 and context.Now >= attack.EndsAt then
 			enemy.Attack = nil
 			enemy.Rooted = false
 		end
@@ -872,6 +890,9 @@ local function copy(encounter: Encounter, partyId: number)
 		duplicate.Id = nextEnemyId
 		-- Its own attack state, not the original's.
 		duplicate.Attack = if enemy.Attack then table.clone(enemy.Attack) else nil
+		if duplicate.Attack then
+			duplicate.Attack.KnockedBack = table.clone(duplicate.Attack.KnockedBack)
+		end
 		duplicate.AttackReadyAt = table.clone(enemy.AttackReadyAt)
 		duplicate.Encounter = clone
 		clone.Enemies[duplicate.Id] = duplicate

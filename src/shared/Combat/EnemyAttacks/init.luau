@@ -8,8 +8,8 @@
 
 	EncounterService runs what every attack has in common on the server:
 	picking one (by Weight among those off cooldown whose Plan says go),
-	stopping the enemy, timing the hit (Windup), dealing Damage and
-	Knockback, Recovery and Cooldown. EncounterContext tells each kind when to
+	stopping the enemy, timing the hit (Windup, and Ticks every TickInterval
+	after it), dealing Damage and Knockback, Recovery and Cooldown. EncounterContext tells each kind when to
 	draw. A kind only does what's its own:
 
 	Server
@@ -17,9 +17,12 @@
 	      Whether it can start now, and what at: nil for no. The plan is kept
 	      for the attack and sent to every party member's client.
 	  Hits(enemy, attack, context) -> { Player }
-	      Who the hit lands on, when it lands.
+	      Who the hit lands on, when it lands; for an attack with Ticks, called
+	      again on every tick.
 	  Step(enemy, attack, now)       optional
-	      Moves the enemy (enemy.Position) each tick until the hit lands.
+	      Moves or turns the enemy (enemy.Position, enemy.Facing) each tick
+	      until the attack ends, Recovery included. It runs after EnemyBrain,
+	      so what it sets is what gets sent.
 	  Validate(config, where)        optional
 	      Checks the attack's own fields when the game loads; errors on a
 	      mistake.
@@ -65,6 +68,15 @@ for enemyId, enemy in EnemiesConfig.Items do
 		for _, field in { "Damage", "Windup", "Cooldown" } do
 			if typeof(config[field]) ~= "number" then
 				error(`{where}: needs a {field}`)
+			end
+		end
+		local ticks = config.Ticks
+		if ticks ~= nil then
+			if typeof(ticks) ~= "number" or ticks < 1 or ticks % 1 ~= 0 then
+				error(`{where}: Ticks must be a whole number, at least 1`)
+			end
+			if ticks > 1 and (typeof(config.TickInterval) ~= "number" or config.TickInterval <= 0) then
+				error(`{where}: an attack with Ticks needs a TickInterval above 0`)
 			end
 		end
 		if kind.Validate then

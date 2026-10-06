@@ -5,6 +5,9 @@ zombies in areas, open a reward cage to win an animal, and place animals in thei
 Cash. Rojo serves this repo to the Studio place "Kill Zombie for Animals". Simplicity and
 satisfying juice come first.
 
+`GDD.md` is the design plan: the 10 areas, 12 bosses and their attacks, and the 20-weapon ladder.
+Build new bosses, attacks and weapons from it; this file describes what is already built.
+
 The Steal an Egg systems are gone: eggs, egg guards, the night event (nest reset), bats, the
 treadmill and every Speed stat, pass, pack, boost and reward, the UFO event and the egg tutorial.
 What remains of the template: bases and base upgrades, animals in the base, selling, gifting, the
@@ -33,8 +36,9 @@ the shop and the admin panel.
   `UnreliableEvent`. `RemotesService` creates them; use `Net:RemoteEvent(name)`, `Net:Connect` and
   `Net:UnreliableRemoteEvent`.
 - Toasts: `Notify.Send(player, "info" | "success" | "error", text)` (server only).
-- Sounds: names under `SoundService.SFX`. In combat code use `JuiceDirector.PlaySound(name)`;
-  elsewhere use `SoundController.PlayLocalSound(SFX[name])`.
+- Sounds: names or `"Folder/Name"` paths under `SoundService.SFX`, or `{ Path, StartAt }` to
+  start part way in. In combat code use `JuiceDirector.PlaySound(sound)`; elsewhere use
+  `SoundController.PlayLocalSound(sound)` (which also takes a Sound instance).
 - Panels in `Main.Frames.<Name>` open and close through
   `PopupController.Register(frame, closeButton, icon)` and `PopupController.Open/Close`. Frame
   attributes `NoBlur`, `KeepHUD` and `NoSound` change that behaviour.
@@ -77,6 +81,10 @@ the shop and the admin panel.
       `ProjectileSpeed`, strays up to `Spread` degrees, and flies `Range` + its `ExtraDistance`.
     - A gun's `Projectile` entry overrides any of `CombatConfig.PROJECTILE`: `HitRadius`,
       `ExtraDistance`, `Color`, `Width`, `Length` (read through `WeaponsConfig.GetProjectileStat`).
+      Its `Part` (no default) names a part of the gun's model that flies instead of the neon
+      streak, front (+Y face) first: the Harpoon Gun's harpoon. `ReturnSpeed` (no default) tethers it:
+      a rope (a Beam, `RopeColor`/`RopeWidth`/`RopeSag`) from the gun's `RopeStart` attachment
+      reels it back once it stops, onto the gun's own copy of the part.
     - Animations: `EquipAnimation` is the hold pose and `SwingAnimations` plays on every shot. A
       hold pose that raises the arm turns the gun with the hand; set the gun's `Grip` to point it
       forward again. Weapon animation names are checked against `AnimationsConfig` at load.
@@ -90,7 +98,9 @@ the shop and the admin panel.
       A projectile is gone at the first thing that stops it: its last target, an enemy body that
       can't be hit (dying, or still rising), or the world (a thin ray against colliding,
       queryable, visible parts and terrain; characters ignored). It flies on through the body of an
-      enemy it already struck, even one that hit killed.
+      enemy it already struck, even one that hit killed. A tethered one isn't gone there: it's
+      reeled back to the gun, nothing stopping it, striking what it passes on a second pass. The
+      weapon's `Tether` event follows it out and back.
     - Aim: at the auto-target's centre. Holding the left mouse, or tapping the screen
       (`TAP_FIRE_TIME`), turns the character to that point and shoots there, ahead of auto-target.
       R2 and the mobile Attack button shoot where the character faces. Melee ignores clicks for aim.
@@ -99,8 +109,11 @@ the shop and the admin panel.
     - Teammates' shots: `ShotService` relays each counted shot (`Combat.ShotFired`) to the
       shooter's party and fellow world boss fighters. `RemoteWeaponsController` draws it from that
       gun's muzzle with the same seed, so the pellets match.
-- **Chains:** `ChainAttack = true` (only the Katana chains; guns can't). `SwingAnimations` sets the
-  chain length, and every stat in `PER_STEP_STATS` may be a per-step table.
+- **Chains:** `ChainAttack = true` (the Katana and Greatsword chain; guns can't). `SwingAnimations`
+  sets the chain length, and every stat in `PER_STEP_STATS` may be a per-step table.
+- **Animation speed:** any `SwingAnimations` entry can be `{ Name = key, Speed = n }`
+  (`WeaponStats.AnimationOf`); hit-stop resumes the swing at that speed. `HitTime` and `Cooldown`
+  are real seconds, so scale them with it (the Greatsword plays at 2 with halved HitTimes).
 - **Juice:** components in `Combat/Juice/Components` listen to `WeaponInstance` events.
   `JuiceDirector` owns screen shake, the camera push (`Push`, moving the camera along its look
   direction; field of view belongs to `ZoomController`), hit-stop (`Frozen` signal), slow motion,
@@ -126,16 +139,18 @@ the shop and the admin panel.
     caller keeps up to date and a flash that fades on its own over it. Never add another
     Highlight to an enemy or character, or it will hide these.
   - Gun juice: `MuzzleFlash`, `Recoil` (moves the hand weld on each client), `ImpactBurst` (at
-    `hit.Contact`) and `BarrelSpin`.
+    `hit.Contact`), `BarrelSpin` and `HarpoonReel` (on `Tether`: hides the gun's harpoon until the flying
+    one docks, and turns the reel with the rope).
   - One hit per target per attack (or per frame, for a gun) carries `Count`, the pellets in it.
 - **Server checks (`WeaponValidator`):**
   - Every attack is a shot: it checks replays, the equipped weapon, `EQUIP_DELAY`, the chain step and
     a fire budget per player.
   - A melee swing is checked when its hit record arrives (`Accept`). A gun announces each shot as it
     fires (`Combat.Shot` → `ShotService` → `OpenShot`); its hit records come later, maybe several
-    with the same Seq, and `Accept` matches them to the open shot until it expires (flight time +
-    `SHOT_HIT_GRACE`).
-  - `shot:Claim(target)` caps hits at `Pellets` per target and `Pellets × MaxTargets` in all.
+    with the same Seq, and `Accept` matches them to the open shot until it expires (flight time,
+    out and back if tethered, + `SHOT_HIT_GRACE`).
+  - `shot:Claim(target)` caps hits at `Pellets` per target and `Pellets × MaxTargets` in all, both
+    times the fire mode's `Passes` (2 for a tethered projectile, which hits again on the way back).
   - Reach is the fire mode's `Reach` plus the fight's `RANGE_TOLERANCE`, measured from where the
     attacker stood when the shot was accepted.
   - `DamageMath.Compute` is the only place damage is calculated, on both client and server.
@@ -227,17 +242,38 @@ Buying better weapons is the main progression.
 - **Enemies hit back (`Combat/EnemyAttacks`, `EnemyAttacksConfig`):** each enemy's `Attacks` (by
   name) name a `Kind`, a module in `Shared.Combat.EnemyAttacks` holding both halves of that attack
   (its header documents the interface). `Common/` holds helpers kinds share and isn't a kind:
-  `Melee` (server: nearest member within `Range` of the edge, still in `Range` at the hit) and
-  `WindupGlow` (client: red glow through the wind-up, the glow layer of the model's `Tint`). Kinds: `Animation` (Melee + plays the
-  attack's `Animation`; `Windup` = seconds from the animation's start to its impact), `Lunge`
-  (Melee + leans back, then lunges), `JumpSmash` (leaps at a member within `MaxDistance`, hits
-  everyone within `Radius` of the landing spot; a ground circle fills as it lands; no glow).
+  - Server: `Melee` (nearest member within `Range` of the edge, still in `Range` at the hit).
+  - Client:
+    - `WindupGlow`: red glow through the wind-up, the glow layer of the model's `Tint`.
+    - `GroundCircle` and `GroundSector`: ground telegraphs, a circle and a cone, each with a fill
+      that grows by server time.
+    - `Impact`: a landing burst, plus shake and sound scaled by distance.
+    - `Lean`: a whole-body pose over the feet.
+    - `Mouth`: where it spits or breathes from (a `Mouth` Attachment, else the Head).
+
+  Kinds:
+  - `Animation`: Melee, and plays the attack's `Animation`; `Windup` = seconds from the
+    animation's start to its impact.
+  - `Lunge`: Melee; leans back, then lunges.
+  - `JumpSmash`: leaps at a member within `MaxDistance` and hits everyone within `Radius` of the
+    landing spot; a ground circle fills as it lands; no glow.
+  - `Lob`: throws a projectile on an arc at a member between `MinDistance` and `MaxDistance` and
+    hits everyone within `Radius` of where it lands; a ground circle shows the spot; it throws at
+    `LaunchTime` and the projectile lands at `Windup`.
+  - `Cone`: locks onto the nearest member within `Range` of its edge and hits everyone in the
+    `Angle`-wide cone toward them; a ground sector fills, then a particle spray. The spray
+    starts `HitDelay` before the first hit (which stays at `Windup`), lasts until the last tick,
+    and follows the mouth as it lurches. It faces the cone until the attack ends.
   - **Shared parts:** `EncounterService.tickAttacks` does everything the kinds share. An enemy picks
     an attack that's off cooldown and whose kind's `Plan` says go (by `Weight`), stops (`Rooted`, so
     `EnemyBrain` doesn't walk it), and the `EnemyAttack` remote sends the name, times and plan to
-    the party. Each tick the kind's optional `Step` can move it. At `Windup` the kind's `Hits`
-    picks the victims, who take `Damage` and `Knockback` (`KnockbackService`). It walks again after
-    `Recovery` and can reuse the attack after `Cooldown`.
+    the party. Each tick until the attack ends (`Recovery` included), the kind's optional `Step`
+    can move or turn it (`Position`, `Facing`); it runs after `EnemyBrain`, so it wins. At `Windup` the kind's `Hits`
+    picks the victims, who take `Damage` and `Knockback` (`KnockbackService`).
+  - **Damage over time:** an attack with `Ticks` (and `TickInterval`) hits that many times, from
+    `Windup` on. `Damage` is per tick, and each tick calls `Hits` again, so someone who walks in late
+    is hurt. Knockback lands only on a player's first tick. It walks again after `Recovery` (or its
+    last tick, if later) and can reuse the attack `Cooldown` after its last hit.
   - **Client:** `EncounterContext` calls the kind's `Draw` every frame on the render clock.
   - **Config:** gameplay numbers go on the enemy's attack. Look values come from
     `EnemyAttacksConfig.Kinds.<Kind>`, and an attack overrides them by setting the same field
@@ -429,6 +465,10 @@ DataModel) and rebuilds `ServerStorage.GunAnimations`. Its header documents the 
 - **Balance is placeholder:** the boss takes about a minute solo. The world boss interval
   (`MIN/MAX_INTERVAL` = 5–10s) is set for testing.
 - **Overlap:** the world boss leaderboard overlaps the right-side icons.
+- **Bosses built so far:** Zombie Brute (Green Fields) and Bog Bloater (Wet Lands, GDD boss 2).
+  `Assets.Enemies.BogBloater` is a placeholder: a recolored copy of `ZombieBoss` with a belly,
+  frogs and a `Mouth` Attachment. Wet Lands' waves reuse Green Fields' zombies until it gets its
+  own. Sand Lands still points at the missing `TestZombie`/`TestZombieBoss`.
 - **Guns are placeholders:** the four gun models are simple parts and their sounds reuse existing
   SFX (set in `WeaponsConfig`). Guns have no animations; the arm hangs and the gun points forward.
 - **Projectiles** aim at where an enemy is drawn now, with no lead, so a fast enemy far away can be

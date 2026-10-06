@@ -16,6 +16,18 @@ export type ProjectileStats = {
 	Color: Color3?,
 	Width: number?,
 	Length: number?,
+	-- A part of the gun's model (by name) that flies instead of the streak,
+	-- front (its +Y face) first: the Harpoon Gun's harpoon. No default.
+	Part: string?,
+	-- Studs per second it's reeled back to the gun on a rope once it stops
+	-- (at a wall, its last target, or the end of its flight), hitting what it
+	-- passes again on the way. No default: without it, it isn't tethered.
+	-- With a Part, it docks back onto that part of the gun.
+	ReturnSpeed: number?,
+	-- The rope (see CombatConfig.PROJECTILE ROPE_*).
+	RopeColor: Color3?,
+	RopeWidth: number?,
+	RopeSag: number?,
 }
 
 export type Juice = {
@@ -32,6 +44,12 @@ export type PerStep<T> = T | { T }
 -- A name, or a table of names one is picked from at random each time (never
 -- the same one twice in a row).
 export type Variants = string | { string }
+
+-- An AnimationsConfig key, or one with the speed to play it at (2 plays it in
+-- half the time). Speed only changes the animation: HitTime and Cooldown are
+-- real seconds, so scale them with it.
+export type AnimationVariant = string | { Name: string, Speed: number? }
+export type AnimationVariants = AnimationVariant | { AnimationVariant }
 
 export type Weapon = {
 	Name: string,
@@ -97,8 +115,8 @@ export type Weapon = {
 	-- AnimationsConfig keys, played on every swing; on a gun, on every shot
 	-- (its shoot animation). Without ChainAttack a table is a set of random
 	-- variants; with it, each entry is one chain step (and can itself be a
-	-- table of variants).
-	SwingAnimations: (Variants | { Variants })?,
+	-- table of variants). Any animation can be { Name = key, Speed = n }.
+	SwingAnimations: (AnimationVariants | { AnimationVariants })?,
 	-- Sound names (or "Folder/Name" paths) under SoundService.SFX, following
 	-- the same rules as SwingAnimations. On a chain, a list shorter than the
 	-- chain wraps around. SwingSounds play on the swing (a gun's shot);
@@ -119,7 +137,7 @@ export type Weapon = {
 -- The ladder, each weapon for its Price (the first is everyone's from the
 -- start). The shop frame offers the next one in this order; the pads sell any
 -- of them. Lists every weapon exactly once.
-WeaponsConfig.Order = { "Sword", "Katana", "Greatsword", "Pistol", "Rifle", "Shotgun", "Minigun" }
+WeaponsConfig.Order = { "Sword", "Katana", "Greatsword", "Pistol", "Rifle", "Shotgun", "Minigun", "HarpoonGun" }
 
 WeaponsConfig.Items = {
 	Sword = {
@@ -166,7 +184,7 @@ WeaponsConfig.Items = {
 		SwingAnimations = { "KatanaSwing1", "KatanaSwing2"},
 		SwingSounds = { "KatanaSlash1", "KatanaSlash1" },
 		ImpactSounds = { "KatanaSlash2", "KatanaSlash2"},
-		EquipAnimation = "KatanaIdle",
+		EquipAnimation = "KatanaHold",
 		Juice = {
 			{ Component = "SwingTrail", Color = Color3.fromRGB(255, 120, 160), Lifetime = 0.1 },
 			{ Component = "HitFlash" },
@@ -184,17 +202,22 @@ WeaponsConfig.Items = {
 		Price = 25_000,
 		Model = "Greatsword",
 		FireMode = "Melee",
+		ChainAttack = true,
 		Damage = 60,
-		Cooldown = 1.1,
-		HitTime = 0.3,
+		Cooldown = { 0.55, 0.55, 0.8 },
+		HitTime = { 0.15, 0.15, 0.225 },
 		Range = 8,
 		Hitbox = Vector3.new(11, 7, 9),
 		HitboxOffset = 4.5,
 		MaxTargets = 6,
-		SwingAnimations = "BatSwing",
+		SwingAnimations = {
+			{ Name = "GreatSwordSwing1", Speed = 2 },
+			{ Name = "GreatSwordSwing2", Speed = 2 },
+			{ Name = "GreatSwordSwing3", Speed = 2 },
+		},
 		SwingSounds = "Slide",
 		ImpactSounds = "GroundSmash",
-		EquipAnimation = nil,
+		EquipAnimation = "GreatSwordHold",
 		Juice = {
 			{ Component = "SwingTrail", Color = Color3.fromRGB(255, 170, 60), Lifetime = 0.22 },
 			{ Component = "HitFlash" },
@@ -327,12 +350,12 @@ WeaponsConfig.Items = {
 		Projectile = { Width = 0.15 },
 		EquipAnimation = "MiniGunHold",
 		SwingAnimations = "MiniGunShoot",
-		SwingSounds = "Click",
-		ImpactSounds = "FlashRed",
+		SwingSounds = "Firearms/Minigun/MinigunShoot",
+		ImpactSounds = "",
 		Juice = {
 			{ Component = "MuzzleFlash", Size = 1 },
 			{ Component = "Recoil", Distance = 0.12, Angle = 3, Time = 0.06 },
-			{ Component = "BarrelSpin", Speed = 25, Sound = "SpeedBoost" },
+			{ Component = "BarrelSpin", Speed = 25, Sound = "Firearms/Minigun/MinigunWindup", EndSound = {Path = "Firearms/Minigun/MinigunWinddown", StartAt = .4} },
 			{ Component = "ImpactBurst", Count = 3 },
 			{ Component = "HitFlash" },
 			{ Component = "HitReaction", Strength = 0.6 },
@@ -340,6 +363,45 @@ WeaponsConfig.Items = {
 			{ Component = "Knockback", Force = 3 },
 			{ Component = "ScreenShake", On = "Fired", Strength = 0.025 },
 			{ Component = "DeathPop" },
+		},
+	},
+
+	-- Ocean Depths. Its shot is the harpoon itself (Projectile Part) on a rope,
+	-- reeled back in to dock on the gun (ReturnSpeed), and it hits on the way
+	-- back too. HarpoonReel hides the one on the gun meanwhile and turns the
+	-- reel. Placeholder hold and shoot animations (the Rifle's) and sounds.
+	HarpoonGun = {
+		Name = "Harpoon Gun",
+		Price = 2_000_000_000,
+		Model = "HarpoonGun",
+		FireMode = "Projectile",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
+		Damage = 120,
+		Cooldown = 1.2,
+		HitTime = 0,
+		Range = 60,
+		-- Passes through every enemy in its line.
+		MaxTargets = 50,
+		ProjectileSpeed = 150,
+		Spread = 0,
+		-- Out and back from full range: 66/150 + 66/140 = 0.91 s, inside the
+		-- Cooldown, so it's docked before the next shot.
+		Projectile = { Part = "Harpoon", ReturnSpeed = 140 },
+		EquipAnimation = "RifleHold",
+		SwingAnimations = "RifleShoot",
+		SwingSounds = "Slide",
+		ImpactSounds = "SlashHit2",
+		Juice = {
+			{ Component = "HarpoonReel" },
+			{ Component = "Recoil", Distance = 0.5, Angle = 12, Time = 0.2 },
+			{ Component = "ImpactBurst", Count = 6 },
+			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 1.2 },
+			{ Component = "DamageNumbers" },
+			{ Component = "Knockback", Force = 8 },
+			{ Component = "ScreenShake", On = "Fired", Strength = 0.12 },
+			{ Component = "HitStop", On = "Kill", Duration = 0.04 },
+			{ Component = "DeathPop", FlingChance = 0.6 },
 		},
 	},
 } :: { [string]: Weapon }
@@ -353,52 +415,64 @@ local REQUIRED_BY_FIRE_MODE = {
 	Projectile = { "ProjectileSpeed" },
 }
 
--- Each ProjectileStats field, the CombatConfig.PROJECTILE value it overrides,
--- and its type.
+-- Each ProjectileStats field, the CombatConfig.PROJECTILE value it overrides
+-- (if any), and its type.
 local PROJECTILE_STATS = {
 	HitRadius = { Default = "HIT_RADIUS", Type = "number" },
 	ExtraDistance = { Default = "EXTRA_DISTANCE", Type = "number" },
 	Color = { Default = "COLOR", Type = "Color3" },
 	Width = { Default = "WIDTH", Type = "number" },
 	Length = { Default = "LENGTH", Type = "number" },
+	Part = { Type = "string" },
+	ReturnSpeed = { Type = "number" },
+	RopeColor = { Default = "ROPE_COLOR", Type = "Color3" },
+	RopeWidth = { Default = "ROPE_WIDTH", Type = "number" },
+	RopeSag = { Default = "ROPE_SAG", Type = "number" },
 }
 
 -- A gun's projectile value: its own (Projectile entry), else
--- CombatConfig.PROJECTILE's.
+-- CombatConfig.PROJECTILE's (nil for a field without one).
 function WeaponsConfig.GetProjectileStat(weapon: Weapon, field: string): any
 	local own = weapon.Projectile and (weapon.Projectile :: any)[field]
 	if own ~= nil then
 		return own
 	end
-	return CombatConfig.PROJECTILE[PROJECTILE_STATS[field].Default]
+	local default = PROJECTILE_STATS[field].Default
+	return if default then CombatConfig.PROJECTILE[default] else nil
 end
 
--- Every AnimationsConfig key a weapon names, however its Variants nest.
-local function animationNames(weapon: Weapon): { string }
-	local names = {}
+-- Every animation a weapon names, however its Variants nest, as { Name, Speed }.
+local function animations(weapon: Weapon): { { Name: string, Speed: any } }
+	local found = {}
 	local function add(value: any)
-		if typeof(value) == "table" then
+		if typeof(value) == "string" then
+			table.insert(found, { Name = value })
+		elseif typeof(value) == "table" and value.Name ~= nil then
+			table.insert(found, value)
+		elseif typeof(value) == "table" then
 			for _, entry in value do
 				add(entry)
 			end
-		elseif typeof(value) == "string" then
-			table.insert(names, value)
 		end
 	end
 	add(weapon.SwingAnimations)
 	add(weapon.EquipAnimation)
-	return names
+	return found
 end
 
 -- A per-step table that doesn't match the chain is a config mistake, and
 -- guessing (wrapping, or reusing the last entry) would silently change damage,
 -- so it stops the game from loading instead. So does a weapon missing what
 -- its fire mode needs, a misspelt Projectile field, or an animation name that
--- isn't in AnimationsConfig (it would just never play).
+-- isn't in AnimationsConfig (it would just never play) or has a bad Speed.
 for id, weapon in WeaponsConfig.Items do
-	for _, name in animationNames(weapon) do
-		if not AnimationsConfig[name] then
-			error(`WeaponsConfig.{id}: animation "{name}" isn't in AnimationsConfig`)
+	for _, animation in animations(weapon) do
+		if not AnimationsConfig[animation.Name] then
+			error(`WeaponsConfig.{id}: animation "{animation.Name}" isn't in AnimationsConfig`)
+		end
+		local speed = animation.Speed
+		if speed ~= nil and (typeof(speed) ~= "number" or speed <= 0) then
+			error(`WeaponsConfig.{id}: animation "{animation.Name}" has Speed {speed}; it must be a number above 0`)
 		end
 	end
 	if weapon.Projectile ~= nil then

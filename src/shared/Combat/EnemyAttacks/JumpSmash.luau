@@ -12,18 +12,15 @@
 	EnemyAttacksConfig.Kinds.JumpSmash.
 ]]
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
 
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
-local Effects = require(script.Parent.Parent.Juice.Effects)
 local EnemyBrain = require(script.Parent.Parent.EnemyBrain)
-local JuiceDirector = require(script.Parent.Parent.Juice.JuiceDirector)
+local GroundCircle = require(script.Parent.Common.GroundCircle)
+local Impact = require(script.Parent.Common.Impact)
 
 local FLAT = Vector3.new(1, 0, 1)
-local DISC_THICKNESS = 0.2
 
 local get = EnemyAttacksConfig.Get
 
@@ -66,6 +63,10 @@ local function leavesAt(attack): number
 end
 
 function JumpSmash.Step(enemy, attack, now: number)
+	-- Once down, hits can shove it again.
+	if attack.Landed then
+		return
+	end
 	local plan = attack.Plan
 	local leave = leavesAt(attack)
 	local alpha = math.clamp((now - leave) / (attack.LandsAt - leave), 0, 1)
@@ -93,66 +94,23 @@ end
 -- Client
 ------------------------------------------------------------------------
 
-local function disc(config, transparency: number): BasePart
-	local part = Instance.new("Part")
-	part.Name = "JumpSmashTelegraph"
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.Material = Enum.Material.Neon
-	part.Shape = Enum.PartType.Cylinder
-	part.Color = get(config, "TelegraphColor")
-	part.Transparency = transparency
-	part.Parent = Workspace
-	return part
-end
-
--- A flat cylinder's circle lies in its local Y/Z plane, so it's turned onto
--- its side.
-local function placeDisc(part: BasePart, ground: Vector3, diameter: number, lift: number)
-	part.Size = Vector3.new(DISC_THICKNESS, diameter, diameter)
-	part.CFrame = CFrame.new(ground + Vector3.new(0, lift, 0)) * CFrame.Angles(0, 0, math.pi / 2)
-end
-
 local function removeTelegraph(state)
-	if state.Ring then
-		state.Ring:Destroy()
-		state.Fill:Destroy()
-		state.Ring, state.Fill = nil, nil
-	end
-end
-
-local function land(enemy, attack)
-	local config = attack.Config
-	local ground = attack.State.Ground
-	Effects.Burst(ground + Vector3.new(0, 1, 0), get(config, "DustColor"), get(config, "DustParticles"))
-
-	local character = Players.LocalPlayer.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local range = get(config, "ImpactRange")
-	local distance = if root then (root.Position - ground).Magnitude else math.huge
-	if distance < range then
-		JuiceDirector.Shake(get(config, "LandShake") * (1 - distance / range))
-		JuiceDirector.PlaySound(get(config, "LandSound"))
+	if state.Circle then
+		state.Circle:Destroy()
+		state.Circle = nil
 	end
 end
 
 function JumpSmash.Draw(enemy, attack, clock: number, now: number): (CFrame?, boolean)
 	local config, plan, state = attack.Config, attack.Plan, attack.State
-	local radius = config.Radius
 
 	-- The circle goes by the server's time: it's full the moment the hit lands.
 	if not state.Ground then
 		state.Ground = Vector3.new(plan.X, enemy:GroundAt(plan.X, plan.Z), plan.Z)
-		state.Ring = disc(config, get(config, "TelegraphTransparency"))
-		state.Fill = disc(config, get(config, "TelegraphFillTransparency"))
-		placeDisc(state.Ring, state.Ground, radius * 2, 0.05)
+		state.Circle = GroundCircle.new(config, state.Ground, config.Radius)
 	end
-	if state.Fill then
-		local progress = math.clamp((now - attack.StartAt) / (attack.LandsAt - attack.StartAt), 0, 1)
-		placeDisc(state.Fill, state.Ground, math.max(radius * 2 * progress, 0.05), 0.1)
+	if state.Circle then
+		state.Circle:SetProgress((now - attack.StartAt) / (attack.LandsAt - attack.StartAt))
 	end
 
 	if clock < attack.StartAt then
@@ -173,7 +131,7 @@ function JumpSmash.Draw(enemy, attack, clock: number, now: number): (CFrame?, bo
 	if not state.Landed then
 		state.Landed = true
 		removeTelegraph(state)
-		land(enemy, attack)
+		Impact.Land(config, state.Ground)
 	end
 	local alpha = (clock - attack.LandsAt) / get(config, "LandTime")
 	if alpha >= 1 then

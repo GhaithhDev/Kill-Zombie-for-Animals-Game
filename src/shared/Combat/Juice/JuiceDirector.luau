@@ -11,7 +11,6 @@
 --//Services
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -173,37 +172,26 @@ end
 -- Sounds
 ------------------------------------------------------------------------
 
-local SFX = SoundService:WaitForChild("SFX")
+-- What SoundController.PlayLocalSound takes: a sound under SoundService.SFX
+-- by name or "Folder/Name" path, or { Path = ..., StartAt = seconds }.
+export type SoundSpec = string | { Path: string, StartAt: number? }
 
 -- Supplied by the client (SoundController.PlayLocalSound), so sounds go
 -- through the same player the SFX volume setting applies to without this
 -- shared module reaching into client code.
-local soundPlayer: ((Sound) -> Sound?)? = nil
-local warnedMissing: { [string]: true } = {}
+local soundPlayer: ((SoundSpec) -> Sound?)? = nil
 
-function JuiceDirector.SetSoundPlayer(player: (Sound) -> Sound?)
+function JuiceDirector.SetSoundPlayer(player: (SoundSpec) -> Sound?)
 	soundPlayer = player
 end
 
--- `name` is a sound under SoundService.SFX, or a "Folder/Name" path. `speed`
--- multiplies its playback speed (its pitch), before any random variation.
-function JuiceDirector.PlaySound(name: string, pitchVariation: number?, speed: number?)
-	local sound: Instance? = SFX
-	for _, part in string.split(name, "/") do
-		sound = sound and sound:FindFirstChild(part)
-	end
-	if not sound or not sound:IsA("Sound") then
-		if not warnedMissing[name] then
-			warnedMissing[name] = true
-			warn(`JuiceDirector: no sound "{name}" under SoundService.SFX`)
-		end
-		return
-	end
+-- `speed` multiplies its playback speed (its pitch), before any random variation.
+function JuiceDirector.PlaySound(spec: SoundSpec, pitchVariation: number?, speed: number?)
 	if not soundPlayer then
 		return
 	end
 
-	local playing = soundPlayer(sound)
+	local playing = soundPlayer(spec)
 	if playing and speed then
 		playing.PlaybackSpeed *= speed
 	end

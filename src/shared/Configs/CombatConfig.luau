@@ -65,6 +65,12 @@ CombatConfig.PROJECTILE = {
 	COLOR = Color3.fromRGB(255, 225, 120),
 	WIDTH = 0.2,
 	LENGTH = 2.5,
+	-- The rope a tethered projectile (a weapon's ReturnSpeed) flies on: its
+	-- colour, its width in studs, and how far it droops while paying out, as
+	-- a share of its length (it's pulled straight while reeled back in).
+	ROPE_COLOR = Color3.fromRGB(170, 140, 95),
+	ROPE_WIDTH = 0.08,
+	ROPE_SAG = 0.06,
 }
 
 -- How long after a gun's projectile could have landed (its flight time) the
@@ -78,7 +84,7 @@ CombatConfig.TAP_FIRE_TIME = 0.15
 
 -- A gun with SpinUpTime (the minigun) keeps spinning this long after it stops
 -- wanting to fire; firing again within it needs no new spin-up.
-CombatConfig.SPIN_DOWN_DELAY = 0.5
+CombatConfig.SPIN_DOWN_DELAY = 0
 
 -- Where a weapon sits in the hand, on top of the hand's RightGripAttachment.
 -- Identity holds it the way a Tool is held: weapon models are built with the

@@ -15,18 +15,31 @@ local EnemiesConfig = {}
 --                the seconds from the animation starting to its impact.
 --   Radius       JumpSmash: leaps at a player up to MaxDistance studs away and
 --   MaxDistance  hits everyone within Radius of where it lands.
+--                Lob: throws at a player between MinDistance (default 0) and
+--   MinDistance  MaxDistance studs away and hits everyone within Radius of
+--                where it lands.
+--   Range        Cone: hits everyone within Range of its edge and Angle
+--   Angle        degrees wide around the direction of the nearest player.
 --
 -- It can also override any of its kind's look values in EnemyAttacksConfig.
 export type Attack = {
 	Kind: string,
+	-- Per hit; with Ticks, per tick.
 	Damage: number,
+	-- Seconds from the attack starting to its (first) hit.
 	Windup: number,
+	-- Hits this many times (default 1), TickInterval seconds apart, from
+	-- Windup on: an attack that hurts over time, like a breath. Each tick hits
+	-- whoever its kind finds then, so walking in late still hurts. Knockback
+	-- only lands on a player's first tick.
+	Ticks: number?,
+	TickInterval: number?,
 	-- Seconds from its hit landing until this attack can start again.
 	Cooldown: number,
 	-- Seconds it stays still after the hit before walking again (default 0).
 	Recovery: number?,
 	-- When more than one attack could start, one is picked at random by
-	-- weight (default 1).
+	-- weight (default 1). 0 turns the attack off, e.g. to test the others.
 	Weight: number?,
 	-- Knocks the player down on a hit (KnockbackService): pushed away at Force,
 	-- thrown up at Up, unable to move for Stun seconds.
@@ -35,6 +48,10 @@ export type Attack = {
 	Animation: string?,
 	Radius: number?,
 	MaxDistance: number?,
+	MinDistance: number?,
+	Angle: number?,
+	-- Overrides of its kind's look values (EnemyAttacksConfig.Kinds).
+	[string]: any,
 }
 
 export type Enemy = {
@@ -124,7 +141,73 @@ EnemiesConfig.Items = {
 			},
 		},
 	},
+
+	-- Wet Lands' boss (GDD boss 2): spits at players who keep away, breathes
+	-- on those who come close, and belly flops on everyone in between.
+	BogBloater = {
+		Name = "Bog Bloater",
+		Model = "BogBloater",
+		IdleAnimation = "ZombieIdle",
+		WalkAnimation = "ZombieWalk",
+		MaxHealth = 2500,
+		WalkSpeed = 6,
+		StopDistance = 3,
+		Separation = 7,
+		-- About half the model's width.
+		Radius = 8,
+		KnockbackTaken = 0.1,
+		Attacks = {
+			AcidSpit = {
+				Kind = "Lob",
+				Damage = 18,
+				Radius = 7,
+				MinDistance = 10,
+				MaxDistance = 60,
+				Windup = 1.3,
+				Cooldown = 3.5,
+				Recovery = 0.3,
+				Weight = 2,
+			},
+			BileBreath = {
+				Kind = "Cone",
+				-- Per tick: 25 for standing in it the whole breath.
+				Damage = 5,
+				Ticks = 5,
+				TickInterval = 0.15,
+				Range = 16,
+				Angle = 70,
+				Windup = 0.9,
+				-- A little past its last tick, so it straightens up before it walks.
+				Recovery = 0.8,
+				Cooldown = 5,
+				Weight = 0,
+			},
+			BellyFlop = {
+				Kind = "JumpSmash",
+				Damage = 35,
+				Radius = 15,
+				MaxDistance = 35,
+				Windup = 1.8,
+				Cooldown = 9,
+				Recovery = 1,
+				Knockback = { Force = 80, Up = 30, Stun = 0.8 },
+				-- Slower and heavier than the Zombie Brute's.
+				CrouchTime = 0.6,
+				CrouchDepth = 1.2,
+				JumpHeight = 18,
+				LandShake = 1,
+				TelegraphColor = Color3.fromRGB(110, 230, 50),
+				DustColor = Color3.fromRGB(90, 140, 60),
+				Weight = 0,
+			},
+		},
+	},
 } :: { [string]: Enemy }
+
+-- Seconds from an attack's first hit to its last (0 for a single hit).
+function EnemiesConfig.HitWindow(attack: Attack): number
+	return ((attack.Ticks or 1) - 1) * (attack.TickInterval or 0)
+end
 
 -- A misspelt animation would leave an enemy frozen in place without a word,
 -- so it stops the game from loading instead. Attacks are checked by their

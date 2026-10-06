@@ -33,10 +33,12 @@ AreasConfig.Items = {
 	},
 	WetLands = {
 		DisplayName = "Wet Lands",
+		-- Green Fields' zombies until Wet Lands gets its own.
 		Waves = {
-			{ Enemies = { { Type = "TestZombie", Count = 6 } } },
-			{ Enemies = { { Type = "TestZombie", Count = 8 } } },
-			{ Enemies = { { Type = "TestZombie", Count = 8 } }, Boss = "TestZombieBoss" },
+			--[[{ Enemies = { { Type = "SmallZombie", Count = 2 }, { Type = "Zombie", Count = 3 } } },
+			{ Enemies = { { Type = "SmallZombie", Count = 3 }, { Type = "Zombie", Count = 4 } }, Boss = "BogBloater" },]]
+			 { Enemies = {}, Boss = "BogBloater" },
+
 		},
 	},
 	SandLands = {

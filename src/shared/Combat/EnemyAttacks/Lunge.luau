@@ -11,24 +11,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
+local Lean = require(script.Parent.Common.Lean)
 local Melee = require(script.Parent.Common.Melee)
 local WindupGlow = require(script.Parent.Common.WindupGlow)
 
 local get = EnemyAttacksConfig.Get
+local pose = Lean.Pose
 
 local Lunge = {}
 
 Lunge.Validate = Melee.Validate
 Lunge.Plan = Melee.Plan
 Lunge.Hits = Melee.Hits
-
--- Pushed `shove` studs forward and tipped `lean` degrees forward (negative is
--- back), over its feet rather than its middle.
-local function pose(enemy, shove: number, lean: number): CFrame
-	return CFrame.new(0, -enemy.HipHeight, -shove)
-		* CFrame.Angles(-math.rad(lean), 0, 0)
-		* CFrame.new(0, enemy.HipHeight, 0)
-end
 
 function Lunge.Draw(enemy, attack, clock: number): (CFrame?, boolean)
 	local glowing = WindupGlow.Update(enemy, attack, clock)

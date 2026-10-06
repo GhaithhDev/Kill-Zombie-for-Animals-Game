@@ -15,6 +15,16 @@
 	A shot without OnContacts (someone else's, drawn here) reports nothing:
 	its projectiles only stop at what they touch.
 
+	A projectile is a neon streak, or a copy of its Template (a part of the
+	gun's model, like the Harpoon Gun's harpoon) flying front first.
+
+	A tethered one (Spec.Tether, the Harpoon Gun's) flies on a rope from the
+	gun, drooping as it pays out. Where it would be gone it's reeled back in
+	instead, the rope pulled straight: dragged tail first toward the gun, it
+	docks onto the gun's own copy of its Template. Nothing stops it on the way
+	back, and it strikes what it passes again (a second pass: what it struck
+	on the way out can be struck once more). Tether.OnUpdate follows it.
+
 	Hit-stop (JuiceDirector.Frozen) holds projectiles in the air, like enemies,
 	and slow motion (JuiceDirector.TimeScale) slows them.
 ]]
@@ -33,6 +43,11 @@ local MAX_CASTS_PER_STEP = 8
 -- A world part at least this transparent (an invisible wall) doesn't stop a
 -- projectile.
 local INVISIBLE = 0.9
+-- Turns a CFrame.lookAt so a template's +Y points along it and its +Z up.
+local TEMPLATE_TURN = CFrame.Angles(-math.pi / 2, 0, 0)
+-- A rope's droop is this share of how far its Beam curve's control points sit
+-- below its ends (the middle of a cubic Bezier).
+local BEZIER_MIDDLE = 0.75
 
 export type Spec = {
 	Origin: Vector3,
@@ -45,8 +60,30 @@ export type Spec = {
 	Color: Color3,
 	Width: number,
 	Length: number,
+	-- Flown instead of the streak, copied per projectile: its front (+Y face)
+	-- at the tip, its top (+Z) up.
+	Template: BasePart?,
+	-- Ties a Template projectile to the gun on a rope, to be reeled back in.
+	Tether: Tether?,
 	-- Gets { { Target, Position } } each frame something is struck.
 	OnContacts: (({ any }) -> ())?,
+}
+
+export type Tether = {
+	-- Where the rope leaves the gun.
+	Anchor: Attachment,
+	-- The gun's own copy of the Template, where it docks (tip on tip).
+	Dock: BasePart,
+	-- Studs per second it's reeled back in.
+	Speed: number,
+	RopeColor: Color3,
+	RopeWidth: number,
+	-- How far the rope droops while it pays out, as a share of its length.
+	RopeSag: number,
+	-- Every frame it's out: the projectile's part (to tell them apart), studs
+	-- from its tip to the dock's, and whether it has docked (or was dropped,
+	-- its gun gone). Last called with docked = true.
+	OnUpdate: ((key: BasePart, paidOut: number, docked: boolean) -> ())?,
 }
 
 type Projectile = {
@@ -60,6 +97,9 @@ type Projectile = {
 	-- died of the hit.
 	StruckModels: { Instance },
 	Part: BasePart,
+	-- A tethered one: its rope, and whether it's being reeled back in.
+	Rope: Beam?,
+	Returning: boolean,
 }
 
 local Projectiles = {}
@@ -89,8 +129,14 @@ local function getFolder(): Folder
 end
 
 local function draw(projectile: Projectile)
-	-- The streak trails behind the tip, but never back past the muzzle.
 	local spec = projectile.Spec
+	if spec.Template then
+		local part = projectile.Part
+		local center = projectile.Position - projectile.Direction * (part.Size.Y / 2)
+		part.CFrame = CFrame.lookAt(center, center + projectile.Direction) * TEMPLATE_TURN
+		return
+	end
+	-- The streak trails behind the tip, but never back past the muzzle.
 	local length = math.max(math.min(spec.Length, projectile.Flown), 0.05)
 	local part = projectile.Part
 	if part.Size.Z ~= length then
@@ -100,8 +146,82 @@ local function draw(projectile: Projectile)
 	part.CFrame = CFrame.lookAt(center, center + projectile.Direction)
 end
 
+-- Where a tethered projectile's tip docks: the tip of the gun's own copy.
+local function dockTip(tether: Tether): Vector3
+	local dock = tether.Dock
+	return dock.CFrame:PointToWorldSpace(Vector3.new(0, dock.Size.Y / 2, 0))
+end
+
+local function report(projectile: Projectile, docked: boolean)
+	local tether = projectile.Spec.Tether
+	if tether and tether.OnUpdate then
+		local paidOut = if docked then 0 else (projectile.Position - dockTip(tether)).Magnitude
+		tether.OnUpdate(projectile.Part, paidOut, docked)
+	end
+end
+
+-- Turns an attachment so its X axis (the way a Beam curves from it) points
+-- along `worldAxis`, straight up or down.
+local function pointAxis(attachment: Attachment, worldAxis: Vector3)
+	local parent = attachment.Parent :: BasePart
+	local world = CFrame.fromMatrix(Vector3.zero, worldAxis, Vector3.xAxis)
+	attachment.CFrame = CFrame.new(attachment.Position) * parent.CFrame.Rotation:Inverse() * world
+end
+
+-- Droops a paying-out rope by its RopeSag: both of the Beam's control points
+-- below its ends. Reeled in, it's straight.
+local function drawRope(projectile: Projectile)
+	local rope = projectile.Rope
+	if not rope or not rope.Attachment0 or not rope.Attachment0.Parent then
+		return
+	end
+	local curve = 0
+	if not projectile.Returning then
+		local length = (rope.Attachment1.WorldPosition - rope.Attachment0.WorldPosition).Magnitude
+		curve = (projectile.Spec.Tether :: Tether).RopeSag * length / BEZIER_MIDDLE
+		pointAxis(rope.Attachment0, -Vector3.yAxis)
+		pointAxis(rope.Attachment1, Vector3.yAxis)
+	end
+	rope.CurveSize0 = curve
+	rope.CurveSize1 = curve
+end
+
+-- The rope from the gun (an attachment of its own at the Anchor's place, so
+-- each projectile has one) to the middle of the projectile's back face.
+local function tie(projectile: Projectile)
+	local tether = projectile.Spec.Tether :: Tether
+	local part = projectile.Part
+	local from = Instance.new("Attachment")
+	from.Name = "TetherRope"
+	from.CFrame = tether.Anchor.CFrame
+	from.Parent = tether.Anchor.Parent
+	local to = Instance.new("Attachment")
+	to.Name = "RopeEnd"
+	to.Position = Vector3.new(0, -part.Size.Y / 2, 0)
+	to.Parent = part
+
+	local rope = Instance.new("Beam")
+	rope.Attachment0 = from
+	rope.Attachment1 = to
+	rope.Color = ColorSequence.new(tether.RopeColor)
+	rope.Transparency = NumberSequence.new(0)
+	rope.Width0 = tether.RopeWidth
+	rope.Width1 = tether.RopeWidth
+	rope.FaceCamera = true
+	rope.LightInfluence = 1
+	rope.Segments = 10
+	rope.Parent = part
+	projectile.Rope = rope
+end
+
 local function remove(index: number)
 	local projectile = active[index]
+	if projectile.Spec.Tether then
+		report(projectile, true)
+	end
+	if projectile.Rope and projectile.Rope.Attachment0 then
+		projectile.Rope.Attachment0:Destroy()
+	end
 	projectile.Part:Destroy()
 	active[index] = active[#active]
 	active[#active] = nil
@@ -163,15 +283,17 @@ local function struckBody(projectile: Projectile, part: Instance): boolean
 end
 
 -- Moves one projectile `distance` along its path. Returns whether something
--- stopped it.
+-- stopped it. On its way back (tethered) nothing does: walls, bodies and its
+-- last target are flown through.
 local function fly(projectile: Projectile, distance: number, contacts: { [Spec]: { any } }): boolean
 	local direction = projectile.Direction
+	local returning = projectile.Returning
 	local remaining = distance
 	for _ = 1, MAX_CASTS_PER_STEP do
 		if remaining <= 0 then
 			break
 		end
-		local wall = worldStop(projectile.Position, direction * remaining)
+		local wall = if returning then nil else worldStop(projectile.Position, direction * remaining)
 		local result = Workspace:Spherecast(projectile.Position, projectile.Spec.HitRadius, direction * remaining, castParams)
 		if result and (not wall or result.Distance <= wall) then
 			advance(projectile, result.Distance)
@@ -180,13 +302,13 @@ local function fly(projectile: Projectile, distance: number, contacts: { [Spec]:
 			local part = result.Instance
 			local target = ContextRouter.TargetOf(part :: BasePart)
 			if target then
-				if not projectile.Struck[target] then
+				if not projectile.Struck[target] and projectile.HitsLeft > 0 then
 					strike(projectile, target, result.Position, contacts)
-					if projectile.HitsLeft <= 0 then
+					if projectile.HitsLeft <= 0 and not returning then
 						return true
 					end
 				end
-			elseif not struckBody(projectile, part) then
+			elseif not returning and not struckBody(projectile, part) then
 				-- A body that can't be hit (dying, or still rising) stops it.
 				return true
 			end
@@ -203,6 +325,46 @@ local function fly(projectile: Projectile, distance: number, contacts: { [Spec]:
 		end
 	end
 	advance(projectile, remaining)
+	return false
+end
+
+-- A tethered projectile, where it would be gone: reeled back from here on,
+-- on a fresh pass.
+local function startReturn(projectile: Projectile)
+	projectile.Returning = true
+	projectile.Struck = {}
+	projectile.HitsLeft = projectile.Spec.MaxTargets
+	draw(projectile)
+	drawRope(projectile)
+end
+
+-- Pulls a tethered projectile `dt` along its rope toward the gun, striking
+-- what it passes. Its tip points away from the gun (it's dragged tail
+-- first), turning to the dock's way over the last of its length. Returns
+-- whether it's back (or dropped, its gun gone).
+local function reelIn(projectile: Projectile, dt: number, contacts: { [Spec]: { any } }): boolean
+	local tether = projectile.Spec.Tether :: Tether
+	local dock = tether.Dock
+	if not dock.Parent then
+		return true
+	end
+	local toDock = dockTip(tether) - projectile.Position
+	local distance = toDock.Magnitude
+	local move = math.min(tether.Speed * dt, distance)
+	if distance > 1e-3 then
+		projectile.Direction = toDock / distance
+		fly(projectile, move, contacts)
+	end
+	local left = distance - move
+	if left <= 1e-3 then
+		return true
+	end
+
+	local part = projectile.Part
+	local length = part.Size.Y
+	local away = (CFrame.lookAt(Vector3.zero, -projectile.Direction) * TEMPLATE_TURN).Rotation
+	local rotation = away:Lerp(dock.CFrame.Rotation, math.clamp(1 - left / length, 0, 1))
+	part.CFrame = CFrame.new(projectile.Position - rotation.YVector * (length / 2)) * rotation
 	return false
 end
 
@@ -225,12 +387,27 @@ local function step(dt: number)
 	for index = #active, 1, -1 do
 		local projectile = active[index]
 		local spec = projectile.Spec
+		if projectile.Returning then
+			if reelIn(projectile, dt, contacts) then
+				remove(index)
+			else
+				report(projectile, false)
+			end
+			continue
+		end
 		local distance = math.min(spec.Speed * dt, spec.Distance - projectile.Flown)
 		local stopped = fly(projectile, distance, contacts)
 		if stopped or projectile.Flown >= spec.Distance - 1e-3 then
-			remove(index)
+			if spec.Tether then
+				startReturn(projectile)
+				report(projectile, false)
+			else
+				remove(index)
+			end
 		else
 			draw(projectile)
+			drawRope(projectile)
+			report(projectile, false)
 		end
 	end
 
@@ -274,20 +451,39 @@ local function strikeAtMuzzle(projectiles: { Projectile }, spec: Spec)
 	end
 end
 
-function Projectiles.Fire(spec: Spec)
-	local parent = getFolder()
-	local spawned = {}
-	for _, direction in spec.Directions do
-		local part = Instance.new("Part")
+local function newPart(spec: Spec): BasePart
+	local template = spec.Template
+	if template then
+		local part = template:Clone()
+		-- Free of the joints that held it to the gun.
+		for _, item in part:GetDescendants() do
+			if item:IsA("JointInstance") or item:IsA("WeldConstraint") or item:IsA("Constraint") then
+				item:Destroy()
+			end
+		end
 		part.Anchored = true
 		part.CanCollide = false
 		part.CanQuery = false
 		part.CanTouch = false
-		part.CastShadow = false
-		part.Material = Enum.Material.Neon
-		part.Color = spec.Color
-		part.Size = Vector3.new(spec.Width, spec.Width, 0.05)
+		return part
+	end
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.Neon
+	part.Color = spec.Color
+	part.Size = Vector3.new(spec.Width, spec.Width, 0.05)
+	return part
+end
 
+function Projectiles.Fire(spec: Spec)
+	local parent = getFolder()
+	local spawned = {}
+	for _, direction in spec.Directions do
+		local part = newPart(spec)
 		local projectile: Projectile = {
 			Spec = spec,
 			Position = spec.Origin,
@@ -297,15 +493,25 @@ function Projectiles.Fire(spec: Spec)
 			Struck = {},
 			StruckModels = {},
 			Part = part,
+			Returning = false,
 		}
 		draw(projectile)
 		part.Parent = parent
+		if spec.Tether then
+			tie(projectile)
+			drawRope(projectile)
+			report(projectile, false)
+		end
 		table.insert(spawned, projectile)
 	end
 
 	strikeAtMuzzle(spawned, spec)
 	for _, projectile in spawned do
 		if projectile.HitsLeft > 0 then
+			table.insert(active, projectile)
+		elseif spec.Tether then
+			-- Spent at the muzzle: straight back in.
+			startReturn(projectile)
 			table.insert(active, projectile)
 		else
 			projectile.Part:Destroy()

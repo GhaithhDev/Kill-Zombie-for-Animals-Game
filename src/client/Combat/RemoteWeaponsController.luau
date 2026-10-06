@@ -62,7 +62,9 @@ local function swingIdsFor(weaponId: string): { [string]: true }
 
 	local ids = {}
 	local function add(value: any)
-		if typeof(value) == "table" then
+		if typeof(value) == "table" and value.Name ~= nil then
+			add(value.Name) -- { Name, Speed }
+		elseif typeof(value) == "table" then
 			for _, entry in value do
 				add(entry)
 			end
@@ -216,7 +218,7 @@ local function onShotFired(data: any)
 	local attack = { ChainStep = 1 }
 	weapon.Events.Swing:Fire(attack)
 	weapon.Events.Fired:Fire(attack)
-	fireMode.Replay(weapon.Config, origin, data.Direction.Unit, data.Seed)
+	fireMode.Replay(weapon.Config, origin, data.Direction.Unit, data.Seed, weapon)
 	task.delay(CombatConfig.SWING_FOLLOW_THROUGH, function()
 		weapon.Events.SwingEnd:Fire(attack)
 	end)

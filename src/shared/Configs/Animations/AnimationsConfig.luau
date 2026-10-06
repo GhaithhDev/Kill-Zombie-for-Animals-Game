@@ -92,11 +92,19 @@ return {
 	["ShotgunHold"] = "rbxassetid://105911232114660",
 	["ShotgunShoot"] = "rbxassetid://120268736358994",
 
+	KatanaHold = "rbxassetid://97739953084237",
+	KatanaSwing1 = "rbxassetid://135350835022735",
+	KatanaSwing2 = "rbxassetid://127826090184614",
+
+	["GreatSwordHold"] = "rbxassetid://122914406914598",
+	["GreatSwordSwing1"] = "rbxassetid://139653636692107",
+	["GreatSwordSwing2"] = "rbxassetid://80893937620659",
+	["GreatSwordSwing3"] = "rbxassetid://102846521563494",
+
 	--Other animations
 	BatSwing = "rbxassetid://86249763798042", 
 	Slash1 = "rbxassetid://79542385645488",
 	Slash2 = "rbxassetid://87226383517500",
-	KatanaSwing1 = "rbxassetid://135350835022735",
-	KatanaSwing2 = "rbxassetid://127826090184614",
-	KatanaIdle = "rbxassetid://97739953084237"
+	
+	
 }
