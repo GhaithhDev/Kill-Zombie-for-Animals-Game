@@ -76,7 +76,7 @@ the shop and the admin panel.
   9. `SwingEnd` (a gun's hits can still arrive after it)
 - **Fire modes** (`Shared.Combat.FireModes`; the header of `Melee` documents the interface):
   - `Melee`: a box in front of the player at the hit moment (`Hitbox`, `HitboxOffset`, `MaxTargets`).
-  - `Projectile`, the guns (Pistol, Rifle, Shotgun, Minigun, Harpoon Gun):
+  - `Projectile`, the guns (Pistol, Submachine Gun, Rifle, Shotgun, Minigun, Harpoon Gun):
     - Each shot flies one projectile per `Pellets` from the gun's `Muzzle` attachment at
       `ProjectileSpeed`, strays up to `Spread` degrees, and flies `Range` + its `ExtraDistance`.
     - A gun's `Projectile` entry overrides any of `CombatConfig.PROJECTILE`: `HitRadius`,
@@ -134,6 +134,22 @@ the shop and the admin panel.
       push away from the blast.
     - `Combat.Shot` carries its `Landing`, which `ShotService` relays so teammates draw the same
       shell (without the ring).
+  - `Stream`, the Flamethrower and the Freeze Gun. Needs `ConeAngle`. While the trigger is held
+    it ticks every `Cooldown` (each tick is a shot), and each tick hits every target inside a flat
+    cone at once: its edge within `Range` of the HumanoidRootPart, and some of it within
+    `ConeAngle` degrees of the aim (anything within 3 studs counts at any angle), nearest first
+    and at most `MaxTargets`. It aims like a gun (auto-target, click or tap, else ahead) and
+    announces each tick (`Combat.Shot`), so the server counts its hits and teammates see the
+    spray. Its `Replay` draws nothing: the `FlameStream` juice runs on the `Fired` that comes with
+    each tick.
+  - `Beam`, the Laser Rifle. Needs `BeamWidth`. Ticks like a Stream, but each tick is a straight,
+    level beam along the aim that hits at once every target within `BeamWidth` of its line (flat,
+    to a big target's edge), out to `Range` or the first wall (the projectiles' world check,
+    `Projectiles.WorldStop`), nearest first and at most `MaxTargets`: it pierces. `Beam.EndOf`
+    gives the fire mode and the `LaserBeam` juice the same end. `SpinUpTime` spins it up first,
+    as on the Minigun (the Laser Rifle's Prongs).
+  - **Freeze** (any weapon; the Freeze Gun): `Freeze = { Share, Duration, Sound?, MeltSound? }`.
+    Its hits chill area enemies; see "Freezing" under Area fights.
 - **Chains:** `ChainAttack = true` (the Katana and Greatsword chain; guns can't). `SwingAnimations`
   sets the chain length, and every stat in `PER_STEP_STATS` may be a per-step table.
 - **Animation speed:** any `SwingAnimations` entry can be `{ Name = key, Speed = n }`
@@ -164,19 +180,33 @@ the shop and the admin panel.
     caller keeps up to date and a flash that fades on its own over it. Never add another
     Highlight to an enemy or character, or it will hide these.
   - Gun juice: `MuzzleFlash`, `Recoil` (moves the hand weld on each client), `ImpactBurst` (at
-    `hit.Contact`), `BarrelSpin`, `HarpoonReel` (on `Tether`: hides the gun's harpoon until the flying
-    one docks, and turns the reel with the rope), `DrumTurn` (the Grenade Launcher: hides the
-    grenade in the barrel as it flies and turns the drum a chamber to the next one) and `ReloadPart`
-    (hides the gun's Projectile Part, the Rocket Launcher's rocket, until it reloads). `ChargeGlow`
+    `hit.Contact`), `BarrelSpin` (turns a part's `<Part>Weld` about its axis: the Minigun's
+    `Barrels`, or the `Part` given, the Laser Rifle's `Prongs`), `HarpoonReel` (on `Tether`: hides
+    the gun's harpoon until the flying one docks, and turns the reel with the rope), `DrumTurn`
+    (the Grenade Launcher: hides the grenade in the barrel as it flies and turns the drum a
+    chamber to the next one) and `ReloadPart` (hides the gun's Projectile Part, the Rocket
+    Launcher's rocket, until it reloads). `ChargeGlow`
     swells a part and brightens its light through a charge (`Swing` to `Fired`, the Plasma
     Cannon's Core), then flashes and settles; teammates only see the flash. `MuzzleFlash`
     can flash at another attachment (`Attachment`), like the Rocket Launcher's `Backblast`.
+    `FlameStream` draws a Stream gun's spray while its ticks keep coming: from the `Muzzle` to
+    the end of its cone, level along the character's facing, with a haze, specks and a
+    flickering light. Its `Style` picks the look from its `STYLES`: `Fire` (flames, smoke rising,
+    embers) or `Snow` (the Freeze Gun: white snow, frost mist and flakes that sink). Its emitters
+    sit on an attachment in Terrain, so what's already out trails behind a moving player. Its
+    `Sound` loops meanwhile (`JuiceDirector.PlaySound` returns the playing Sound, for a caller
+    that loops or stops it). White particles need `smoke_main.dds`: `fire_main.dds` goes dark
+    brown unless it's fully light-emitting, and the explosion smoke textures barely show.
+    `LaserBeam` draws a Beam gun's beam while its ticks keep coming: a red `Beam` from the
+    `Muzzle` with a white-hot core to where `Beam.EndOf` says it stops, flickering, with sparks
+    and a light where it lands, and the gun's `Emitter` light burning brighter. Half
+    light-emitting, so the red doesn't wash out to pink against the sky.
   - One hit per target per attack (or per frame, for a gun) carries `Count`, the pellets in it.
 - **Server checks (`WeaponValidator`):**
   - Every attack is a shot: it checks replays, the equipped weapon, `EQUIP_DELAY`, the chain step and
     a fire budget per player.
   - A melee swing is checked when its hit record arrives (`Accept`). A gun announces each shot as it
-    fires (`Combat.Shot` → `ShotService` → `OpenShot`); its hit records come later, maybe several
+    fires (a Stream, each tick) (`Combat.Shot` → `ShotService` → `OpenShot`); its hit records come later, maybe several
     with the same Seq, and `Accept` matches them to the open shot until it expires (flight time,
     out and back if tethered, + `SHOT_HIT_GRACE`).
   - `shot:Claim(target)` caps hits at `Pellets` per target and `Pellets × MaxTargets` in all, both
@@ -271,6 +301,19 @@ Buying better weapons is the main progression.
   settles them, and `HitsRejected` undoes them. Teammates' hits get flash, numbers and death pop.
   Knockback is predicted locally and fades as the server's version arrives. Hit-stop freezes the
   client's render clock.
+- **Freezing (a weapon's `Freeze`, `CombatConfig.FREEZE`):** each hit from a freezing weapon adds
+  its damage to the enemy's chill; a gap over `CHILL_GAP` resets it. At `Freeze.Share` of its max
+  health it freezes for `Freeze.Duration`: `EnemyBrain` skips it (others still keep their distance),
+  it starts no attack and the one it was in the middle of is called off, and it isn't knocked
+  back. It can still be hurt. It thaws on time with no chill, so nothing stays frozen for good.
+  Bosses freeze too. The server tells viewers once (`EnemyFrozen`, with the thaw time; late
+  viewers get `FrozenUntil` with the enemy) and each client puts an `Assets.IceCrystal` around it,
+  sized from its bounding box with a square footprint (`CRYSTAL_PADDING`, `CRYSTAL_MIN_SIZE`),
+  popping out and fading on the thaw, in `Workspace.EncounterIce` where no hit can find it. Its
+  animations hold mid-pose and it takes no predicted knockback or hit lean. A frozen enemy that
+  dies shatters (a burst of `SHATTER_COLOR`). The world boss doesn't freeze.
+  `EnemyFrozen` names the weapon, whose `Freeze.Sound` plays as the enemy freezes and `MeltSound`
+  as its crystal melts (not on a shatter), for a local player within `SOUND_RANGE`.
 - **Hit checks:** the server checks each target is alive, belongs to the attacker's party, is past
   `HittableAt`, is within the weapon's reach plus `RANGE_TOLERANCE` of where the attacker stood
   (measured to its edge), and that the shot still has a hit to claim on it (see Weapons).
@@ -450,8 +493,9 @@ Buying better weapons is the main progression.
   needs a `Barrels` part held by a Weld named `BarrelsWeld`.
 - **Fire mode:** add a module under `Combat/FireModes` with `Fire(shot)` (find what was touched,
   call `shot.Report(contacts)`), `Reach(config, step)` and the `AnnouncesShots` / `AimsAtClick`
-  flags (set `AnnouncesShots` when hits arrive after the attack, and give it a `FlightTime`). List
-  its required fields in `WeaponsConfig`'s `REQUIRED_BY_FIRE_MODE`.
+  flags. Set `AnnouncesShots` when hits arrive after the attack (and give it a `FlightTime`), or
+  when teammates should see each attack (and give it a `Replay`). List its required fields in
+  `WeaponsConfig`'s `REQUIRED_BY_FIRE_MODE`.
 - **Juice:** add a component in `Juice/Components` and list it in the weapon's `Juice` table.
 
 ## Gun animations (`tools/GunPoses.luau`)
@@ -481,7 +525,7 @@ DataModel) and rebuilds `ServerStorage.GunAnimations`. Its header documents the 
 - **Battle button:** teleports the player to their best unlocked area (`AreaUnlockService.IsUnlocked`
   along `AreasConfig.Order`).
 - **More waves and spawning:** count could scale per wave by members inside when the wave spawns.
-- **Still out of scope:** other fire modes (hitscan, flamethrower), ammo and reloading, boss health
+- **Still out of scope:** other fire modes (the Tesla Gun's chain), ammo and reloading, boss health
   scaling.
 - **World boss attacks** (Swipe, Slam in `WorldBossService`) are their own system; the user chose to
   leave them off `EnemyAttacks` for now.

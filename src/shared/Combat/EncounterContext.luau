@@ -28,12 +28,21 @@
 	enemy plays its idle or walk animation as it stands or moves
 	(EnemyAnimations). Movement, reactions and corpses run on JuiceDirector's
 	time scale, so they slow down with slow motion.
+
+	An enemy the server froze (EnemyFrozen, a weapon's Freeze) stands in an
+	ice crystal (Assets.IceCrystal) that pops out around it, sized to its
+	bounding box (CombatConfig.FREEZE), with its animations held mid-pose and
+	no knockback or hit lean, until the time the server gave. Then the crystal
+	melts and it moves on; if it dies first, the crystal shatters. The weapon
+	that froze it plays its Freeze.Sound as it freezes and its MeltSound as
+	the crystal melts, for a local player within FREEZE.SOUND_RANGE.
 ]]
 
 --//Services
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
@@ -60,6 +69,8 @@ local JuiceDirector = require(script.Parent.Juice.JuiceDirector)
 local KillOrbs = require(script.Parent.Juice.KillOrbs)
 
 local EnemyModels = ReplicatedStorage.Shared.Assets.Enemies
+-- A Model whose PrimaryPart is the crystal MeshPart.
+local IceCrystal = ReplicatedStorage.Shared.Assets:FindFirstChild("IceCrystal")
 
 local ENEMY_ID_ATTRIBUTE = "EnemyId"
 local MAX_SAMPLES = 6
@@ -77,6 +88,7 @@ local FLAT = Vector3.new(1, 0, 1)
 local UP = Vector3.new(0, 1, 0)
 local JUICE = EncounterConfig.JUICE
 local REACTION = JUICE.HIT_REACTION
+local FREEZE = CombatConfig.FREEZE
 
 local localPlayer = Players.LocalPlayer
 
@@ -101,7 +113,7 @@ end
 function Enemy:GetVelocity(): Vector3
 	local samples = self.Samples
 	local count = #samples
-	if count < 2 or self.Attack then
+	if count < 2 or self.Attack or self.Iced then
 		return Vector3.zero
 	end
 	local a, b = samples[count - 1], samples[count]
@@ -114,6 +126,10 @@ end
 -- Knockback from the local player's hit, shown at once. The server applies
 -- the same shove to its own copy, and this one fades as that arrives.
 function Enemy:Push(velocity: Vector3)
+	-- Frozen in place, as the server holds it.
+	if self.Iced then
+		return
+	end
 	self.KnockVelocity += velocity * (self.Config.KnockbackTaken or 1)
 	self.KnockHoldUntil = os.clock() + EncounterConfig.KNOCKBACK_PREDICTION_HOLD
 end
@@ -121,6 +137,9 @@ end
 -- A hit from `from` for `damage`: the enemy leans away and squashes, then
 -- wobbles back (EncounterConfig.JUICE.HIT_REACTION). `strength` scales it.
 function Enemy:React(from: Vector3, damage: number, strength: number?)
+	if self.Iced then
+		return
+	end
 	local share = if self.MaxHealth > 0 then damage / self.MaxHealth else 0
 	local amount = math.clamp(share * REACTION.DAMAGE_SCALE, REACTION.MIN, REACTION.MAX) * (strength or 1)
 	local away = (self.RenderPosition - from) * FLAT
@@ -175,6 +194,11 @@ function EncounterContext.new()
 	folder.Name = "EncounterEnemies"
 	folder.Parent = Workspace
 	self.Folder = folder
+	-- Crystals sit outside the enemies' folder, so no hit ever finds one.
+	local ice = self.Trove:Add(Instance.new("Folder"))
+	ice.Name = "EncounterIce"
+	ice.Parent = Workspace
+	self.IceFolder = ice
 
 	-- RespectCanCollide keeps enemies off invisible trigger and zone parts.
 	self.GroundParams = RaycastParams.new()
@@ -224,7 +248,8 @@ function EncounterContext:_AddSample(enemy, t: number, x: number, z: number, yaw
 	end
 end
 
--- `data` comes from the server: { Id, Type, X, Z, SpawnAt, Health, MaxHealth, IsBoss }.
+-- `data` comes from the server: { Id, Type, X, Z, SpawnAt, Health, MaxHealth,
+-- IsBoss, FrozenUntil?, FrozenBy? }.
 function EncounterContext:_AddEnemy(encounterId: number, data)
 	local existing = self.Enemies[data.Id]
 	if existing then
@@ -232,6 +257,8 @@ function EncounterContext:_AddEnemy(encounterId: number, data)
 		existing.EncounterId = encounterId
 		existing.ServerHealth = data.Health
 		existing.MaxHealth = data.MaxHealth
+		existing.FrozenUntil = data.FrozenUntil or 0
+		existing.FrozenBy = data.FrozenBy
 		return
 	end
 
@@ -281,6 +308,16 @@ function EncounterContext:_AddEnemy(encounterId: number, data)
 		Speed = 0,
 		LastPosition = nil :: Vector3?,
 		CorpseThread = nil,
+		-- Frozen until this server time (EnemyFrozen), by the weapon FrozenBy
+		-- (for its sounds); Iced while it's shown frozen, in Crystal (placed at
+		-- CrystalOffset from the root) with its PausedTracks' speeds kept for
+		-- the thaw.
+		FrozenUntil = data.FrozenUntil or 0,
+		FrozenBy = data.FrozenBy :: string?,
+		Iced = false,
+		Crystal = nil :: BasePart?,
+		CrystalOffset = CFrame.identity,
+		PausedTracks = nil :: { [AnimationTrack]: number }?,
 		Context = self,
 	}, Enemy)
 	self.Enemies[data.Id] = enemy
@@ -320,8 +357,98 @@ function EncounterContext:_EndAttack(enemy)
 	end
 end
 
+-- Wraps the enemy in a crystal popping out from its middle, sized to its
+-- bounding box, and holds its animations where they are.
+function EncounterContext:_Freeze(enemy)
+	enemy.Iced = true
+	local template = IceCrystal and (IceCrystal.PrimaryPart or IceCrystal:FindFirstChildWhichIsA("BasePart"))
+	local boxCFrame, boxSize = enemy.Model:GetBoundingBox()
+	if template and boxSize.Magnitude > 0 then
+		local across = math.max(boxSize.X, boxSize.Z)
+		local size = (Vector3.new(across, boxSize.Y, across) * FREEZE.CRYSTAL_PADDING):Max(FREEZE.CRYSTAL_MIN_SIZE)
+		-- Set dressing only: nothing collides with it, hits or touches it.
+		local crystal = template:Clone()
+		crystal.Name = "IceCrystal"
+		crystal.Anchored = true
+		crystal.CanCollide = false
+		crystal.CanQuery = false
+		crystal.CanTouch = false
+		crystal.CFrame = boxCFrame
+		crystal.Size = size * FREEZE.CRYSTAL_POP_START_SCALE
+		crystal.Parent = self.IceFolder
+		local pop = TweenInfo.new(FREEZE.CRYSTAL_POP_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		TweenService:Create(crystal, pop, { Size = size }):Play()
+		enemy.Crystal = crystal
+		enemy.CrystalOffset = enemy.Root.CFrame:ToObjectSpace(boxCFrame)
+	end
+	if enemy.Animations then
+		local paused = {}
+		for _, track in enemy.Animations.Animator:GetPlayingAnimationTracks() do
+			paused[track] = track.Speed
+			track:AdjustSpeed(0)
+		end
+		enemy.PausedTracks = paused
+	end
+end
+
+-- Melts its crystal, or shatters it (a death), and lets its animations go on.
+function EncounterContext:_Thaw(enemy, shatter: boolean)
+	enemy.Iced = false
+	local crystal = enemy.Crystal
+	enemy.Crystal = nil
+	if crystal then
+		if shatter then
+			Effects.Burst(crystal.Position, FREEZE.SHATTER_COLOR, FREEZE.SHATTER_PARTICLES)
+			crystal:Destroy()
+		else
+			local fade = TweenInfo.new(FREEZE.CRYSTAL_FADE_TIME, Enum.EasingStyle.Linear)
+			TweenService:Create(crystal, fade, { Transparency = 1 }):Play()
+			task.delay(FREEZE.CRYSTAL_FADE_TIME, function()
+				crystal:Destroy()
+			end)
+		end
+	end
+	local paused = enemy.PausedTracks
+	enemy.PausedTracks = nil
+	if paused and not shatter then
+		for track, speed in paused do
+			track:AdjustSpeed(speed)
+		end
+	end
+end
+
+-- The freezing weapon's Freeze.Sound or MeltSound (`field`), for a local
+-- player near enough to hear it.
+function EncounterContext:_PlayFreezeSound(enemy, field: string)
+	local weapon = enemy.FrozenBy and WeaponsConfig.Items[enemy.FrozenBy]
+	local sound = weapon and weapon.Freeze and weapon.Freeze[field]
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if sound and root and (root.Position - enemy.RenderPosition).Magnitude <= FREEZE.SOUND_RANGE then
+		JuiceDirector.PlaySound(sound, CombatConfig.SOUND_PITCH_VARIATION)
+	end
+end
+
+-- Shows the enemy frozen while the server says it is, and keeps its crystal
+-- on it.
+function EncounterContext:_UpdateIce(enemy, now: number)
+	local frozen = now < enemy.FrozenUntil
+	if frozen and not enemy.Iced then
+		self:_Freeze(enemy)
+	elseif not frozen and enemy.Iced then
+		self:_Thaw(enemy, false)
+		self:_PlayFreezeSound(enemy, "MeltSound")
+	end
+	if enemy.Crystal then
+		enemy.Crystal.CFrame = enemy.Root.CFrame * enemy.CrystalOffset
+	end
+end
+
 function EncounterContext:_DestroyModel(enemy)
 	self:_EndAttack(enemy)
+	if enemy.Iced then
+		self:_Thaw(enemy, false)
+	end
 	if enemy.CorpseThread then
 		task.cancel(enemy.CorpseThread)
 		enemy.CorpseThread = nil
@@ -382,6 +509,9 @@ function EncounterContext:_Kill(enemy, effects: boolean, killer: Player?)
 	enemy.Alive = false
 	enemy.KnockVelocity = Vector3.zero
 	self:_EndAttack(enemy)
+	if enemy.Iced then
+		self:_Thaw(enemy, true)
+	end
 
 	local encounter = self.Encounters[enemy.EncounterId]
 	-- First, so slow motion is already on as the death effects start.
@@ -592,6 +722,21 @@ function EncounterContext:_OnAttack(encounterId: number, enemyId: number, name: 
 	}
 end
 
+function EncounterContext:_OnFrozen(encounterId: number, enemyId: number, frozenUntil: number, weaponId: string?)
+	local enemy = self.Enemies[enemyId]
+	if not enemy or enemy.EncounterId ~= encounterId or not enemy.Alive then
+		return
+	end
+	enemy.FrozenUntil = frozenUntil
+	enemy.FrozenBy = weaponId
+	-- The server called off its attack; the crystal goes on next frame.
+	self:_EndAttack(enemy)
+	enemy.KnockVelocity = Vector3.zero
+	-- Here rather than as the crystal goes on, which also happens when its
+	-- model is rebuilt mid-freeze.
+	self:_PlayFreezeSound(enemy, "Sound")
+end
+
 function EncounterContext:_OnSnapshot(packet)
 	local t, encounterId, entries = EncounterSnapshot.Decode(packet)
 	if not t or not entries then
@@ -639,6 +784,9 @@ function EncounterContext:_Listen()
 	end)
 	self.Trove:Connect(Net:RemoteEvent(combat.EnemyAttack.Name).OnClientEvent, function(encounterId, enemyId, name, startAt, landsAt, plan)
 		self:_OnAttack(encounterId, enemyId, name, startAt, landsAt, plan)
+	end)
+	self.Trove:Connect(Net:RemoteEvent(combat.EnemyFrozen.Name).OnClientEvent, function(encounterId, enemyId, frozenUntil, weaponId)
+		self:_OnFrozen(encounterId, enemyId, frozenUntil, weaponId)
 	end)
 end
 
@@ -749,7 +897,7 @@ function EncounterContext:_Draw(enemy, clock: number, now: number, dt: number, f
 	enemy.Root.CFrame = pose
 	enemy.RenderPosition = center
 
-	if enemy.Animations and not frozen and dt > 0 then
+	if enemy.Animations and not frozen and not enemy.Iced and dt > 0 then
 		-- Only moving forward counts: enemies walk the way they face, while
 		-- knockback and crowding shove them backward or sideways.
 		local last = enemy.LastPosition or position
@@ -776,6 +924,7 @@ function EncounterContext:_Step(dt: number)
 		end
 		if enemy.Root then
 			self:_Draw(enemy, clock, now, scaledDt, frozen)
+			self:_UpdateIce(enemy, now)
 		end
 	end
 

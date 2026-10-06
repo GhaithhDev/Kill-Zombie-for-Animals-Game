@@ -99,6 +99,36 @@ CombatConfig.EXPLOSIVE = {
 	RING_TRANSPARENCY = 0.35,
 }
 
+-- Freezing (a weapon's Freeze, the Freeze Gun). Its hits chill an area enemy;
+-- one chilled by the weapon's Freeze.Share of its max health without a gap
+-- longer than CHILL_GAP freezes for Freeze.Duration seconds, then thaws and
+-- starts from no chill again.
+CombatConfig.FREEZE = {
+	CHILL_GAP = 0.5,
+	-- The ice crystal (Assets.IceCrystal) clients put around a frozen enemy,
+	-- sized from its bounding box as in Build Ladder's guard freeze: Size =
+	-- box * CRYSTAL_PADDING, never under CRYSTAL_MIN_SIZE. Unlike there, the
+	-- footprint is square (X and Z both the wider of the two): the enemies
+	-- here are flat front to back (a Zombie is 4 x 5 x 1), which would make a
+	-- slab. The crystal tapers to its tip and its sides, so a wider pad keeps
+	-- arms held out inside it.
+	CRYSTAL_PADDING = Vector3.new(1.3, 1.2, 1.3),
+	CRYSTAL_MIN_SIZE = Vector3.new(3.5, 5, 3.5),
+	-- It pops out from the enemy's middle, from POP_START_SCALE of its size
+	-- with Back easing, and fades over FADE_TIME when it thaws.
+	CRYSTAL_POP_TIME = 0.35,
+	CRYSTAL_POP_START_SCALE = 0.05,
+	CRYSTAL_FADE_TIME = 0.6,
+	-- A frozen enemy that dies shatters: its crystal bursts into this many
+	-- shards of this colour.
+	SHATTER_COLOR = Color3.fromRGB(180, 230, 255),
+	SHATTER_PARTICLES = 30,
+	-- Studs from the local player's character within which the freezing
+	-- weapon's Freeze.Sound and MeltSound play, so a teammate's freeze across
+	-- the map stays quiet.
+	SOUND_RANGE = 60,
+}
+
 -- How long after a gun's projectile could have landed (its flight time) the
 -- server still counts that shot's hits: the hit report waits for the next
 -- send (HIT_FLUSH_INTERVAL) and then crosses the network.

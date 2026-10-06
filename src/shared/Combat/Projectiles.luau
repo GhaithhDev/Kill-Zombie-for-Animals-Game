@@ -27,6 +27,9 @@
 
 	Hit-stop (JuiceDirector.Frozen) holds projectiles in the air, like enemies,
 	and slow motion (JuiceDirector.TimeScale) slows them.
+
+	WorldStop gives other straight lines (FireModes/Beam's beam) the same
+	world check.
 ]]
 
 local Players = game:GetService("Players")
@@ -249,6 +252,17 @@ local function advance(projectile: Projectile, distance: number)
 	projectile.Flown += distance
 end
 
+-- The world checks leave out the hittable parts and every character.
+local function excludeFromWorld(hittable: { Instance })
+	local exclude = table.clone(hittable)
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(exclude, player.Character)
+		end
+	end
+	worldParams.FilterDescendantsInstances = exclude
+end
+
 -- How far along `travel` from `from` the world stops a projectile, if it does.
 local function worldStop(from: Vector3, travel: Vector3): number?
 	local covered = 0
@@ -375,13 +389,7 @@ local function step(dt: number)
 	dt *= JuiceDirector.TimeScale()
 	local hittable = ContextRouter.GetHittable()
 	castParams.FilterDescendantsInstances = hittable
-	local exclude = table.clone(hittable)
-	for _, player in Players:GetPlayers() do
-		if player.Character then
-			table.insert(exclude, player.Character)
-		end
-	end
-	worldParams.FilterDescendantsInstances = exclude
+	excludeFromWorld(hittable)
 
 	local contacts: { [Spec]: { any } } = {}
 	for index = #active, 1, -1 do
@@ -521,6 +529,13 @@ function Projectiles.Fire(spec: Spec)
 	if #active > 0 and not connection then
 		connection = RunService.Heartbeat:Connect(step)
 	end
+end
+
+-- How far along `travel` from `from` the world stops a straight line (a
+-- beam), if it does, by the same rules as a projectile.
+function Projectiles.WorldStop(from: Vector3, travel: Vector3): number?
+	excludeFromWorld(ContextRouter.GetHittable())
+	return worldStop(from, travel)
 end
 
 return Projectiles

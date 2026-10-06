@@ -32,10 +32,10 @@ There are 10 areas, unlocked in order: the 8 already in AreasConfig.Order plus 2
 | # | Area (id) | Undead theme | Boss | Weapons it unlocks | Animal rarities |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Green Fields (GreenFields) | Classic zombies | Zombie Brute | Sword, Katana | Common – Rare |
-| 2 | Wet Lands (WetLands) | Bog and bloated zombies | Bog Bloater | Greatsword, Pistol | Rare – Legendary |
+| 2 | Wet Lands (WetLands) | Bog and bloated zombies | Bog Bloater | Greatsword, Pistol, Submachine Gun | Rare – Legendary |
 | 3 | Sand Lands (SandLands) | Mummies | Pharaoh Mummy | Rifle, Shotgun | Epic – Cosmic |
 | 4 | Wild Woods (WildWoods) | Feral, vine-covered zombies | Zombie Bigfoot | Minigun, Sniper Rifle | Mythic – Secret |
-| 5 | Frozen Lands (FrozenLands) | Frozen walkers | Undead Yeti | War Hammer, Dual Pistols | Mythic – Secret |
+| 5 | Frozen Lands (FrozenLands) | Frozen walkers | Undead Yeti | War Hammer, Dual Pistols, Freeze Gun | Mythic – Secret |
 | 6 | Lava Lands (LavaLands) | Magma ghouls | Molten Colossus | Grenade Launcher, Flamethrower | Mythic – Secret |
 | 7 | Ocean Depths (OceanDepths) | Drowned sailors | Rotfin, the Zombie Shark | Scythe, Harpoon Gun | Mythic – Eternal |
 | 8 | Ancient Lands (AncientLands) | Skeletons | Bone Rex | Rocket Launcher, Laser Rifle | Mythic – Eternal |
@@ -237,18 +237,20 @@ The ladder grows from 7 to 20 weapons, 2 per area. Each weapon should feel diffe
 | 2 | 1 | Katana | 5K | Melee chain | Fast 2-hit combo | 25/35 dmg | Exists |
 | 3 | 2 | Greatsword | 25K | Melee | Slow cleave that flings | 60 dmg, 1.1 s, 6 targets | Exists |
 | 4 | 2 | Pistol | 100K | Projectile | First ranged weapon | 14 dmg, 0.3 s, 40 studs | Exists |
+| 4b | 2 | Submachine Gun | 200K | Projectile | First automatic (an extra, not in the original 20) | 6 dmg, 0.12 s, 35 studs, spread 3° | Exists |
 | 5 | 3 | Rifle | 350K | Projectile | Long range, pierces 2 | 33 dmg, 0.6 s, 70 studs | Exists |
 | 6 | 3 | Shotgun | 1M | Projectile | Close burst | 7 × 7 pellets, 0.85 s | Exists |
 | 7 | 4 | Minigun | 3M | Projectile | Sustained fire after spin-up | 5 dmg, 0.08 s | Exists |
 | 8 | 4 | Sniper Rifle | 8M | Projectile | Slow, heavy, pierces 5 | High damage, 1.4 s, 110 studs | Config only |
 | 9 | 5 | War Hammer | 20M | Melee | 360° slam around the player | Huge hitbox centred on the player | Config only |
 | 10 | 5 | Dual Pistols | 50M | Projectile | Fast, alternating hands | Muzzle on each hand | Small code |
+| 10b | 5 | Freeze Gun | 60M | Stream | Cone of snow that freezes what it holds (an extra, not in the original 20) | 6 dmg a tick to each enemy in an 18-stud, 44° cone, 6 targets; freezes an enemy for 3 s after 25% of its health without a break | Exists |
 | 11 | 6 | Grenade Launcher | 125M | Explosive (new) | Arcing shot, area damage | 80 dmg, 0.9 s, blast radius 8 | Exists |
-| 12 | 6 | Flamethrower | 300M | Stream (new) | Short cone, damage over time | Ticks every 0.1 s | New fire mode |
+| 12 | 6 | Flamethrower | 300M | Stream (new) | Short cone, damage over time | 10 dmg a tick (every 0.1 s) to each enemy in a 20-stud, 50° cone, 8 targets | Exists |
 | 13 | 7 | Scythe | 750M | Melee chain | 3-step chain, spin finisher | Finisher hits all around | Config and animations |
 | 14 | 7 | Harpoon Gun | 2B | Projectile | Pierces every enemy in a line, out and back | 120 dmg, 1.2 s, 60 studs, 50 targets | Exists |
 | 15 | 8 | Rocket Launcher | 5B | Explosive | Big blast, big knockback | 200 dmg, 1.6 s, blast radius 14 | Exists |
-| 16 | 8 | Laser Rifle | 12B | Beam (new) | Continuous hitscan | Ticks while held | New fire mode |
+| 16 | 8 | Laser Rifle | 12B | Beam (new) | Continuous hitscan | 15 dmg a tick (every 0.1 s) to each enemy along a 60-stud beam, pierces 5, spin-up 0.6 s | Exists |
 | 17 | 9 | Tesla Gun | 30B | Chain (new) | Hits one, arcs to 4 nearby | Damage falls off per jump | New fire mode |
 | 18 | 9 | Plasma Cannon | 75B | Explosive | Slow, huge blast | 450 dmg, 1.5 s charge, 2.2 s a shot, blast radius 18 | Exists |
 | 19 | 10 | Soul Reaper | 200B | Melee chain | Finisher sends a shockwave forward | Melee and a projectile | Small code |
@@ -257,15 +259,18 @@ The ladder grows from 7 to 20 weapons, 2 per area. Each weapon should feel diffe
 **New fire modes (4):**
 
 - **Explosive:** a projectile that arcs and deals area damage where it lands, with falloff. It's used by 4 weapons, so it comes first. Built: it leads the auto-target (nearest, as for every gun), bursts on contact or at its landing point, does full damage near the middle falling to half at the edge, and shows the shooter a ring where it will land. A straight shot (no `Gravity`) is ready for the Rocket Launcher.
-- **Stream:** a short cone that ticks damage while held (the Flamethrower).
-- **Beam:** continuous hitscan along a line (the Laser Rifle).
+- **Stream:** a short cone that ticks damage while held (the Flamethrower). Built: every tick burns each enemy in a flat cone in front of the player (its `Range` and `ConeAngle`), nearest first up to `MaxTargets`, and the flames are drawn to the cone's end.
+- **Beam:** continuous hitscan along a line (the Laser Rifle). Built: every tick hits each enemy within 1.5 studs of a level beam along the aim, out to its range or the first wall, piercing up to `MaxTargets`, after the gun spins up.
 - **Chain:** hits the auto-target, then jumps to the nearest enemies (the Tesla Gun).
 
-The repo's CLAUDE.md currently lists hitscan and flamethrowers as out of scope; this ladder brings them in. Each new fire mode also needs its WeaponValidator rules (reach, hit caps).
+Each new fire mode also needs its WeaponValidator rules (reach, hit caps).
 
 **Model effects:**
 
 - **Grenade Launcher:** the model is three parts: Body, Cylinder and Grenade. Each shot lobs the Grenade part as the shell (`Projectile = { Part = "Grenade" }`), and the `DrumTurn` Juice component hides the grenade in the barrel and turns the 6-chamber drum one chamber (60°) on its `CylinderWeld`, bringing the next grenade up.
+- **Freeze Gun:** the model is two parts, Body and Coolant (everything that glows cyan: the tank's window, the receiver's stripes, the top pipe's windows, the bands between the barrel's fins and the nozzle's face). The rig makes the Coolant Neon with a light and adds a `FrostMist` at the nozzle: a faint vapour, always on, that sinks. Its snow is `FlameStream`'s Snow style. A frozen enemy stands in an `IceCrystal` sized to it, held mid-pose, and shatters if it dies; the sizing comes from Build Ladder's guard freeze. No sound yet; its hold animation is the Rifle's for now.
+- **Laser Rifle:** the model is three parts: Body; Emitter (everything that glows laser red: the lens, the coils' bands, the receiver's stripes and lights, the cells), Neon with a light; and Prongs (the two prongs around the lens and the collar holding them), held by `ProngsWeld` on the barrel's axis. The Prongs spin up before it fires (`SpinUpTime`, `BarrelSpin` with `Part = "Prongs"`), and `LaserBeam` draws the beam from the lens and brightens the Emitter while it fires. No beam sound yet; the spin sounds and hold animation are the Minigun's and the Rifle's for now.
+- **Flamethrower:** the model is two parts, Body and Pilot (the igniter's tip under the nozzle, Neon with a light, and a small pilot flame that's always lit, added by the rig). The flames themselves are code: the `FlameStream` Juice component draws them from the `Muzzle` to the end of the cone it burns, with smoke, sparks and a flickering light, while it fires. No sound yet: `SoundService.SFX` has no fire sound; `FlameStream`'s `Sound` loops one once there is. Its hold animation is the Rifle's for now.
 - **Plasma Cannon:** the model is two parts, Body and Core (the plasma capsule in the cage on top, Neon with a light). Its 1.5 s charge is its `HitTime`; `ChargeGlow` swells the Core and brightens its light through the charge, then it flashes as the cyan plasma ball leaves. Teammates see only the flash, since other players' shots arrive already fired.
 - **Apocalypse Minigun:** the model is two parts, Body and Barrels (8 of them), laid out like the Minigun so its hold pose fits. The Barrels spin on their `BarrelsWeld` (`BarrelSpin`), and its rounds fly as small orange balls, with no landing ring at ten a second.
 - **Rocket Launcher:** the model is two parts: Body and Rocket, with a `Backblast` attachment at the open back of the blast cone. Each shot flies the Rocket straight as the shell (`Projectile = { Part = "Rocket" }`, no `Gravity`); `ReloadPart` hides the one on the launcher until it reloads, and a second `MuzzleFlash` fires out of the `Backblast`. The flying rocket trails smoke and a flame jet (the `Exhaust` attachment's emitters on the Rocket, off on the launcher).

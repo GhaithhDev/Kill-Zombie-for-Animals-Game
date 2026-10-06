@@ -38,6 +38,13 @@
 	refuses go back to the attacker in HitsRejected so their prediction can be
 	undone.
 
+	A weapon with a Freeze (the Freeze Gun) chills what it hits: an enemy that
+	takes its Freeze.Share of max health from such hits without a gap longer
+	than FREEZE.CHILL_GAP freezes for Freeze.Duration. A frozen enemy doesn't
+	move, turn, attack or get knocked back, and the attack it was in the
+	middle of is called off; it can still be hurt. Every viewer is told
+	(EnemyFrozen) and draws the ice; it thaws on time with no chill left.
+
 	When parties change (PartyService), fights follow the rules:
 	  joining     your fights come with you; one in an area your new party is
 	              already fighting in merges into theirs
@@ -59,6 +66,7 @@ local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
 local EnemiesConfig = require(ReplicatedStorage.Shared.Configs.EnemiesConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
+local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
@@ -109,6 +117,15 @@ type Enemy = {
 	-- [attack name] = when it's off cooldown (from HittableAt until used).
 	AttackReadyAt: { [string]: number },
 	Rooted: boolean,
+	-- Frozen (a weapon's Freeze) until server time FrozenUntil, by the
+	-- weapon FrozenBy (for its sounds).
+	Frozen: boolean,
+	FrozenUntil: number,
+	FrozenBy: string?,
+	-- Damage from freezing weapons in the current unbroken run, and when the
+	-- last of it landed.
+	Chill: number,
+	ChillAt: number,
 }
 
 type ActiveAttack = {
@@ -251,6 +268,8 @@ local function describeEnemy(enemy: Enemy)
 		Health = enemy.Health,
 		MaxHealth = enemy.MaxHealth,
 		IsBoss = enemy.IsBoss,
+		FrozenUntil = if enemy.Frozen then enemy.FrozenUntil else nil,
+		FrozenBy = if enemy.Frozen then enemy.FrozenBy else nil,
 	}
 end
 
@@ -446,6 +465,10 @@ local function spawnEnemies(encounter: Encounter, types: { string }, isBoss: boo
 			Attack = nil,
 			AttackReadyAt = {},
 			Rooted = false,
+			Frozen = false,
+			FrozenUntil = 0,
+			Chill = 0,
+			ChillAt = 0,
 		}
 		encounter.Enemies[enemy.Id] = enemy
 		enemies[enemy.Id] = enemy
@@ -648,7 +671,7 @@ end
 -- one if it can.
 local function tickAttacks(encounter: Encounter, moving: { Enemy }, context)
 	for _, enemy in moving do
-		if not enemy.Alive or not enemy.Config.Attacks then
+		if not enemy.Alive or enemy.Frozen or not enemy.Config.Attacks then
 			continue
 		end
 		local attack = enemy.Attack
@@ -709,6 +732,10 @@ local function tickEncounter(encounter: Encounter, dt: number)
 		if now >= enemy.SpawnAt then
 			table.insert(moving, enemy)
 		end
+		-- Viewers were told when; they thaw it on their own.
+		if enemy.Frozen and now >= enemy.FrozenUntil then
+			enemy.Frozen = false
+		end
 	end
 
 	local area = encounter.Area
@@ -759,6 +786,37 @@ local function readTargets(record: any): { number }
 		end
 	end
 	return targets
+end
+
+-- Holds the enemy still for `duration` (weapon `weaponId`'s Freeze), calling
+-- off the attack it's in the middle of, and tells every viewer.
+local function freeze(enemy: Enemy, weaponId: string, duration: number, now: number)
+	enemy.Frozen = true
+	enemy.FrozenUntil = now + duration
+	enemy.FrozenBy = weaponId
+	enemy.Chill = 0
+	enemy.Knockback = Vector3.zero
+	enemy.Attack = nil
+	enemy.Rooted = false
+	local encounter = enemy.Encounter
+	fireViewers(encounter, RemoteConfig.Combat.EnemyFrozen.Name, encounter.Id, enemy.Id, enemy.FrozenUntil, weaponId)
+end
+
+-- `damage` from a freezing weapon builds the enemy's chill; enough of it in
+-- one unbroken run freezes it.
+local function chill(enemy: Enemy, weaponId: string, damage: number, now: number)
+	local settings = WeaponsConfig.Items[weaponId].Freeze
+	if not settings or not enemy.Alive or enemy.Frozen then
+		return
+	end
+	if now - enemy.ChillAt > CombatConfig.FREEZE.CHILL_GAP then
+		enemy.Chill = 0
+	end
+	enemy.Chill += damage
+	enemy.ChillAt = now
+	if enemy.Chill >= enemy.MaxHealth * settings.Share then
+		freeze(enemy, weaponId, settings.Duration, now)
+	end
 end
 
 local function kill(enemy: Enemy)
@@ -839,15 +897,18 @@ local function onHits(player: Player, records: any)
 				then DamageMath.Scaled(weaponConfig, step, fireMode.Falloff(weaponConfig, fromBlast))
 				else fullDamage
 			enemy.Health -= damage
-			-- Shoved away from the attacker, or from the blast.
+			-- Shoved away from the attacker, or from the blast; a frozen one
+			-- stays put.
 			local away = (enemy.Position - (blast or root.Position)) * FLAT
-			if force > 0 and away.Magnitude > 0.01 then
+			if force > 0 and away.Magnitude > 0.01 and not enemy.Frozen then
 				enemy.Knockback += away.Unit * force * (enemy.Config.KnockbackTaken or 1)
 			end
 
 			local encounter = enemy.Encounter
 			if enemy.Health <= 0 then
 				kill(enemy)
+			else
+				chill(enemy, shot.WeaponId, damage, now)
 			end
 			changes[encounter] = changes[encounter] or {}
 			table.insert(changes[encounter], {

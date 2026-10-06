@@ -86,9 +86,12 @@ return {
 		-- record may list an enemy more than once (pellets), and a shot's hits
 		-- may come in several records with the same Seq.
 		Hits = { Name = "CombatHits", Type = "Event" },
-		-- Client to server ({ Seq, WeaponId, ChainStep, Direction, Seed }): a
-		-- gun fired (FireModes/Projectile). Sent as it fires, before any of its
-		-- hits, which the server only counts against a shot announced here.
+		-- Client to server ({ Seq, WeaponId, ChainStep, Direction, Seed,
+		-- Landing? }): a gun fired (a fire mode with AnnouncesShots: a
+		-- Projectile shot, an Explosive one with its Landing, a Stream's or a
+		-- Beam's tick).
+		-- Sent as it fires, before any of its hits, which the server only
+		-- counts against a shot announced here.
 		Shot = { Name = "CombatShot", Type = "Event" },
 		-- Server to the shooter's party, or the other world boss fighters
 		-- ({ UserId, WeaponId, Direction, Seed }): someone's shot, to draw.
@@ -105,7 +108,8 @@ return {
 		-- or "Removed" (no longer this player's party's fight).
 		EncounterEnded = { Name = "CombatEncounterEnded", Type = "Event" },
 		-- Server to party members (encounterId, enemies): each
-		-- { Id, Type, X, Z, SpawnAt, Health, MaxHealth }.
+		-- { Id, Type, X, Z, SpawnAt, Health, MaxHealth, IsBoss, FrozenUntil?,
+		-- FrozenBy? }.
 		EnemiesSpawned = { Name = "CombatEnemiesSpawned", Type = "Event" },
 		-- Server to party members (encounterId, changes): each
 		-- { Id, Health, MaxHealth, By (attacker UserId)?, Seq?, Damage? }.
@@ -117,6 +121,11 @@ return {
 		-- Attacks) at server time startAt; its hit lands at landsAt. `plan` is
 		-- what its kind decided at the start, e.g. where it will land.
 		EnemyAttack = { Name = "CombatEnemyAttack", Type = "Event" },
+		-- Server to party members (encounterId, enemyId, frozenUntil, weaponId):
+		-- the enemy froze (weaponId's Freeze) until server time frozenUntil,
+		-- and any attack it was in the middle of is called off. It thaws on its
+		-- own.
+		EnemyFrozen = { Name = "CombatEnemyFrozen", Type = "Event" },
 		-- Studio-only test command, client to server, no args.
 		CycleWeapon = { Name = "CombatCycleWeapon", Type = "Event" },
 	},

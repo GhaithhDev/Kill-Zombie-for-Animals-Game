@@ -11,7 +11,9 @@
 	character already replicate, so a swing is detected when one of that
 	weapon's SwingAnimations starts playing on their Animator. A gun's shots
 	come from the server instead (Combat.ShotFired), and are drawn from the
-	gun's muzzle here (FireModes/Projectile Replay).
+	gun's muzzle here (its fire mode's Replay). A Stream's or Beam's ticks draw
+	nothing there: its spray or beam is its juice (FlameStream, LaserBeam), on
+	the Fired fired here.
 ]]
 
 --//Services

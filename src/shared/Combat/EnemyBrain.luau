@@ -5,7 +5,8 @@
 	until StopDistance, spreads out from the others, rides out any knockback,
 	stays inside its bounds and faces where it's going. One that's Rooted (it's
 	attacking) doesn't walk, but still turns to face its target and can be
-	pushed.
+	pushed. One that's Frozen (a weapon's Freeze) doesn't move or turn at all,
+	though the others still keep their distance from it.
 
 	Pure math on positions, flat on the ground plane: no parts, no physics, no
 	raycasts. The server runs it for encounters (EncounterService) and clients
@@ -43,11 +44,12 @@ function EnemyBrain.ClampToBounds(position: Vector3, bounds: Bounds): Vector3
 end
 
 -- Each enemy needs: Alive, Position (Vector3), Config (EnemiesConfig entry),
--- Knockback (Vector3) and Facing (flat unit Vector3), and may set Rooted.
+-- Knockback (Vector3) and Facing (flat unit Vector3), and may set Rooted or
+-- Frozen.
 -- `targets` are the positions enemies may chase; with none, they stand still.
 function EnemyBrain.Step(enemies: { any }, targets: { Vector3 }, dt: number, bounds: Bounds?)
 	for _, enemy in enemies do
-		if not enemy.Alive then
+		if not enemy.Alive or enemy.Frozen then
 			continue
 		end
 		local position = enemy.Position

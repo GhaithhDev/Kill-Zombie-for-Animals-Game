@@ -23,7 +23,7 @@
 	point, so the hold poses in GunPoses still fit.
 ]]
 
-local GUN = "Shotgun"
+local GUN = "SubmachineGun"
 
 local GUNS = {
 	-- Grip in the middle of the pistol grip; scaled to the placeholder's length.
@@ -36,6 +36,9 @@ local GUNS = {
 	-- Laid out like the Rifle: grip in the middle of the pistol grip, barrel axis 0.75 above it.
 	-- The bolt knob on the right side moves the mesh's centre right of the barrel.
 	SniperRifle = { Length = 7.006, Grip = Vector3.new(-0.269, -0.150, -0.264), Muzzle = Vector3.new(-0.269, 0.5, 0.157) },
+	-- Grip in the middle of the pistol grip, barrel axis 0.7 above it. The charging handle on the
+	-- left side moves the mesh's centre left of the barrel, hence the +X.
+	SubmachineGun = { Length = 3.92, Grip = Vector3.new(0.103, -0.074, -0.183), Muzzle = Vector3.new(0.103, 0.5, 0.168) },
 }
 
 local ChangeHistoryService = game:GetService("ChangeHistoryService")

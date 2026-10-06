@@ -185,10 +185,12 @@ function JuiceDirector.SetSoundPlayer(player: (SoundSpec) -> Sound?)
 	soundPlayer = player
 end
 
--- `speed` multiplies its playback speed (its pitch), before any random variation.
-function JuiceDirector.PlaySound(spec: SoundSpec, pitchVariation: number?, speed: number?)
+-- `speed` multiplies its playback speed (its pitch), before any random
+-- variation. Returns the playing Sound, for a caller that loops or stops it
+-- (it's destroyed when it ends, so a looped one is the caller's to destroy).
+function JuiceDirector.PlaySound(spec: SoundSpec, pitchVariation: number?, speed: number?): Sound?
 	if not soundPlayer then
-		return
+		return nil
 	end
 
 	local playing = soundPlayer(spec)
@@ -198,6 +200,7 @@ function JuiceDirector.PlaySound(spec: SoundSpec, pitchVariation: number?, speed
 	if playing and pitchVariation and pitchVariation > 0 then
 		playing.PlaybackSpeed *= 1 + (math.random() * 2 - 1) * pitchVariation
 	end
+	return playing
 end
 
 ------------------------------------------------------------------------

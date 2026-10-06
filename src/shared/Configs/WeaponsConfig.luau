@@ -60,8 +60,10 @@ export type Weapon = {
 	-- and a gun's shots leave from its Muzzle attachment.
 	Model: string,
 	-- Module name under ReplicatedStorage.Shared.Combat.FireModes: "Melee"
-	-- (a hitbox in front of the player), "Projectile" (a gun) or "Explosive"
-	-- (a gun whose shells burst, hurting everything around).
+	-- (a hitbox in front of the player), "Projectile" (a gun), "Explosive"
+	-- (a gun whose shells burst, hurting everything around), "Stream" (a
+	-- cone of flames that burns everything in it on every tick) or "Beam" (a
+	-- straight line that hits everything along it on every tick).
 	FireMode: string,
 
 	-- Chaining: consecutive swings step through SwingAnimations in order
@@ -88,18 +90,20 @@ export type Weapon = {
 	-- Auto-attack starts a swing when a target is this close (studs from the
 	-- HumanoidRootPart to its edge). Keep it within the hitbox's reach
 	-- (HitboxOffset + Hitbox.Z / 2) or the swing will miss. A gun's
-	-- projectiles fly this far (plus their ExtraDistance).
+	-- projectiles fly this far (plus their ExtraDistance); a Stream's flames
+	-- and a Beam reach this far.
 	Range: PerStep<number>,
 	-- Melee only.
 	Hitbox: PerStep<Vector3>?,
 	-- Melee only. Studs in front of the HumanoidRootPart to the hitbox's centre.
 	HitboxOffset: PerStep<number>?,
 	-- Melee: enemies one swing can hit. Gun: enemies one projectile passes
-	-- through before it stops (1 = the first one it touches).
+	-- through before it stops (1 = the first one it touches). Stream: enemies
+	-- one tick can burn. Beam: enemies one tick can pierce.
 	MaxTargets: PerStep<number>,
 
-	-- Guns only (FireMode "Projectile" or "Explosive"); none of these can be
-	-- per step, and a gun can't ChainAttack.
+	-- Guns only (any FireMode but "Melee"; SpinUpTime also spins up a Stream
+	-- or Beam); none of these can be per step, and a gun can't ChainAttack.
 	-- Studs per second (an Explosive lob's: across the ground).
 	ProjectileSpeed: number?,
 	-- Projectiles per shot (default 1), e.g. a shotgun's pellets.
@@ -121,6 +125,27 @@ export type Weapon = {
 	-- Explosive only. Whether the shooter sees a ring where each shell will
 	-- land (default true); a rapid-fire gun turns it off.
 	LandingRing: boolean?,
+	-- Stream only. Degrees either side of the aim its flames burn (half the
+	-- cone's width). Each tick is a shot: Cooldown apart, HitTime 0.
+	ConeAngle: number?,
+	-- Beam only. Studs either side of the beam's line an enemy can stand (to
+	-- its edge) and still be hit. Each tick is a shot, as on a Stream.
+	BeamWidth: number?,
+	-- Its hits freeze area enemies (CombatConfig.FREEZE): one that takes
+	-- Share of its max health from this weapon without a break freezes for
+	-- Duration seconds, can't move, turn or attack meanwhile, and isn't
+	-- knocked back. It thaws on time and the freeze builds from zero again.
+	-- Sound plays as its ice crystal forms and MeltSound as the crystal melts
+	-- away (not when the enemy dies frozen and it shatters), each for a local
+	-- player within FREEZE.SOUND_RANGE of the enemy. Either is a sound under
+	-- SoundService.SFX by name or "Folder/Name" path, or
+	-- { Path = ..., StartAt = seconds }.
+	Freeze: {
+		Share: number,
+		Duration: number,
+		Sound: (string | { Path: string, StartAt: number? })?,
+		MeltSound: (string | { Path: string, StartAt: number? })?,
+	}?,
 
 	-- AnimationsConfig keys, played on every swing; on a gun, on every shot
 	-- (its shoot animation). Without ChainAttack a table is a set of random
@@ -152,12 +177,16 @@ WeaponsConfig.Order = {
 	"Katana",
 	"Greatsword",
 	"Pistol",
+	"SubmachineGun",
 	"Rifle",
 	"Shotgun",
 	"Minigun",
+	"FreezeGun",
 	"GrenadeLauncher",
+	"Flamethrower",
 	"HarpoonGun",
 	"RocketLauncher",
+	"LaserRifle",
 	"PlasmaCannon",
 	"ApocalypseMinigun",
 }
@@ -288,6 +317,42 @@ WeaponsConfig.Items = {
 		},
 	},
 
+	-- An extra beside the GDD's weapons: the first automatic, between the
+	-- Pistol and the Rifle. Light, fast shots at one enemy at a time. No shoot
+	-- animation, since it would restart every shot; Recoil gives the kick.
+	-- Placeholder hold animation (the Rifle's) and sounds (the Minigun's
+	-- shot).
+	SubmachineGun = {
+		Name = "Submachine Gun",
+		Price = 200_000,
+		Model = "SubmachineGun",
+		FireMode = "Projectile",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
+		-- 50 a second.
+		Damage = 6,
+		Cooldown = 0.12,
+		HitTime = 0,
+		Range = 35,
+		MaxTargets = 1,
+		ProjectileSpeed = 240,
+		Spread = 3,
+		Projectile = { Width = 0.15, Length = 1.8 },
+		EquipAnimation = "RifleHold",
+		SwingSounds = "Firearms/Minigun/MinigunShoot",
+		ImpactSounds = "FlashRed",
+		Juice = {
+			{ Component = "MuzzleFlash", Size = 1 },
+			{ Component = "Recoil", Distance = 0.1, Angle = 3, Time = 0.07 },
+			{ Component = "ImpactBurst", Count = 3 },
+			{ Component = "HitFlash" },
+			{ Component = "HitReaction", Strength = 0.6 },
+			{ Component = "DamageNumbers" },
+			{ Component = "Knockback", Force = 3 },
+			{ Component = "ScreenShake", On = "Fired", Strength = 0.02 },
+			{ Component = "DeathPop" },
+		},
+	},
+
 	Rifle = {
 		Name = "Rifle",
 		Price = 350_000,
@@ -389,6 +454,45 @@ WeaponsConfig.Items = {
 		},
 	},
 
+	-- Frozen Lands, an extra beside the GDD's two. The Flamethrower's icy
+	-- sibling: a cone of snow (Stream) that freezes what it holds (Freeze).
+	-- FlameStream's Snow style draws it; its Coolant glows and its nozzle
+	-- breathes frost (the model's). No shoot animation, since it would replay
+	-- every tick, and no sound yet. Placeholder hold animation (the Rifle's).
+	FreezeGun = {
+		Name = "Freeze Gun",
+		Price = 60_000_000,
+		Model = "FreezeGun",
+		FireMode = "Stream",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
+		-- Per tick, to each enemy in the snow: 60 a second.
+		Damage = 6,
+		Cooldown = 0.1,
+		HitTime = 0,
+		Range = 18,
+		ConeAngle = 22,
+		-- Enemies one tick can hit.
+		MaxTargets = 6,
+		-- A quarter of an enemy's health without a break, then frozen for 3 s:
+		-- under half a second of snow on a 100-health Zombie, about 10 s on a
+		-- 2500-health boss. Placeholder sounds for the crystal forming and
+		-- melting.
+		Freeze = { Share = 0.25, Duration = 3, Sound = "Sparkle", MeltSound = "Hover" },
+		EquipAnimation = "RifleHold",
+		Juice = {
+			{ Component = "FlameStream", Style = "Snow" },
+			-- A rumble rather than a kick: settled before the next tick.
+			{ Component = "Recoil", Distance = 0.03, Angle = 1.5, Time = 0.08 },
+			{ Component = "ImpactBurst", Color = Color3.fromRGB(200, 240, 255), Count = 2 },
+			{ Component = "HitFlash", Color = Color3.fromRGB(150, 220, 255), Duration = 0.15 },
+			{ Component = "HitReaction", Strength = 0.3 },
+			{ Component = "DamageNumbers" },
+			-- Per tick, so the snow slows the crowd; a frozen enemy isn't moved.
+			{ Component = "Knockback", Force = 1.5 },
+			{ Component = "DeathPop", Color = Color3.fromRGB(180, 230, 255), FlingChance = 0.3 },
+		},
+	},
+
 	-- Lava Lands. Lobs its grenade (Projectile Part) where the target will be,
 	-- bursting on the first thing it touches. DrumTurn hides the grenade in the
 	-- barrel as it flies and turns the drum to the next one. Placeholder hold
@@ -429,6 +533,41 @@ WeaponsConfig.Items = {
 			{ Component = "ScreenShake", On = "Landed", Strength = 0.25 },
 			{ Component = "HitStop", On = "Kill", Duration = 0.05 },
 			{ Component = "DeathPop", FlingChance = 0.9 },
+		},
+	},
+
+	-- Lava Lands. Holds a cone of fire in front of the player (Stream): every
+	-- tick, its Cooldown, burns each enemy in it. FlameStream draws the flames
+	-- from the nozzle to the cone's end and lights them; the gun's Pilot keeps
+	-- its own small flame (the model's). No shoot animation, since it would
+	-- replay every tick, and no sound yet. Placeholder hold animation (the
+	-- Rifle's).
+	Flamethrower = {
+		Name = "Flamethrower",
+		Price = 300_000_000,
+		Model = "Flamethrower",
+		FireMode = "Stream",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
+		-- Per tick, to each enemy in the flames: 100 a second.
+		Damage = 10,
+		Cooldown = 0.1,
+		HitTime = 0,
+		Range = 20,
+		ConeAngle = 25,
+		-- Enemies one tick can burn.
+		MaxTargets = 8,
+		EquipAnimation = "RifleHold",
+		Juice = {
+			{ Component = "FlameStream" },
+			-- A rumble rather than a kick: settled before the next tick.
+			{ Component = "Recoil", Distance = 0.03, Angle = 1.5, Time = 0.08 },
+			{ Component = "ImpactBurst", Color = Color3.fromRGB(255, 150, 60), Count = 2 },
+			{ Component = "HitFlash", Color = Color3.fromRGB(255, 120, 40), Duration = 0.15 },
+			{ Component = "HitReaction", Strength = 0.4 },
+			{ Component = "DamageNumbers" },
+			-- Per tick, so the flames hold the crowd back.
+			{ Component = "Knockback", Force = 2 },
+			{ Component = "DeathPop", Color = Color3.fromRGB(255, 130, 40), FlingChance = 0.3 },
 		},
 	},
 
@@ -568,6 +707,48 @@ WeaponsConfig.Items = {
 		},
 	},
 
+	-- Area 8. A laser beam (Beam) that burns through a line of enemies while
+	-- held, once its Prongs have spun up (SpinUpTime; BarrelSpin turns them).
+	-- LaserBeam draws the beam from the lens to where it stops and brightens
+	-- the Emitter while it fires. No shoot animation, since it would replay
+	-- every tick. Placeholder hold animation (the Rifle's) and spin sounds
+	-- (the Minigun's); no beam sound yet.
+	LaserRifle = {
+		Name = "Laser Rifle",
+		Price = 12_000_000_000,
+		Model = "LaserRifle",
+		FireMode = "Beam",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
+		-- Per tick, to each enemy in the beam: 150 a second.
+		Damage = 15,
+		Cooldown = 0.1,
+		HitTime = 0,
+		Range = 60,
+		BeamWidth = 1.5,
+		-- Enemies one tick can burn through.
+		MaxTargets = 5,
+		SpinUpTime = 0.6,
+		EquipAnimation = "RifleHold",
+		Juice = {
+			{
+				Component = "BarrelSpin",
+				Part = "Prongs",
+				Speed = 30,
+				Sound = "MinigunSpinUp",
+				EndSound = "MinigunSpindown",
+			},
+			{ Component = "LaserBeam" },
+			-- A rumble rather than a kick: settled before the next tick.
+			{ Component = "Recoil", Distance = 0.03, Angle = 1, Time = 0.08 },
+			{ Component = "ImpactBurst", Color = Color3.fromRGB(255, 80, 100), Count = 2 },
+			{ Component = "HitFlash", Color = Color3.fromRGB(255, 60, 90), Duration = 0.12 },
+			{ Component = "HitReaction", Strength = 0.4 },
+			{ Component = "DamageNumbers" },
+			{ Component = "Knockback", Force = 1.5 },
+			{ Component = "DeathPop", FlingChance = 0.4 },
+		},
+	},
+
 	-- Area 9. Charges for its HitTime (ChargeGlow swells and brightens its
 	-- Core meanwhile, the character keeps facing the target), then flies a
 	-- slow plasma ball straight (no Gravity, no Projectile Part) for a huge
@@ -622,6 +803,8 @@ local REQUIRED_BY_FIRE_MODE = {
 	Melee = { "Hitbox", "HitboxOffset" },
 	Projectile = { "ProjectileSpeed" },
 	Explosive = { "ProjectileSpeed", "BlastRadius" },
+	Stream = { "ConeAngle" },
+	Beam = { "BeamWidth" },
 }
 
 -- Each ProjectileStats field, the CombatConfig.PROJECTILE value it overrides
@@ -699,6 +882,25 @@ for id, weapon in WeaponsConfig.Items do
 		end
 	end
 
+	local freeze = weapon.Freeze
+	if freeze ~= nil then
+		if typeof(freeze) ~= "table" or typeof(freeze.Share) ~= "number" or typeof(freeze.Duration) ~= "number" then
+			error(`WeaponsConfig.{id}.Freeze needs a Share and a Duration`)
+		end
+		if freeze.Share <= 0 or freeze.Duration <= 0 then
+			error(`WeaponsConfig.{id}.Freeze: Share and Duration must be above 0`)
+		end
+		for _, field in { "Sound", "MeltSound" } do
+			local sound = freeze[field]
+			local valid = sound == nil
+				or typeof(sound) == "string"
+				or (typeof(sound) == "table" and typeof(sound.Path) == "string")
+			if not valid then
+				error(`WeaponsConfig.{id}.Freeze.{field} must be a sound name or path, or a table with a Path`)
+			end
+		end
+	end
+
 	local required = REQUIRED_BY_FIRE_MODE[weapon.FireMode]
 	if not required then
 		error(`WeaponsConfig.{id}: unknown FireMode {weapon.FireMode}`)
@@ -708,8 +910,8 @@ for id, weapon in WeaponsConfig.Items do
 			error(`WeaponsConfig.{id}: FireMode {weapon.FireMode} needs {field}`)
 		end
 	end
-	if (weapon.FireMode == "Projectile" or weapon.FireMode == "Explosive") and weapon.ChainAttack then
-		error(`WeaponsConfig.{id}: a gun can't ChainAttack`)
+	if weapon.FireMode ~= "Melee" and weapon.ChainAttack then
+		error(`WeaponsConfig.{id}: only a melee weapon can ChainAttack`)
 	end
 
 	local chainLength = 1

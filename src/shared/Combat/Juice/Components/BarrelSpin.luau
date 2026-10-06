@@ -1,10 +1,13 @@
--- Spins the gun's Barrels part (held by a Weld named BarrelsWeld) while it
--- spins up and fires, winding up and down over the weapon's SpinUpTime. The
--- local gun spins on its Spin event; other players' guns spin while their
--- shots keep arriving.
--- Params: Speed (radians per second at full spin), Sound (played as the local
--- gun starts spinning), EndSound (played as it stops wanting to spin). Either
--- may be { Path = name, StartAt = seconds } (see JuiceDirector.PlaySound).
+-- Spins a part of the gun (the Minigun's Barrels, the Laser Rifle's Prongs),
+-- held by a Weld named after it (BarrelsWeld) whose C0 sits on the spin axis,
+-- while it spins up and fires, winding up and down over the weapon's
+-- SpinUpTime. The local gun spins on its Spin event; other players' guns spin
+-- while their shots keep arriving.
+-- Params: Part (the part to spin, default "Barrels"; its Weld is
+-- <Part>Weld), Speed (radians per second at full spin), Sound (played as the
+-- local gun starts spinning), EndSound (played as it stops wanting to spin).
+-- Either sound may be { Path = name, StartAt = seconds } (see
+-- JuiceDirector.PlaySound).
 
 local RunService = game:GetService("RunService")
 
@@ -12,10 +15,11 @@ local RunService = game:GetService("RunService")
 local REMOTE_SPIN_TIME = 0.3
 
 return function(ctx, params)
-	local barrels = ctx.Model:FindFirstChild("Barrels", true)
-	local weld = barrels and barrels:FindFirstChild("BarrelsWeld")
+	local name = params.Part or "Barrels"
+	local part = ctx.Model:FindFirstChild(name, true)
+	local weld = part and part:FindFirstChild(name .. "Weld")
 	if not weld or not weld:IsA("Weld") then
-		warn(`BarrelSpin: {ctx.Model.Name} has no Barrels part with a BarrelsWeld`)
+		warn(`BarrelSpin: {ctx.Model.Name} has no {name} part with a {name}Weld`)
 		return
 	end
 	local fullSpeed = params.Speed or 25
