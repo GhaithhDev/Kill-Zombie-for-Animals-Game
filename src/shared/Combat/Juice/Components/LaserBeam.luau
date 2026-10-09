@@ -1,7 +1,8 @@
 -- The Laser Rifle's beam (FireModes/Beam), on every client that sees the gun:
 -- a red beam with a white-hot core from its Muzzle, level along where the
--- character faces, to where Beam.EndOf says it stops (Range, or the first
--- wall), throwing sparks and light where it lands. Its width flickers. It
+-- character faces, to where Beam.Trace says it stops (against the enemy it
+-- hits, the first wall, or Range), throwing sparks and light where it lands,
+-- so it shows exactly what the fire mode hits. Its width flickers. It
 -- runs while ticks keep coming (Fired) and stops a moment after the last.
 -- Meanwhile the gun's glowing part (its PointLight) burns brighter, and the
 -- local gun plays Sound looped.
@@ -15,7 +16,6 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local BeamMode = require(ReplicatedStorage.Shared.Combat.FireModes.Beam)
-local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
 
 local FLAT = Vector3.new(1, 0, 1)
 local SPARK_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
@@ -39,7 +39,6 @@ return function(ctx, params)
 	end
 	local color = params.Color or Color3.fromRGB(255, 30, 60)
 	local width = params.Width or 0.45
-	local range = WeaponStats.Get(ctx.Weapon.Config, "Range", 1)
 	local linger = if ctx.IsLocal then LOCAL_LINGER else REMOTE_LINGER
 	local part = ctx.Model:FindFirstChild(params.Part or "Emitter", true)
 	local partLight = part and part:FindFirstChildWhichIsA("PointLight")
@@ -108,7 +107,7 @@ return function(ctx, params)
 	local function place(root: BasePart)
 		local look = root.CFrame.LookVector * FLAT
 		look = if look.Magnitude > 0.01 then look.Unit else Vector3.new(0, 0, -1)
-		spot.WorldPosition = BeamMode.EndOf(root.Position, muzzle.WorldPosition, look, range)
+		spot.WorldPosition = (BeamMode.Trace(ctx.Weapon.Config, 1, root.Position, muzzle.WorldPosition, look))
 	end
 
 	local function setOn(on: boolean)

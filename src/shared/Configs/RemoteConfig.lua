@@ -87,14 +87,15 @@ return {
 		-- may come in several records with the same Seq.
 		Hits = { Name = "CombatHits", Type = "Event" },
 		-- Client to server ({ Seq, WeaponId, ChainStep, Direction, Seed,
-		-- Landing? }): a gun fired (a fire mode with AnnouncesShots: a
+		-- Landing?, Path? }): a gun fired (a fire mode with AnnouncesShots: a
 		-- Projectile shot, an Explosive one with its Landing, a Stream's or a
-		-- Beam's tick).
+		-- Beam's tick, a Chain bolt with its Path, the points it ran through).
 		-- Sent as it fires, before any of its hits, which the server only
 		-- counts against a shot announced here.
 		Shot = { Name = "CombatShot", Type = "Event" },
 		-- Server to the shooter's party, or the other world boss fighters
-		-- ({ UserId, WeaponId, Direction, Seed }): someone's shot, to draw.
+		-- ({ UserId, WeaponId, Direction, Seed, Landing?, Path? }): someone's
+		-- shot, to draw.
 		ShotFired = { Name = "CombatShotFired", Type = "UnreliableEvent" },
 		-- Server to the attacker ({ { Seq, Id } }): hits the server didn't count.
 		HitsRejected = { Name = "CombatHitsRejected", Type = "Event" },

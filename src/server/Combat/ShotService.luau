@@ -8,7 +8,8 @@
 	party, or everyone else fighting the world boss alongside them. That's the
 	same rule RemoteWeaponsController watches players by. An Explosive shot's
 	Landing goes with it, when it's within the gun's reach, so they draw the
-	shell to the same place.
+	shell to the same place, and so does a Chain shot's Path (the points its
+	bolt ran through), when every point is, so they draw the same bolt.
 ]]
 
 --//Services
@@ -17,10 +18,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 --//Configs
+local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+
+--//Modules
+local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
 
 --//Services
 local WeaponValidator = require(ServerScriptService.Server.Combat.WeaponValidator)
@@ -44,6 +49,28 @@ local function seesShotsOf(viewer: Player, shooter: Player): boolean
 	end
 	local partyId = shooter:GetAttribute(PARTY_ID_ATTRIBUTE)
 	return partyId ~= nil and viewer:GetAttribute(PARTY_ID_ATTRIBUTE) == partyId
+end
+
+-- A Chain shot's Path, kept when it's a list of at most MaxTargets + 1
+-- points (the muzzle, then each target), every one within the gun's reach.
+local function readPath(shot, raw: any): { Vector3 }?
+	if typeof(raw) ~= "table" then
+		return nil
+	end
+	local count = #raw
+	if count < 2 or count > WeaponStats.Get(shot.Config, "MaxTargets", shot.Step) + 1 then
+		return nil
+	end
+	local reach = FireModes[shot.Config.FireMode].Reach(shot.Config, shot.Step) + CombatConfig.CHAIN.PATH_TOLERANCE
+	local path = {}
+	for i = 1, count do
+		local point = raw[i]
+		if typeof(point) ~= "Vector3" or point ~= point or shot:DistanceTo(point) > reach then
+			return nil
+		end
+		path[i] = point
+	end
+	return path
 end
 
 local function onShot(player: Player, record: any)
@@ -71,6 +98,7 @@ local function onShot(player: Player, record: any)
 		Direction = direction.Unit,
 		Seed = record.Seed,
 		Landing = landing,
+		Path = readPath(shot, record.Path),
 	}
 	for _, viewer in Players:GetPlayers() do
 		if seesShotsOf(viewer, player) then

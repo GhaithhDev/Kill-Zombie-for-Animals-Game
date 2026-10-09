@@ -598,6 +598,11 @@ local function onAttack(player: Player, record: any)
 	if granted == 0 then
 		return
 	end
+	-- A Chain bolt does less with each jump, by the order its hits were
+	-- claimed (HitScale).
+	if not scale and fireMode.HitScale then
+		scale = fireMode.HitScale(weaponConfig, shot.ClaimedTotal - granted)
+	end
 
 	local damage = (if scale then DamageMath.Scaled(weaponConfig, step, scale) else DamageMath.Compute(weaponConfig, step))
 		* granted

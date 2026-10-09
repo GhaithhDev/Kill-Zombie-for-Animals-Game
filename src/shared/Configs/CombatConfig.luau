@@ -99,6 +99,31 @@ CombatConfig.EXPLOSIVE = {
 	RING_TRANSPARENCY = 0.35,
 }
 
+-- Chain guns (FireModes/Chain, the Tesla Gun): a bolt that strikes its
+-- target and jumps on to the nearest others (the weapon's JumpRange,
+-- MaxTargets and JumpFalloff), drawn as jagged lightning (Lightning).
+CombatConfig.CHAIN = {
+	-- Its first target: with a click or tap, the one nearest that point,
+	-- within CLICK_RADIUS studs of it; with R2 or the Attack button, the
+	-- nearest within AIM_CONE degrees of where the character faces.
+	CLICK_RADIUS = 6,
+	AIM_CONE = 40,
+	-- Studs a teammate's relayed bolt point may lie past the gun's reach.
+	PATH_TOLERANCE = 6,
+	-- The bolt: a glow round a white-hot core, kinking every JAG_LENGTH
+	-- studs up to JAG_OFFSET to the side, for TIME seconds (it flickers to a
+	-- new shape halfway, then fades), with a flash of light (LIGHT_RANGE
+	-- studs) where it strikes.
+	COLOR = Color3.fromRGB(160, 90, 255),
+	CORE_COLOR = Color3.fromRGB(240, 230, 255),
+	WIDTH = 0.4,
+	CORE_WIDTH = 0.14,
+	TIME = 0.2,
+	JAG_LENGTH = 1.1,
+	JAG_OFFSET = 1.0,
+	LIGHT_RANGE = 10,
+}
+
 -- Freezing (a weapon's Freeze, the Freeze Gun). Its hits chill an area enemy;
 -- one chilled by the weapon's Freeze.Share of its max health without a gap
 -- longer than CHILL_GAP freezes for Freeze.Duration seconds, then thaws and

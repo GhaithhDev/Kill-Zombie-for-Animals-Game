@@ -62,8 +62,9 @@ export type Weapon = {
 	-- Module name under ReplicatedStorage.Shared.Combat.FireModes: "Melee"
 	-- (a hitbox in front of the player), "Projectile" (a gun), "Explosive"
 	-- (a gun whose shells burst, hurting everything around), "Stream" (a
-	-- cone of flames that burns everything in it on every tick) or "Beam" (a
-	-- straight line that hits everything along it on every tick).
+	-- cone of flames that burns everything in it on every tick), "Beam" (a
+	-- straight line that hits everything along it on every tick) or "Chain"
+	-- (a bolt that strikes one target and jumps on to the ones near it).
 	FireMode: string,
 
 	-- Chaining: consecutive swings step through SwingAnimations in order
@@ -99,7 +100,9 @@ export type Weapon = {
 	HitboxOffset: PerStep<number>?,
 	-- Melee: enemies one swing can hit. Gun: enemies one projectile passes
 	-- through before it stops (1 = the first one it touches). Stream: enemies
-	-- one tick can burn. Beam: enemies one tick can pierce.
+	-- one tick can burn. Beam: the enemy it stops against (1 = the first it
+	-- reaches), burning through any before it. Chain: enemies one bolt can
+	-- strike, its first target included.
 	MaxTargets: PerStep<number>,
 
 	-- Guns only (any FireMode but "Melee"; SpinUpTime also spins up a Stream
@@ -131,6 +134,11 @@ export type Weapon = {
 	-- Beam only. Studs either side of the beam's line an enemy can stand (to
 	-- its edge) and still be hit. Each tick is a shot, as on a Stream.
 	BeamWidth: number?,
+	-- Chain only. Studs a bolt can jump from one target to the next (flat,
+	-- edge to edge), and each jump's damage as a share of the one before (0
+	-- to 1).
+	JumpRange: number?,
+	JumpFalloff: number?,
 	-- Its hits freeze area enemies (CombatConfig.FREEZE): one that takes
 	-- Share of its max health from this weapon without a break freezes for
 	-- Duration seconds, can't move, turn or attack meanwhile, and isn't
@@ -187,6 +195,7 @@ WeaponsConfig.Order = {
 	"HarpoonGun",
 	"RocketLauncher",
 	"LaserRifle",
+	"TeslaGun",
 	"PlasmaCannon",
 	"ApocalypseMinigun",
 }
@@ -707,10 +716,10 @@ WeaponsConfig.Items = {
 		},
 	},
 
-	-- Area 8. A laser beam (Beam) that burns through a line of enemies while
-	-- held, once its Prongs have spun up (SpinUpTime; BarrelSpin turns them).
-	-- LaserBeam draws the beam from the lens to where it stops and brightens
-	-- the Emitter while it fires. No shoot animation, since it would replay
+	-- Area 8. A laser beam (Beam) held on the first enemy in its way, once its
+	-- Prongs have spun up (SpinUpTime; BarrelSpin turns them). LaserBeam draws
+	-- the beam from the lens to that enemy (or the first wall, or its Range)
+	-- and brightens the Emitter while it fires. No shoot animation, since it would replay
 	-- every tick. Placeholder hold animation (the Rifle's) and spin sounds
 	-- (the Minigun's); no beam sound yet.
 	LaserRifle = {
@@ -725,8 +734,8 @@ WeaponsConfig.Items = {
 		HitTime = 0,
 		Range = 60,
 		BeamWidth = 1.5,
-		-- Enemies one tick can burn through.
-		MaxTargets = 5,
+		-- It stops at the first enemy it reaches.
+		MaxTargets = 1,
 		SpinUpTime = 0.6,
 		EquipAnimation = "RifleHold",
 		Juice = {
@@ -746,6 +755,52 @@ WeaponsConfig.Items = {
 			{ Component = "DamageNumbers" },
 			{ Component = "Knockback", Force = 1.5 },
 			{ Component = "DeathPop", FlingChance = 0.4 },
+		},
+	},
+
+	-- Area 9. Each shot a bolt of lightning (Chain) that strikes its target
+	-- and jumps on to the nearest enemies near it, each jump doing less, once
+	-- its Electrodes have spun up (SpinUpTime; BarrelSpin turns them).
+	-- Lightning draws the bolt for everyone who sees it. Placeholder hold and
+	-- shoot animations (the Rifle's) and sounds.
+	TeslaGun = {
+		Name = "Tesla Gun",
+		Price = 30_000_000_000,
+		Model = "TeslaGun",
+		FireMode = "Chain",
+		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
+		-- To its first target; each jump does JumpFalloff of the one before:
+		-- 90, 68, 51, 38, 28.
+		Damage = 90,
+		Cooldown = 0.5,
+		HitTime = 0,
+		Range = 45,
+		-- Its first target and up to 4 jumps.
+		MaxTargets = 5,
+		JumpRange = 14,
+		JumpFalloff = 0.75,
+		SpinUpTime = 0.5,
+		EquipAnimation = "RifleHold",
+		SwingAnimations = "RifleShoot",
+		SwingSounds = "SlashHit3",
+		ImpactSounds = "FlashRed",
+		Juice = {
+			{
+				Component = "BarrelSpin",
+				Part = "Electrodes",
+				Speed = 25,
+				Sound = "MinigunSpinUp",
+				EndSound = "MinigunSpindown",
+			},
+			{ Component = "MuzzleFlash", Size = 1.6, Color = Color3.fromRGB(190, 140, 255), Duration = 0.08 },
+			{ Component = "Recoil", Distance = 0.25, Angle = 6, Time = 0.15 },
+			{ Component = "ImpactBurst", Color = Color3.fromRGB(200, 160, 255), Count = 6 },
+			{ Component = "HitFlash", Color = Color3.fromRGB(210, 180, 255), Duration = 0.15 },
+			{ Component = "HitReaction", Strength = 1 },
+			{ Component = "DamageNumbers" },
+			{ Component = "Knockback", Force = 6 },
+			{ Component = "ScreenShake", On = "Fired", Strength = 0.06 },
+			{ Component = "DeathPop", FlingChance = 0.5 },
 		},
 	},
 
@@ -805,6 +860,7 @@ local REQUIRED_BY_FIRE_MODE = {
 	Explosive = { "ProjectileSpeed", "BlastRadius" },
 	Stream = { "ConeAngle" },
 	Beam = { "BeamWidth" },
+	Chain = { "JumpRange", "JumpFalloff" },
 }
 
 -- Each ProjectileStats field, the CombatConfig.PROJECTILE value it overrides
@@ -879,6 +935,13 @@ for id, weapon in WeaponsConfig.Items do
 			if typeof(value) ~= stat.Type then
 				error(`WeaponsConfig.{id}.Projectile.{field} must be a {stat.Type}`)
 			end
+		end
+	end
+
+	if weapon.FireMode == "Chain" then
+		local falloff = weapon.JumpFalloff
+		if typeof(falloff) ~= "number" or falloff <= 0 or falloff > 1 then
+			error(`WeaponsConfig.{id}.JumpFalloff must be above 0 and at most 1`)
 		end
 	end
 

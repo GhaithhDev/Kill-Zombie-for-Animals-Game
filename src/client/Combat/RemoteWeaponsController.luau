@@ -221,7 +221,9 @@ local function onShotFired(data: any)
 	weapon.Events.Swing:Fire(attack)
 	weapon.Events.Fired:Fire(attack)
 	local landing = if typeof(data.Landing) == "Vector3" then data.Landing else nil
-	fireMode.Replay(weapon.Config, origin, data.Direction.Unit, data.Seed, weapon, landing)
+	-- A Chain bolt's points (the server checked them).
+	local path = if typeof(data.Path) == "table" then data.Path else nil
+	fireMode.Replay(weapon.Config, origin, data.Direction.Unit, data.Seed, weapon, landing, path)
 	task.delay(CombatConfig.SWING_FOLLOW_THROUGH, function()
 		weapon.Events.SwingEnd:Fire(attack)
 	end)

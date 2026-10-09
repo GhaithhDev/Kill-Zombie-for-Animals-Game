@@ -893,8 +893,12 @@ local function onHits(player: Player, records: any)
 				continue
 			end
 
+			-- A blast falls off with distance; a Chain bolt with each jump, by
+			-- the order its hits were claimed (HitScale).
 			local damage = if blast
 				then DamageMath.Scaled(weaponConfig, step, fireMode.Falloff(weaponConfig, fromBlast))
+				elseif fireMode.HitScale
+				then DamageMath.Scaled(weaponConfig, step, fireMode.HitScale(weaponConfig, shot.ClaimedTotal - 1))
 				else fullDamage
 			enemy.Health -= damage
 			-- Shoved away from the attacker, or from the blast; a frozen one

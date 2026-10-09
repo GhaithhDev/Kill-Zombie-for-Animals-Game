@@ -143,11 +143,26 @@ the shop and the admin panel.
     spray. Its `Replay` draws nothing: the `FlameStream` juice runs on the `Fired` that comes with
     each tick.
   - `Beam`, the Laser Rifle. Needs `BeamWidth`. Ticks like a Stream, but each tick is a straight,
-    level beam along the aim that hits at once every target within `BeamWidth` of its line (flat,
-    to a big target's edge), out to `Range` or the first wall (the projectiles' world check,
-    `Projectiles.WorldStop`), nearest first and at most `MaxTargets`: it pierces. `Beam.EndOf`
-    gives the fire mode and the `LaserBeam` juice the same end. `SpinUpTime` spins it up first,
-    as on the Minigun (the Laser Rifle's Prongs).
+    level beam along the aim that hits at once the targets within `BeamWidth` of its line (flat,
+    to a big target's edge), nearest first. It stops at the first wall (the projectiles' world
+    check, `Projectiles.WorldStop`), at `Range`, or against its `MaxTargets`th target where it
+    meets its body (a short ray against that model alone; a big target's `Radius` is wider than
+    its body, so stopping there fell short), burning through any before it; the Laser Rifle's is
+    1, so it stops at the first enemy.
+    `Beam.Trace` gives the fire mode and the `LaserBeam` juice the same end, so the beam shows
+    exactly what it hits. `SpinUpTime` spins it up first, as on the Minigun (the Laser Rifle's
+    Prongs).
+  - `Chain`, the Tesla Gun. Needs `JumpRange` and `JumpFalloff`. Each shot is a bolt that strikes
+    at once: its first target (the auto-target; a click or tap takes the target nearest that point
+    within `CHAIN.CLICK_RADIUS`; R2 and the Attack button the nearest within `CHAIN.AIM_CONE`
+    degrees ahead), then the nearest target not yet struck within `JumpRange` of the last (flat,
+    edge to edge), up to `MaxTargets` in all. Each jump does `JumpFalloff` of the one before
+    (`Chain.HitScale`: 90, 68, 51, 38, 28 on the Tesla Gun); contacts carry that `Scale`. With
+    nothing to strike, the bolt crackles out to `Range`. `Lightning` draws it: jagged neon through
+    the points, a glow round a white-hot core that flickers once and fades (`CombatConfig.CHAIN`).
+    `Combat.Shot` carries its `Path` (the muzzle, then each strike point), which `ShotService`
+    relays when every point is within reach, so teammates draw the same bolt. `SpinUpTime` spins
+    its Electrodes up first.
   - **Freeze** (any weapon; the Freeze Gun): `Freeze = { Share, Duration, Sound?, MeltSound? }`.
     Its hits chill area enemies; see "Freezing" under Area fights.
 - **Chains:** `ChainAttack = true` (the Katana and Greatsword chain; guns can't). `SwingAnimations`
@@ -198,7 +213,7 @@ the shop and the admin panel.
     that loops or stops it). White particles need `smoke_main.dds`: `fire_main.dds` goes dark
     brown unless it's fully light-emitting, and the explosion smoke textures barely show.
     `LaserBeam` draws a Beam gun's beam while its ticks keep coming: a red `Beam` from the
-    `Muzzle` with a white-hot core to where `Beam.EndOf` says it stops, flickering, with sparks
+    `Muzzle` with a white-hot core to where `Beam.Trace` says it stops, flickering, with sparks
     and a light where it lands, and the gun's `Emitter` light burning brighter. Half
     light-emitting, so the red doesn't wash out to pink against the sky.
   - One hit per target per attack (or per frame, for a gun) carries `Count`, the pellets in it.
@@ -217,8 +232,12 @@ the shop and the admin panel.
     checks it's within the landing reach and, through `shot:PinBlast`, that it's the same point
     as the shot's other hits. Each target must be within `BlastRadius` + `BLAST_TOLERANCE` of it by
     the server's positions, and its damage is scaled by the server's own distance.
-  - `DamageMath.Compute` (and `Scaled`, for a blast's falloff) is the only place damage is
-    calculated, on both client and server.
+  - A Chain bolt's damage falls off by the order its hits are claimed (`fireMode.HitScale`, the
+    shot's claim count so far): the first full, then `JumpFalloff`, its square... A client gains
+    nothing by reordering them, since the shares per shot are fixed. Its reach is `Range` plus a
+    `JumpRange` for every further target.
+  - `DamageMath.Compute` (and `Scaled`, for a blast's falloff or a bolt's jumps) is the only
+    place damage is calculated, on both client and server.
 - **Contexts:** `ContextRouter` has a default context (`EncounterContext`, area fights) plus an
   override that `Set` installs while it's active (`SharedContext`, the world boss). A context
   owns targets and hits, not geometry: `GetTargets`, `GetHittable`, `TargetOf(part)` and
@@ -525,8 +544,7 @@ DataModel) and rebuilds `ServerStorage.GunAnimations`. Its header documents the 
 - **Battle button:** teleports the player to their best unlocked area (`AreaUnlockService.IsUnlocked`
   along `AreasConfig.Order`).
 - **More waves and spawning:** count could scale per wave by members inside when the wave spawns.
-- **Still out of scope:** other fire modes (the Tesla Gun's chain), ammo and reloading, boss health
-  scaling.
+- **Still out of scope:** ammo and reloading, boss health scaling.
 - **World boss attacks** (Swipe, Slam in `WorldBossService`) are their own system; the user chose to
   leave them off `EnemyAttacks` for now.
 
