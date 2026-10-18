@@ -475,16 +475,30 @@ Buying better weapons is the main progression.
 
 ### UI in Studio
 
+The UI is Steal an Egg's raised-button style, taken from Build Ladder (its
+`docs/ui-migration-plan.md`). What that means for code:
+- A raised button or header keeps its contents in a `Main` frame: `Header.Main{Icon, Title, X}`,
+  `<Button>.Main.TextLabel`. It also has `Shade`/`Shadow` frames and a `Hovered` folder.
+- A two-look button (Ready / NotReady) carries both looks: `Main.ReadyColor` and
+  `Main.NotReadyColor` gradients, and `ReadyShade` and `NotReadyShade` frames. Exactly one of each
+  pair is on. Code switches them; it never sets `BackgroundColor3`.
+- New frames are built from clones of existing ones: the Settings shell (raised Header, `Body`),
+  AcceptGift's Yes (green) and No (red) buttons, and Daily Rewards' two-look `ClaimButton`.
+- The pre-restyle UI is backed up in `ServerStorage._OldUI_2026-10-19`.
+
+Pieces:
+- `HUD.LeftIcons`: a grid of raised tiles (Store, Weapons, Index, Pets, Party, Playtime), each a
+  TextButton with `Main{ImageLabel, TextLabel, Notice}`. Weapons and Party have blank icons
+  (placeholder). Playtime's label counts down to the next reward. `HUD.Stats.Money.Amount` shows Cash.
 - `HUD.Encounter`: AreaName, Status (has a UIScale), and BossBar with BossName and
   Bar{Fill, HealthText}.
-- `HUD.LeftIcons.LeftIconsFrame.Party`: the button. Its icon image is blank (placeholder).
-- `Main.Frames.Party`: Header{Count, X}, Members.List.MemberTemplate, Players.List.PlayerTemplate,
-  Players.Empty, LeaveFrame.Leave, DisbandFrame.Disband.
+- `Main.Frames.Party`: Header.Main{Title, Count, X}, Members.List.MemberTemplate,
+  Players.List.PlayerTemplate, Players.Empty, LeaveFrame.Leave, DisbandFrame.Disband.
 - `Main.Frames.PartyInvite`: cloned from AcceptGift, with `NoBlur` and `KeepHUD` set.
-- `HUD.WorldBoss`: Invite, BossBar, Leaderboard, Leave, Result.
-- `Main.Frames.WeaponShop`: Header{Title, X}, Viewport, WeaponName, Stats{StatTemplate}, Price,
-  Progress{Fill, Text}, Buy, AllOwned (cloned from the Party frame). HUD icon
-  `HUD.LeftIcons.LeftIconsFrame.Weapons`. `Main.WeaponReveal`: hidden CanvasGroup at the top with a UIScale,
+- `HUD.WorldBoss`: Invite (raised Join), BossBar, Leaderboard, Leave (raised), Result.
+- `Main.Frames.WeaponShop`: Header.Main{Title, X}, Viewport, WeaponName, Stats{StatTemplate},
+  Price, Progress{Fill, Text}, Buy (a two-look button: Ready when affordable), AllOwned.
+  `Main.WeaponReveal`: hidden CanvasGroup at the top with a UIScale,
   Title and WeaponName. `Main.WeaponRevealContinue`: hidden TextLabel at the bottom, with a UIScale.
 - `Main.ClearFlash`: a full-screen white Frame, hidden. `Main.ClearedBanner`: a CanvasGroup,
   hidden, with a UIScale and Title and Subtitle TextLabels (texts come from `JUICE.CLEAR`).

@@ -8,19 +8,20 @@
 	WeaponLadderClient.Buy plays the reveal). Once every weapon is owned it
 	says so.
 
-	It opens from the HUD icon (HUD.LeftIcons.LeftIconsFrame.Weapons.Button),
+	It opens from the HUD icon (HUD.LeftIcons.Weapons),
 	or by walking into the stand at the weapon pads: PopupController opens a
 	Main.Frames frame while the player stands in the Workspace.Functional.
 	OpenFrames part of the same name (WeaponShop).
 
 	  Main.Frames.WeaponShop (authored in Studio)
-	    Header { Title, X }
+	    Header.Main { Title, X }
 	    Viewport              a ViewportFrame
 	    WeaponName
 	    Stats { StatTemplate }  a list; StatTemplate is a hidden TextLabel
 	    Price
 	    Progress { Fill, Text }
-	    Buy                   a TextButton
+	    Buy                   a raised button: Main { TextLabel, ReadyColor,
+	                          NotReadyColor }, ReadyShade, NotReadyShade
 	    AllOwned              shown once everything is owned
 ]]
 
@@ -64,8 +65,8 @@ end
 
 function WeaponShopController.Start()
 	local frame = UIRef.Await({ "Main", "Frames", "WeaponShop" }) :: GuiObject
-	local icon = UIRef.Await({ "HUD", "LeftIcons", "LeftIconsFrame", "Weapons", "Button" }) :: GuiButton
-	local closeButton = frame:WaitForChild("Header"):WaitForChild("X") :: GuiButton
+	local icon = UIRef.Await({ "HUD", "LeftIcons", "Weapons" }) :: GuiButton
+	local closeButton = frame:WaitForChild("Header"):WaitForChild("Main"):WaitForChild("X") :: GuiButton
 	local viewport = frame:WaitForChild("Viewport") :: ViewportFrame
 	local nameLabel = frame:WaitForChild("WeaponName") :: TextLabel
 	local stats = frame:WaitForChild("Stats")
@@ -75,6 +76,8 @@ function WeaponShopController.Start()
 	local progressFill = progress:WaitForChild("Fill") :: Frame
 	local progressText = progress:WaitForChild("Text") :: TextLabel
 	local buyButton = frame:WaitForChild("Buy") :: TextButton
+	local buyMain = buyButton:WaitForChild("Main")
+	local buyLabel = buyMain:WaitForChild("TextLabel") :: TextLabel
 	local allOwned = frame:WaitForChild("AllOwned") :: TextLabel
 
 	PopupController.Register(frame, closeButton, icon)
@@ -161,9 +164,12 @@ function WeaponShopController.Start()
 			price = NumberFormat.Format(config.Price),
 		})
 		local affordable = fraction >= 1
-		buyButton.Text = if busy then FRAME.BUYING_TEXT else FRAME.BUY_TEXT
-		buyButton.AutoButtonColor = affordable
-		buyButton.BackgroundTransparency = if affordable then 0 else FRAME.LOCKED_TRANSPARENCY
+		buyLabel.Text = if busy then FRAME.BUYING_TEXT else FRAME.BUY_TEXT
+		-- Both looks are authored on the button; exactly one of each is on.
+		buyMain.ReadyColor.Enabled = affordable
+		buyMain.NotReadyColor.Enabled = not affordable
+		buyButton.ReadyShade.Visible = affordable
+		buyButton.NotReadyShade.Visible = not affordable
 	end
 
 	buyButton.Activated:Connect(function()

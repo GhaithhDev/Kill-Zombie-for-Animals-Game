@@ -84,6 +84,17 @@ local function RefreshUpgradeBaseButton()
 	upgradeBaseLabel.Text = `+{slotDelta} Slot ({NumberFormat.Format(nextConfig.UpgradeCost)})`
 end
 
+-- The raised buttons keep their label inside Main and their colour in a
+-- gradient; the flat ones held the label directly and were tinted by hand.
+local function buttonLabel(button: GuiButton): TextLabel?
+	local main = button:FindFirstChild("Main")
+	return (main and main:FindFirstChildOfClass("TextLabel")) or button:FindFirstChildOfClass("TextLabel")
+end
+
+local function isRaised(button: GuiButton): boolean
+	return button:FindFirstChild("Main") ~= nil
+end
+
 local function CreateCard(animalId: string, animalName: string, model: Instance): Frame
 	local card = cardTemplate:Clone()
 	card.Name = animalId
@@ -118,7 +129,9 @@ local function CreateCard(animalId: string, animalName: string, model: Instance)
 	local actionFrame = card:FindFirstChild("UnEquip")
 	local actionButton = actionFrame and actionFrame:FindFirstChildOfClass("TextButton")
 	if actionButton then
-		actionButton.BackgroundColor3 = UNEQUIP_COLOR
+		if not isRaised(actionButton) then
+			actionButton.BackgroundColor3 = UNEQUIP_COLOR
+		end
 		actionButton.Activated:Connect(function()
 			Net:RemoteEvent(RemoteConfig.Animals.UnequipAnimal.Name):FireServer(animalId)
 		end)
@@ -193,13 +206,19 @@ local function BuildUI(mainFrames: Instance)
 	local listLayout = equippedList:WaitForChild("UIListLayout")
 	cardTemplate = listLayout:WaitForChild("EquippedAnimalsFrame") :: Frame
 
+	-- The raised header keeps its contents inside Main; the flat one held them
+	-- directly. Whichever arrives first says which this is.
 	local header = equipAnimalsFrame:WaitForChild("Header")
+	while not (header:FindFirstChild("Main") or header:FindFirstChild("EquippedAmount")) do
+		header.ChildAdded:Wait()
+	end
+	header = header:FindFirstChild("Main") or header
 	equippedAmountLabel = header:WaitForChild("EquippedAmount") :: TextLabel
 
 	local upgradeBaseFrame = header:FindFirstChild("UpgradeBaseButton")
 	local upgradeBaseButton = upgradeBaseFrame and upgradeBaseFrame:FindFirstChildOfClass("TextButton")
 	if upgradeBaseButton then
-		upgradeBaseLabel = upgradeBaseButton:FindFirstChild("TextLabel") :: TextLabel?
+		upgradeBaseLabel = buttonLabel(upgradeBaseButton)
 		upgradeBaseButton.Activated:Connect(function()
 			Net:RemoteEvent(RemoteConfig.Base.RequestUpgrade.Name):FireServer()
 		end)

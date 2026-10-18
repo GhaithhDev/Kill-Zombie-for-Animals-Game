@@ -41,6 +41,13 @@ local function tryShowLivePrice(label: TextLabel?, productId: number)
 	end)
 end
 
+-- The raised buttons keep their text inside Main; the older flat ones held it
+-- directly.
+local function buttonLabel(button: GuiButton): TextLabel?
+	local main = button:FindFirstChild("Main")
+	return (main and main:FindFirstChildOfClass("TextLabel")) or button:FindFirstChildOfClass("TextLabel")
+end
+
 -- A pack section (PurchaseMoneyFrame): its tiles live in a "MoneyPacks"
 -- folder, one per PacksConfig entry.
 -- PacksConfig.GetAmount is the source of truth for the amount: packs scale with
@@ -79,7 +86,7 @@ local function wirePackSection(sectionFrame: Frame, entries, productIds, packTyp
 
 		local productId = productIds and productIds[index]
 		if productId and productId ~= 0 then
-			tryShowLivePrice(buyButton:FindFirstChildOfClass("TextLabel"), productId)
+			tryShowLivePrice(buttonLabel(buyButton), productId)
 		end
 	end
 
@@ -89,7 +96,8 @@ end
 
 -- Unlike every other section, these tiles carry two TextLabels inside the same
 -- button (RobuxText and OwnedText), so they're resolved by name -
--- FindFirstChildOfClass would pick either one.
+-- FindFirstChildOfClass would pick either one. Searched recursively, since the
+-- raised buttons keep them inside Main.
 local function wireGamepasses(scrollingFrame: Frame)
 	local background = scrollingFrame:WaitForChild("GamepassesFrame"):WaitForChild("Background")
 
@@ -105,8 +113,8 @@ local function wireGamepasses(scrollingFrame: Frame)
 		local tile = {
 			Boost = boost,
 			Button = button,
-			RobuxText = button:FindFirstChild("RobuxText"),
-			OwnedText = button:FindFirstChild("OwnedText"),
+			RobuxText = button:FindFirstChild("RobuxText", true),
+			OwnedText = button:FindFirstChild("OwnedText", true),
 			Owned = false,
 		}
 		table.insert(tiles, tile)
@@ -158,9 +166,19 @@ local function wireShopButtons(shopFrame: Frame, scrollingFrame: ScrollingFrame)
 	local listLayout = shopFrame:WaitForChild("ShopButtons"):WaitForChild("ListLayout")
 
 	-- The same gap the first section already has above it at rest, so every
-	-- section lands with consistent breathing room rather than clipped flush.
-	local padding = scrollingFrame:FindFirstChildOfClass("UIPadding")
-	local topPadding = padding and padding.PaddingTop.Scale * scrollingFrame.AbsoluteSize.Y or 0
+	-- section lands with consistent breathing room rather than clipped flush -
+	-- measured from the sections themselves, so it holds whether that gap comes
+	-- from a UIPadding or a spacer.
+	local function topGap(): number
+		local gap = math.huge
+		for _, entry in SECTION_BUTTONS do
+			local section = scrollingFrame:FindFirstChild(entry.SectionName)
+			if section then
+				gap = math.min(gap, section.AbsolutePosition.Y - scrollingFrame.AbsolutePosition.Y + scrollingFrame.CanvasPosition.Y)
+			end
+		end
+		return if gap == math.huge then 0 else gap
+	end
 
 	local activeTween: Tween? = nil
 
@@ -177,7 +195,7 @@ local function wireShopButtons(shopFrame: Frame, scrollingFrame: ScrollingFrame)
 		button.Activated:Connect(function()
 			-- AbsolutePosition already accounts for the current scroll, so this
 			-- stays correct even when a previous tween is still in flight.
-			local target = section.AbsolutePosition.Y - scrollingFrame.AbsolutePosition.Y + scrollingFrame.CanvasPosition.Y - topPadding
+			local target = section.AbsolutePosition.Y - scrollingFrame.AbsolutePosition.Y + scrollingFrame.CanvasPosition.Y - topGap()
 			local maxScroll = math.max(0, scrollingFrame.AbsoluteCanvasSize.Y - scrollingFrame.AbsoluteWindowSize.Y)
 
 			if activeTween then

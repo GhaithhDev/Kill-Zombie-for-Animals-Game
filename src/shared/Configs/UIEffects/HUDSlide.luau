@@ -25,8 +25,7 @@ return {
 	-- One of Left/Right/Up/Down, or a corner: UpLeft/UpRight/DownLeft/DownRight.
 	Directions = {
 		LeftIcons = "Left",
-		RightIcons = "Right",
-		Monetization = "UpRight",
+		Stats = "DownLeft",
 	},
 
 	-- Outside [Low, High] on an axis counts as "near that edge" for a derived

@@ -3,15 +3,17 @@
 
 	Drives the party UI, which is authored in Studio:
 
-	  HUD.LeftIcons.LeftIconsFrame.Party.Button    opens and closes the panel
+	  HUD.LeftIcons.Party             opens and closes the panel
 	  Main.Frames.Party
-	    Header { Count, X }
+	    Header.Main { Count, X }
 	    Members.List.MemberTemplate   { Avatar, PlayerName, Leader, KickFrame.Kick }
 	    Players.List.PlayerTemplate   { Avatar, PlayerName, InviteFrame.Invite }
 	    Players.Empty                 when nobody else is in the server
 	    LeaveFrame.Leave, DisbandFrame.Disband
 	  Main.Frames.PartyInvite         an invite to answer
-	    Header.SecondsLeft, TextLabel, YesFrame.Yes, NOFrame.No
+	    Header.Main.SecondsLeft, TextLabel, YesFrame.Yes, NOFrame.No
+
+	Every button is a raised one, its label in Main.TextLabel.
 
 	The two row templates are cloned once per player. Parties are read from
 	the PartyId / PartyLeader attributes the server puts on every Player.
@@ -73,9 +75,10 @@ function PartyController.Start(Controllers)
 	local frames = UIRef.Await({ "Main", "Frames" })
 	local panel = frames:WaitForChild("Party") :: Frame
 	local inviteFrame = frames:WaitForChild("PartyInvite") :: Frame
-	local icon = UIRef.Await({ "HUD", "LeftIcons", "LeftIconsFrame", "Party", "Button" }) :: GuiButton
+	local icon = UIRef.Await({ "HUD", "LeftIcons", "Party" }) :: GuiButton
 
-	local header = panel:WaitForChild("Header")
+	-- The raised headers and buttons keep their labels inside a Main frame.
+	local header = panel:WaitForChild("Header"):WaitForChild("Main")
 	local countLabel = header:WaitForChild("Count") :: TextLabel
 	local closeButton = header:WaitForChild("X") :: GuiButton
 	local memberList = panel:WaitForChild("Members"):WaitForChild("List")
@@ -87,7 +90,7 @@ function PartyController.Start(Controllers)
 	local leaveFrame = panel:WaitForChild("LeaveFrame") :: GuiObject
 	local disbandFrame = panel:WaitForChild("DisbandFrame") :: GuiObject
 
-	local inviteHeader = inviteFrame:WaitForChild("Header")
+	local inviteHeader = inviteFrame:WaitForChild("Header"):WaitForChild("Main")
 	local inviteSeconds = inviteHeader:WaitForChild("SecondsLeft") :: TextLabel
 	local inviteText = inviteFrame:WaitForChild("TextLabel") :: TextLabel
 	local acceptButton = inviteFrame:WaitForChild("YesFrame"):WaitForChild("Yes") :: GuiButton
@@ -171,7 +174,7 @@ function PartyController.Start(Controllers)
 			row.PlayerName.Text = player.DisplayName
 			row.InviteFrame.Visible = leading and not full
 			local button = row.InviteFrame.Invite
-			button.Text = if invited then PartyConfig.INVITED_TEXT else PartyConfig.INVITE_BUTTON_TEXT
+			button.Main.TextLabel.Text = if invited then PartyConfig.INVITED_TEXT else PartyConfig.INVITE_BUTTON_TEXT
 			button.Activated:Connect(function()
 				if invited then
 					return
@@ -298,7 +301,7 @@ function PartyController.Start(Controllers)
 			showNext()
 			return
 		end
-		inviteSeconds.Text = `({math.ceil(left)}s)`
+		inviteSeconds.Text = `[{math.ceil(left)}s]`
 	end)
 
 	refresh()

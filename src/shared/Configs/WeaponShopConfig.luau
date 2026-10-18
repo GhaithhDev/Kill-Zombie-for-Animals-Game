@@ -25,8 +25,6 @@ WeaponShopConfig.FRAME = {
 	-- Stat lines comparing the next weapon with the one in hand. {old} and
 	-- {new} are filled in.
 	STAT_TEXT = "{old}  ->  {new}",
-	-- The Buy button while it can't be afforded.
-	LOCKED_TRANSPARENCY = 0.5,
 	PROGRESS_FILL_TIME = 0.25,
 	-- The weapon in the frame's ViewportFrame: degrees per second, and how far
 	-- the camera sits from it, in its own size.
