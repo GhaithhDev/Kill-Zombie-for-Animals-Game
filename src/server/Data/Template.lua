@@ -33,9 +33,11 @@ local Template = {
 	-- Cages = { { Animal, Size } } }, or {} when there are none (CageService).
 	PendingCages = {},
 
-	-- There is no tutorial yet; the gates that wait for it (offers, auto-opened
-	-- rewards) read this, so it stays true until one is built.
-	TutorialCompleted = true,
+	-- False only for a brand new player: it makes their session a tutorial session,
+	-- which plays the opening cutscene (FirstRescueController) and holds back offers
+	-- and auto-opened rewards. Profiles from before this already saved true.
+	-- TutorialService sets it.
+	TutorialCompleted = false,
 
 	-- Days claimed in the current 7-day cycle (0..7) and os.time() of the last
 	-- claim (0 = never). Both scalar so they replicate to Player.PlayerData.

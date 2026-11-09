@@ -111,8 +111,14 @@ IntroConfig.RequiredGuis = { "Main", "HUD" } -- under PlayerGui
 
 IntroConfig.Preload = {
 	-- Each is a service then a path of children; everything below it is scanned.
+	-- What a player sees straight away. Assets.Animals is left out on purpose: it
+	-- is about 1,800 meshes, most for animals a new player won't meet for hours,
+	-- and those models load on demand anyway.
 	Roots = {
-		{ "ReplicatedStorage", "Shared", "Assets" },
+		{ "ReplicatedStorage", "Shared", "Assets", "Weapons" },
+		{ "ReplicatedStorage", "Shared", "Assets", "Enemies" },
+		{ "ReplicatedStorage", "Shared", "Assets", "Bosses" },
+		{ "ReplicatedStorage", "Shared", "Assets", "Cage" },
 		{ "SoundService" },
 	},
 	AnimationsConfig = { "ReplicatedStorage", "Shared", "Configs", "Animations", "AnimationsConfig" },

@@ -8,6 +8,10 @@ return {
 		ShowPurchaseLoading = { Name = "ShowPurchaseLoading", Type = "Event" },
 	},
 
+	Tutorial = {
+		CutsceneFinished = { Name = "TutorialCutsceneFinished", Type = "Event" }, -- Client to server, played through or skipped
+	},
+
 	GroupRewards = {
 		GetStatus = { Name = "GetStatus", Type = "Function" },
 		-- Function (not Event) so the client can await completion before

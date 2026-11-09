@@ -44,7 +44,7 @@ ReplicatedFirst:RemoveDefaultLoadingScreen()
 ------------------------------------------------------------------------
 
 local finished = false
-local controls = nil
+local savedMovement = nil
 local hiddenCoreGui = {}
 
 for _, coreGuiType in IntroConfig.HiddenCoreGui do
@@ -54,27 +54,39 @@ for _, coreGuiType in IntroConfig.HiddenCoreGui do
 	end
 end
 
--- PlayerModule replicates a moment after this script starts.
-task.spawn(function()
-	local playerScripts = player:WaitForChild("PlayerScripts")
-	local module = playerScripts:WaitForChild("PlayerModule", 60)
-	if not module or finished then
+-- The same lock the game's own cutscenes use, so nobody walks off behind the
+-- screen. Applied to each character, in case one respawns during the intro.
+local function lockMovement(character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 30)
+	if finished or not humanoid then
 		return
 	end
-	local ok, playerModule = pcall(require, module)
-	if ok and not finished then
-		controls = playerModule:GetControls()
-		controls:Disable()
-	end
-end)
+	savedMovement = {
+		Humanoid = humanoid,
+		WalkSpeed = humanoid.WalkSpeed,
+		JumpPower = humanoid.JumpPower,
+		JumpHeight = humanoid.JumpHeight,
+	}
+	humanoid.WalkSpeed = 0
+	humanoid.JumpPower = 0
+	humanoid.JumpHeight = 0
+end
+
+local characterAdded = player.CharacterAdded:Connect(lockMovement)
+if player.Character then
+	task.spawn(lockMovement, player.Character)
+end
 
 local function finish()
 	if finished then
 		return
 	end
 	finished = true
-	if controls then
-		controls:Enable()
+	characterAdded:Disconnect()
+	if savedMovement and savedMovement.Humanoid.Parent then
+		savedMovement.Humanoid.WalkSpeed = savedMovement.WalkSpeed
+		savedMovement.Humanoid.JumpPower = savedMovement.JumpPower
+		savedMovement.Humanoid.JumpHeight = savedMovement.JumpHeight
 	end
 	for _, coreGuiType in hiddenCoreGui do
 		StarterGui:SetCoreGuiEnabled(coreGuiType, true)

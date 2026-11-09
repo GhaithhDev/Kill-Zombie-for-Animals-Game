@@ -568,15 +568,53 @@ before anything else has replicated, so everything is in ReplicatedFirst. The sc
   `Timeout` counts as done, so nothing can hold a player at the door forever.
 - **Bootstrap:** `src/client/init.client.luau` reports through the LocalPlayer attributes in
   `IntroConfig.Attributes`. Init yields every `YIELD_EVERY` so the screen keeps animating.
-- **During the intro:** controls are off and the core UI in `HiddenCoreGui` is hidden. Backpack
+- **During the intro:** movement is locked (WalkSpeed and jump at 0, like the cutscenes) and the core UI in `HiddenCoreGui` is hidden. Backpack
   isn't in that list because Satchel owns it. If the intro errors, `finish()` hands the game back.
 - **`IntroGate` (`IsActive`, `WhenFinished`):** anything that would pop up or attack on join must
   check it. Used by the daily, playtime and leave rewards and `WeaponController`.
 
+## Cutscene: The First Rescue (`src/client/Cutscene`, `CutsceneConfig`)
+
+Plays once the intro hands over. It plays on a tutorial session only: `TutorialCompleted` false in the profile, so a
+new player (profiles from before it existed saved true). Finishing or skipping it fires
+`Tutorial.CutsceneFinished`, and `TutorialService` marks the tutorial done while
+`CutsceneConfig.FinishesTutorial` is on; leaving part way plays it again next time. About 73s. It's set in
+`Workspace.Map.Areas.CherryBlossom`, stars the `Sakura Red Panda`, and the story is cosmetic:
+nothing it shows is granted, and the losing phase explains why the player starts from zero. The
+last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick up.
+
+- **`CutsceneDirector`:** takes the camera, HUD, core UI, backpack and movement; plays shots, fades,
+  sounds and Skip; gives it all back in `Close`. Scenes run in order and yield, and Skip cancels
+  their thread, so anything a scene makes goes in `director.Trove` or through `director:Spawn`.
+- **Shots** are data in `CutsceneConfig.Scenes`: `Duration`, `From`/`To` (`Eye`, `Look`, `Fov`, in
+  studs from `Stage.Origin`), optional `Easing`, `Direction` and `Orbit`. `ReviewSpeed` stretches
+  them in Studio, to study a shot (screenshots time out while a scene moves quickly).
+- **`FirstRescueScenes`** is the script, one function per scene. Each places everyone it needs
+  when it starts, so `StartAt` (Studio only) can begin at any scene. Timings go through
+  `director:T`/`Wait`, so action stays in step with the shots at any `ReviewSpeed`.
+- **`FirstRescueSet`** builds the cast as local copies. Wandering zombies each keep to a box in
+  `Cast.Wanderers.Zones`, so none crosses in front of the camera. The two middle front bars of the
+  cage are hidden for the close-up (`SetCloseUpBars`).
+- **The hero (`CutsceneActors`)** is a copy of the player's own character. `Hero.Poses` set joint
+  angles and are reapplied every frame, so arms hold while the walk animation plays. A rig's
+  joints can be `AnimationConstraint`s (driven by `Transform`) or `Motor6D`s (`C0`); both work.
+  Props and the carried panda must be parented inside the hero's Model: `PivotTo` only moves what's
+  in the Model, and a part welded from outside drags the hand away with it.
+- **The giant (`FirstRescueGiant`)** is `Bosses.ZombieKing` scaled up. It has no joints, so it
+  anchors every part and places them itself; its leg swings from the hip to kick. Its shadow is one
+  flat block per body part (`ShadowPieces`), so it has the giant's shape.
+- **Screen:** `StarterGui.Cutscene` (TopBar, BottomBar, Fader, Dust, SkipFrame), DisplayOrder 500.
+- **Sounds** all live in `SoundService.SFX` (Studio), so the intro preloads them. `CutsceneConfig.Sounds`
+  names each by its `Sfx` path; the director clones it into SoundService on first use.
+- **`IntroGate.IsActive`** covers the intro and the cutscene. The attribute goes up in
+  `FirstRescueController.Start`, before the intro can end, so there's no gap between them.
+
 ## Hooks waiting for future features
 
-- **Tutorial:** none yet. `TutorialCompleted` stays true; the offer and auto-open gates read it.
-  `ObjectiveIndicatorController` and `UIHighlightController` are kept for one.
+- **Tutorial:** none yet. New players start with `TutorialCompleted` false and the opening cutscene
+  completes it; the offer and auto-open gates read it. A tutorial should turn off
+  `CutsceneConfig.FinishesTutorial` and set it when it ends. `ObjectiveIndicatorController` and
+  `UIHighlightController` are kept for one.
 - **Battle button:** teleports the player to their best unlocked area (`AreaUnlockService.IsUnlocked`
   along `AreasConfig.Order`).
 - **More waves and spawning:** count could scale per wave by members inside when the wave spawns.
@@ -612,6 +650,12 @@ before anything else has replicated, so everything is in ReplicatedFirst. The sc
 
 - The intro waits for a press. While `IntroConfig.ShowInStudio` is true, send one with
   `user_keyboard_input` (e.g. Space) before testing anything else.
+- The cutscene only plays on a tutorial session, so an account that has played won't see it. Set
+  `CutsceneConfig.ForceInStudio` to watch it, or set `Player.PlayerData.TutorialCompleted.Value` to
+  false from the Server window before pressing start (the saved profile isn't touched).
+- To review a cutscene shot: set `ReviewSpeed` and `StartAt`, poll the player's `CutsceneShot`
+  attribute, then `screen_capture`. A capture can land a few seconds late, so send the polls and
+  captures for a scene in one batch.
 - For 2 players: Test tab, Clients and Servers set to 2, Start. `list_roblox_studios` then shows a
   server window and one window per player, each controllable with `execute_luau` (Client or Server)
   and `user_mouse_input` using `instance_path`.
