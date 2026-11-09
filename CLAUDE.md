@@ -551,6 +551,28 @@ DataModel) and rebuilds `ServerStorage.GunAnimations`. Its header documents the 
 - **Limitation:** the placeholder guns are long next to the arms, so the left hand can't reach
   their front and holds the gun just ahead of the right hand. Real models can do better.
 
+## Intro: loading screen and logo (`src/first`, `IntroGate`)
+
+The one exception to "UI lives in StarterGui" and "tunables go in `Shared.Configs`": it has to show
+before anything else has replicated, so everything is in ReplicatedFirst. The script is
+`ReplicatedFirst.Intro` (Rojo, `src/first`); the UI is `ReplicatedFirst.IntroScreen` (Studio).
+
+- **Config (`src/first/IntroConfig.luau`):** the studio logo is `Logo.Image`. Also the texts, tips,
+  timings, sounds, the stages and `ShowInStudio`.
+- **Flow:** loading screen until every stage is done, then the logo, "Presents" and Press to Start
+  (any key, click, tap or gamepad button). Then it fades into the game.
+- **Skip** appears after `Skip.Delay` and goes straight to the logo screen. Map and assets keep
+  loading behind it, but Press to Start shows "Getting ready..." until the `Essential` stages are
+  done (game, data, controllers, UI).
+- **Stages (`LoadTracker`):** run at once, each adding its `Weight` to the bar. One that hits its
+  `Timeout` counts as done, so nothing can hold a player at the door forever.
+- **Bootstrap:** `src/client/init.client.luau` reports through the LocalPlayer attributes in
+  `IntroConfig.Attributes`. Init yields every `YIELD_EVERY` so the screen keeps animating.
+- **During the intro:** controls are off and the core UI in `HiddenCoreGui` is hidden. Backpack
+  isn't in that list because Satchel owns it. If the intro errors, `finish()` hands the game back.
+- **`IntroGate` (`IsActive`, `WhenFinished`):** anything that would pop up or attack on join must
+  check it. Used by the daily, playtime and leave rewards and `WeaponController`.
+
 ## Hooks waiting for future features
 
 - **Tutorial:** none yet. `TutorialCompleted` stays true; the offer and auto-open gates read it.
@@ -588,6 +610,8 @@ DataModel) and rebuilds `ServerStorage.GunAnimations`. Its header documents the 
 
 ## Testing in Studio (MCP)
 
+- The intro waits for a press. While `IntroConfig.ShowInStudio` is true, send one with
+  `user_keyboard_input` (e.g. Space) before testing anything else.
 - For 2 players: Test tab, Clients and Servers set to 2, Start. `list_roblox_studios` then shows a
   server window and one window per player, each controllable with `execute_luau` (Client or Server)
   and `user_mouse_input` using `instance_path`.
@@ -604,6 +628,8 @@ DataModel) and rebuilds `ServerStorage.GunAnimations`. Its header documents the 
   `camera_position` / `look_at_position` give a side view.
 - The enemies hit back: give the test character a huge `MaxHealth` from the Server window, or it
   dies and the fight resets.
+- A change to `default.project.json` needs a `rojo serve` restart and a plugin reconnect; a running
+  server doesn't pick up new mappings.
 - If Rojo stops syncing (it quit once when whole folders were deleted), restart `rojo serve` and
   have the user press Connect in the Rojo plugin; Studio keeps running the stale scripts until then.
 - A timed-out `start_stop_play` can leave the MCP plugin stuck ("Start play hasn't finished yet");

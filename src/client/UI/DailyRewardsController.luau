@@ -12,6 +12,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 --//Configs
+local IntroGate = require(script.Parent.IntroGate)
 local DailyRewardsConfig = require(ReplicatedStorage.Shared.Configs.DailyRewardsConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
@@ -256,25 +257,29 @@ local function autoOpenIfReady(popupController)
 	if not DailyRewardsConfig.AutoOpenOnJoin or not popupController then
 		return
 	end
-	task.delay(DailyRewardsConfig.AutoOpenDelaySeconds, function()
-		-- Read, don't wait: a 10s WaitForChild here made "still replicating" look
-		-- identical to "tutorial not finished", so a slow join silently lost the
-		-- auto-open. If the value genuinely isn't here yet, neither is the status
-		-- below, and not auto-opening is the right answer either way.
-		if PlayerDataClient.Get("TutorialCompleted") ~= true then
-			return
-		end
-		if not lastStatus or not lastStatus.CanClaim then
-			return
-		end
-		for otherFrame in popupController.restingPositions do
-			if otherFrame.Visible then
+	-- The delay counts from when the player can see the game, not from when the
+	-- controllers started behind the loading screen.
+	IntroGate.WhenFinished(function()
+		task.delay(DailyRewardsConfig.AutoOpenDelaySeconds, function()
+			-- Read, don't wait: a 10s WaitForChild here made "still replicating" look
+			-- identical to "tutorial not finished", so a slow join silently lost the
+			-- auto-open. If the value genuinely isn't here yet, neither is the status
+			-- below, and not auto-opening is the right answer either way.
+			if PlayerDataClient.Get("TutorialCompleted") ~= true then
 				return
 			end
-		end
-		-- Selecting the icon fires icon.toggled, which is what opens the frame,
-		-- so the icon's highlight stays in step with the frame.
-		icon:select()
+			if not lastStatus or not lastStatus.CanClaim then
+				return
+			end
+			for otherFrame in popupController.restingPositions do
+				if otherFrame.Visible then
+					return
+				end
+			end
+			-- Selecting the icon fires icon.toggled, which is what opens the frame,
+			-- so the icon's highlight stays in step with the frame.
+			icon:select()
+		end)
 	end)
 end
 

@@ -1,4 +1,26 @@
+-- Progress for the loading screen (src/first), as LocalPlayer attributes.
+local LocalPlayer = game:GetService("Players").LocalPlayer
+-- Bounded: without the intro the game must still boot, it just reports to nobody.
+local INTRO_WAIT = 5
+local introScript = game:GetService("ReplicatedFirst"):WaitForChild("Intro", INTRO_WAIT)
+local introConfig = introScript and introScript:WaitForChild("IntroConfig", INTRO_WAIT)
+local BootAttributes = introConfig and require(introConfig).Attributes
+if not BootAttributes then
+	warn("[Boot] ReplicatedFirst.Intro is missing; starting without the loading screen.")
+end
+
+local function reportBoot(key: string, value: any)
+	if BootAttributes then
+		LocalPlayer:SetAttribute(BootAttributes[key], value)
+	end
+end
+
+local INIT_SHARE = 0.5 -- of the controllers' progress bar; Start gets the rest
+local YIELD_EVERY = 1 / 30 -- seconds of Init between frames, so the screen keeps animating
+
+reportBoot("BootStage", "Data")
 require(script.Data.WaitForDataController)
+reportBoot("BootStage", "Controllers")
 
 local Controllers = {}
 
@@ -24,13 +46,20 @@ for _, controller in controllersToInit do
 	end
 end
 
--- Init all Controllers - synchronous (no task.spawn) so every controller is
+local lastYield = os.clock()
+
+-- Init all Controllers - in order (no task.spawn) so every controller is
 -- registered in `Controllers` before the Start loop below runs. A module that
 -- doesn't return a table is skipped rather than returned on: aborting here used
 -- to take every remaining Init *and* the whole Start loop with it (same as
 -- init.server.luau).
 for _, controller in controllersToInit do
 	if not controller:IsA("ModuleScript") then continue end
+
+	if os.clock() - lastYield >= YIELD_EVERY then
+		task.wait()
+		lastYield = os.clock()
+	end
 
 	local returnval = require(controller)
 	if typeof(returnval) ~= "table" then continue end
@@ -53,6 +82,7 @@ for _, controller in controllersToInit do
 	end
 
 	inittedControllers += 1
+	reportBoot("BootProgress", INIT_SHARE * inittedControllers / math.max(allControllers, 1))
 	print("Init'd controller: "..controller.Name)
 	print(tostring(inittedControllers) .. " / "..tostring(allControllers).." Controllers Init'd")
 
@@ -72,6 +102,19 @@ for _, controller in Controllers do
 	end
 end
 
+-- Settled = its Start returned or errored. The loading screen waits for all of
+-- them, and has its own timeout for a Start that never returns.
+local settledControllers = 0
+
+local function reportSettled()
+	reportBoot("BootProgress", INIT_SHARE + (1 - INIT_SHARE) * settledControllers / math.max(allStartableControllers, 1))
+	if settledControllers >= allStartableControllers then
+		reportBoot("BootDone", true)
+	end
+end
+
+reportSettled()
+
 for controllerName , controller in Controllers do
 	if controller["Start"] and typeof(controller["Start"]) == "function" then
 		task.spawn(function()
@@ -80,6 +123,8 @@ for controllerName , controller in Controllers do
 				startedControllers += 1
 				print(tostring(startedControllers) .. " / "..tostring(allStartableControllers).." Controllers Started")
 			end)
+			settledControllers += 1
+			reportSettled()
 			if not success then
 
 				if game:GetService("RunService"):IsStudio() then

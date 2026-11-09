@@ -25,6 +25,7 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 --//Configs
+local IntroGate = require(script.Parent.IntroGate)
 local DailyRewardsConfig = require(ReplicatedStorage.Shared.Configs.DailyRewardsConfig)
 local LeaveRewardConfig = require(ReplicatedStorage.Shared.Configs.LeaveRewardConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
@@ -230,7 +231,7 @@ local function fill(offer)
 end
 
 local function tryOffer()
-	if shown or not frame or not popupController then
+	if shown or not frame or not popupController or IntroGate.IsActive() then
 		return
 	end
 	-- Don't burn the session's one shot on a popup nobody would see, and don't

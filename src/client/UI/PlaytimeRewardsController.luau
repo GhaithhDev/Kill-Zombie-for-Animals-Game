@@ -13,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
+local IntroGate = require(script.Parent.IntroGate)
 local PlaytimeRewardsConfig = require(ReplicatedStorage.Shared.Configs.PlaytimeRewardsConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local ZoneConfig = require(ReplicatedStorage.Shared.Configs.ZoneConfig)
@@ -233,7 +234,7 @@ end
 -- never over another open panel. Also only in the Bases area, so it never
 -- blurs the screen mid-climb or mid-steal.
 local function tryAutoOpen()
-	if not autoOpenPending or not popupController then
+	if not autoOpenPending or not popupController or IntroGate.IsActive() then
 		return
 	end
 	if frame.Visible then

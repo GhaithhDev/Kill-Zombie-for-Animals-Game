@@ -49,6 +49,7 @@ local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 
 --//Combat
 local Combat = ReplicatedStorage.Shared.Combat
+local IntroGate = require(script.Parent.Parent.UI.IntroGate)
 local ContextRouter = require(Combat.ContextRouter)
 local JuiceDirector = require(Combat.Juice.JuiceDirector)
 local Targeter = require(Combat.Targeter)
@@ -195,7 +196,7 @@ end
 
 local function tryFire(target, aimPoint: Vector3?)
 	local now = os.clock()
-	if now < nextFireAt or not weapon:CanFire() then
+	if now < nextFireAt or IntroGate.IsActive() or not weapon:CanFire() then
 		return
 	end
 
@@ -451,7 +452,8 @@ local function bindInput()
 	-- so clicks on UI (gameProcessed) never count as swings.
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 and not gameProcessed then
-			mouseHeld = not toolInHand()
+			-- A press during the intro is "press to start", never a swing.
+			mouseHeld = not toolInHand() and not IntroGate.IsActive()
 		elseif input.UserInputType == Enum.UserInputType.Touch then
 			touchBeganWithTool = toolInHand()
 		end
@@ -465,7 +467,7 @@ local function bindInput()
 	-- fires it. Melee ignores taps; it has the Attack button.
 	UserInputService.TouchTap:Connect(function(positions, gameProcessed)
 		local camera = Workspace.CurrentCamera
-		if gameProcessed or touchBeganWithTool or not weapon or not character or not camera then
+		if gameProcessed or touchBeganWithTool or IntroGate.IsActive() or not weapon or not character or not camera then
 			return
 		end
 		if not FireModes[weapon.Config.FireMode].AimsAtClick then

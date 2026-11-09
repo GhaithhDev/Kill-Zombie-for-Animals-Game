@@ -3,6 +3,13 @@
   "tree": {
     "$className": "DataModel",
 
+    "ReplicatedFirst": {
+      "$ignoreUnknownInstances": true,
+      "Intro": {
+        "$path": "src/first"
+      }
+    },
+
     "ReplicatedStorage": {
       "Shared": {
         "$path": "src/shared",
