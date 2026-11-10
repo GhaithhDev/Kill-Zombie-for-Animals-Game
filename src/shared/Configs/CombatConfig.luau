@@ -89,7 +89,7 @@ CombatConfig.EXPLOSIVE = {
 	-- The burst: its colour, how long it takes to swell and fade, and its sound.
 	BLAST_COLOR = Color3.fromRGB(255, 150, 50),
 	BLAST_TIME = 0.35,
-	BLAST_SOUND = "EggExplosion",
+	BLAST_SOUND = "Explosion",
 	-- Seconds between two blast sounds at least, so a rapid-fire gun's bursts
 	-- don't pile up into one wall of noise.
 	BLAST_SOUND_GAP = 0.15,

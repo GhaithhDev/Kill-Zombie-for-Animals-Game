@@ -32,6 +32,10 @@ CutsceneConfig.Stage = {
 
 CutsceneConfig.Screen = {
 	GuiName = "Cutscene",
+	-- Seconds to wait for StarterGui.Cutscene and each of its parts. If one never
+	-- arrives (unsaved or renamed in Studio), the cutscene is dropped and the game
+	-- handed back, rather than holding the player behind IntroGate for good.
+	GuiTimeout = 10,
 	BackpackGuiName = "BackpackGui",
 	BarHeight = 0.11, -- share of the screen each letterbox bar covers
 	BarTime = 0.5,

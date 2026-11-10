@@ -81,33 +81,45 @@ export type Enemy = {
 	Attacks: { [string]: Attack }?,
 }
 
-EnemiesConfig.Items = {
-	SmallZombie = {
-		Name = "Small Zombie",
-		Model = "SmallZombie",
+-- Every regular zombie walks and punches the same way, and every small one
+-- lunges. Only health climbs from area to area: x2.5 each, a placeholder for
+-- the balance pass.
+local function areaZombie(name: string, model: string, maxHealth: number): Enemy
+	return {
+		Name = name,
+		Model = model,
 		IdleAnimation = "ZombieIdle",
 		WalkAnimation = "ZombieWalk",
-		MaxHealth = 75,
-		WalkSpeed = 12,
-		StopDistance = 2.5,
-		Separation = 3,
-		Attacks = {
-			Lunge = { Kind = "Lunge", Damage = 6, Range = 5, Windup = 0.5, Cooldown = 1.5 },
-		},
-	},
-	Zombie = {
-		Name = "Zombie",
-		Model = "Zombie",
-		IdleAnimation = "ZombieIdle",
-		WalkAnimation = "ZombieWalk",
-		MaxHealth = 100,
+		MaxHealth = maxHealth,
 		WalkSpeed = 9,
 		StopDistance = 3.5,
 		Separation = 3,
 		Attacks = {
 			Punch = { Kind = "Animation", Animation = "ZombieAttack", Damage = 6, Range = 5, Windup = 0.4, Cooldown = 1.5 },
 		},
-	},
+	}
+end
+
+local function smallAreaZombie(name: string, model: string, maxHealth: number): Enemy
+	return {
+		Name = name,
+		Model = model,
+		IdleAnimation = "ZombieIdle",
+		WalkAnimation = "ZombieWalk",
+		MaxHealth = maxHealth,
+		WalkSpeed = 12,
+		StopDistance = 2.5,
+		Separation = 3,
+		Attacks = {
+			Lunge = { Kind = "Lunge", Damage = 6, Range = 5, Windup = 0.5, Cooldown = 1.5 },
+		},
+	}
+end
+
+EnemiesConfig.Items = {
+	-- The original zombies (no wave uses them now; the cutscene uses the Zombie model).
+	SmallZombie = smallAreaZombie("Small Zombie", "SmallZombie", 75),
+	Zombie = areaZombie("Zombie", "Zombie", 100),
 	ZombieBoss = {
 		Name = "Zombie Brute",
 		Model = "ZombieBoss",
@@ -202,6 +214,23 @@ EnemiesConfig.Items = {
 			},
 		},
 	},
+
+	-- Area zombies, in area order. Their models are 0.85 scale (bodies about 5
+	-- studs, the Zombie's height); the small ones 0.8 of that, like the Small Zombie.
+	FieldZombie = areaZombie("Field Zombie", "FieldZombie", 100), -- Green Fields
+	SmallFieldZombie = smallAreaZombie("Small Field Zombie", "SmallFieldZombie", 75),
+	MarshZombie = areaZombie("Marsh Zombie", "MarshZombie", 250), -- Wet Lands
+	SmallMarshZombie = smallAreaZombie("Small Marsh Zombie", "SmallMarshZombie", 190),
+	Mummy = areaZombie("Mummy", "Mummy", 600), -- Sand Lands
+	FeralVineZombie = areaZombie("Feral Vine Zombie", "FeralVineZombie", 1_500), -- Wild Woods
+	FrozenWalker = areaZombie("Frozen Walker", "FrozenWalker", 4_000), -- Frozen Lands
+	MagmaGhoul = areaZombie("Magma Ghoul", "MagmaGhoul", 10_000), -- Lava Lands
+	DrownedSailor = areaZombie("Drowned Sailor", "DrownedSailor", 25_000), -- Ocean Depths
+	Skeleton = areaZombie("Skeleton", "Skeleton", 60_000), -- Ancient Lands
+	CosmicZombie = areaZombie("Cosmic Zombie", "CosmicZombie", 150_000), -- Cosmic Lands
+	BlossomZombie = areaZombie("Blossom Zombie", "BlossomZombie", 375_000), -- Cherry Blossom
+	MushroomZombie = areaZombie("Mushroom Zombie", "MushroomZombie", 950_000), -- Enchanted Mushroom Forest
+	StormZombie = areaZombie("Storm Zombie", "StormZombie", 2_400_000), -- Stormpeak Highlands
 } :: { [string]: Enemy }
 
 -- Seconds from an attack's first hit to its last (0 for a single hit).

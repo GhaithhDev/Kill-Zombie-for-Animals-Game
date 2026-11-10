@@ -7,6 +7,12 @@
 	it wherever it has got to.
 
 	Scenes just run in order and yield; Skip cancels their thread.
+
+	Reads from StarterGui.Cutscene (each waited for at most Screen.GuiTimeout):
+	  TopBar, BottomBar  letterbox bars
+	  Fader              full-screen black for fades
+	  Dust               the tan crash dust
+	  SkipFrame          holds UIScale (its pop-in) and Skip (the button)
 ]]
 
 local Players = game:GetService("Players")
@@ -31,18 +37,32 @@ local LocalPlayer = Players.LocalPlayer
 local CutsceneDirector = {}
 CutsceneDirector.__index = CutsceneDirector
 
+-- `parent`'s child `name`, waiting at most Screen.GuiTimeout. Errors when it never
+-- comes, so a missing piece of the Studio UI fails the cutscene instead of
+-- hanging it.
+local function requireChild(parent: Instance, name: string): any
+	local child = parent:WaitForChild(name, Screen.GuiTimeout)
+	if not child then
+		error(`[Cutscene] {parent:GetFullName()}.{name} never arrived (is StarterGui.{Screen.GuiName} saved in the place?)`)
+	end
+	return child
+end
+
+-- Errors if StarterGui.Cutscene or one of its parts is missing; see requireChild.
 function CutsceneDirector.new()
-	local gui = UIRef.Await({ Screen.GuiName })
+	local gui = requireChild(UIRef.PlayerGui(), Screen.GuiName)
+	local skipFrame = requireChild(gui, "SkipFrame")
 	local self = setmetatable({
 		Gui = gui,
 		Trove = Trove.new(),
 		Origin = CutsceneConfig.Stage.Origin,
-		TopBar = gui:WaitForChild("TopBar"),
-		BottomBar = gui:WaitForChild("BottomBar"),
-		Fader = gui:WaitForChild("Fader"),
-		SkipFrame = gui:WaitForChild("SkipFrame"),
-		SkipScale = gui.SkipFrame:WaitForChild("UIScale"),
-		SkipButton = gui.SkipFrame:WaitForChild("Skip"),
+		TopBar = requireChild(gui, "TopBar"),
+		BottomBar = requireChild(gui, "BottomBar"),
+		Fader = requireChild(gui, "Fader"),
+		Dust = requireChild(gui, "Dust"),
+		SkipFrame = skipFrame,
+		SkipScale = requireChild(skipFrame, "UIScale"),
+		SkipButton = requireChild(skipFrame, "Skip"),
 		Sounds = {},
 		Shot = nil,
 		ShotStartedAt = 0,
@@ -169,9 +189,17 @@ function CutsceneDirector:_takeCamera()
 	end)
 end
 
+-- Back to the player's own camera, on whichever character they have now: after
+-- a respawn mid-cutscene the camera's subject is still the old, destroyed
+-- humanoid, and it wouldn't follow the new one.
 function CutsceneDirector:_releaseCamera()
 	RunService:UnbindFromRenderStep(CAMERA_STEP)
 	local camera = Workspace.CurrentCamera
+	local character = LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		camera.CameraSubject = humanoid
+	end
 	camera.CameraType = Enum.CameraType.Custom
 	if self.SavedFov then
 		camera.FieldOfView = self.SavedFov
@@ -232,7 +260,7 @@ end
 
 -- The tan dust that fills the screen when the hero crashes.
 function CutsceneDirector:SetDust(transparency: number, seconds: number)
-	self:_tween(self.Gui:WaitForChild("Dust"), seconds, { BackgroundTransparency = transparency })
+	self:_tween(self.Dust, seconds, { BackgroundTransparency = transparency })
 end
 
 function CutsceneDirector:_setBars(height: number, seconds: number)
@@ -347,12 +375,18 @@ function CutsceneDirector:Prepare()
 	self:_connectSkip()
 end
 
+-- Plays `sequence` and yields until it ends or is skipped. A scene that errors
+-- (a missing asset, a rig without a RightHand) ends the cutscene early as if it
+-- had finished, with a warning, instead of leaving the player on a frozen shot.
 function CutsceneDirector:Run(sequence: () -> ())
 	if self.Skipped then -- pressed while the set was still being built
 		return
 	end
 	self.Thread = task.spawn(function()
-		sequence()
+		local ok, err = xpcall(sequence, debug.traceback)
+		if not ok then
+			warn(`[Cutscene] a scene errored, ending the cutscene early: {err}`)
+		end
 		self.Finished = true
 		self.DoneEvent:Fire()
 	end)
@@ -369,7 +403,7 @@ function CutsceneDirector:Close()
 	self.Shot = nil
 	self:_releaseCamera()
 	self:_setBars(0, 0)
-	self.Gui:WaitForChild("Dust").BackgroundTransparency = 1
+	self.Dust.BackgroundTransparency = 1
 	self:_restoreGame()
 	self:FadeIn()
 	task.wait(Screen.FadeTime)

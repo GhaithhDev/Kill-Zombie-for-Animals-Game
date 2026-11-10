@@ -38,9 +38,13 @@ local function playScenes(director, set)
 	end
 end
 
+-- Whatever goes wrong - a missing piece of the UI included - the game is handed
+-- back and the attribute dropped, so a broken cutscene never holds a player
+-- behind IntroGate.
 local function play()
-	local director = CutsceneDirector.new()
+	local director = nil
 	local ok, err = xpcall(function()
+		director = CutsceneDirector.new()
 		director:Prepare()
 		local set = FirstRescueSet.Build(director)
 		director:Run(function()
@@ -51,12 +55,21 @@ local function play()
 		warn(`[Cutscene] failed, handing the game back: {err}`)
 	end
 
-	local closed, closeErr = pcall(director.Close, director)
-	if not closed then
-		warn(`[Cutscene] failed to close cleanly: {closeErr}`)
+	if director then
+		local closed, closeErr = pcall(director.Close, director)
+		if not closed then
+			warn(`[Cutscene] failed to close cleanly: {closeErr}`)
+		end
 	end
 	-- Before the attribute drops, so what IntroGate releases sees the tutorial as done.
-	Net:RemoteEvent(RemoteConfig.Tutorial.CutsceneFinished.Name):FireServer()
+	-- Guarded: Net throws if the remote never appeared (TutorialService failed on
+	-- the server), and the attribute below must still drop.
+	local sent, sendErr = pcall(function()
+		Net:RemoteEvent(RemoteConfig.Tutorial.CutsceneFinished.Name):FireServer()
+	end)
+	if not sent then
+		warn(`[Cutscene] couldn't tell the server it finished: {sendErr}`)
+	end
 	LocalPlayer:SetAttribute(CutsceneConfig.Attribute, false)
 end
 

@@ -638,8 +638,25 @@ last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick
 - **Overlap:** the world boss leaderboard overlaps the right-side icons.
 - **Bosses built so far:** Zombie Brute (Green Fields) and Bog Bloater (Wet Lands, GDD boss 2).
   `Assets.Enemies.BogBloater` is a placeholder: a recolored copy of `ZombieBoss` with a belly,
-  frogs and a `Mouth` Attachment. Wet Lands' waves reuse Green Fields' zombies until it gets its
-  own. Sand Lands still points at the missing `TestZombie`/`TestZombieBoss`.
+  frogs and a `Mouth` Attachment. Sand Lands has no boss yet (Pharaoh Mummy, GDD boss 3), so it
+  clears on its last wave.
+- **Area zombies:** each area has its own regular zombie in `Assets.Enemies`, modelled in
+  Blender (`RobloxDev/Art/KillZombies/AreaZombies.blend`, exports in `export/`) and rigged as R6
+  like the Zombie, so the Zombie's animations play on them: the visible upper torso, head, upper
+  arms and upper legs are the R6 limbs (`Torso`, `Left Arm`...), every other piece is welded to
+  one, and an invisible anchored `HumanoidRootPart` holds the joints. Each piece keeps its
+  Blender name as a `BlenderName` attribute. Templates are 0.85 scale (bodies about 5 studs);
+  `SmallFieldZombie`/`SmallMarshZombie` are 0.68. In waves: Green Fields (Field), Wet Lands
+  (Marsh), Sand Lands (Mummy). The other nine (Feral Vine, Frozen Walker, Magma Ghoul, Drowned
+  Sailor, Skeleton, Cosmic, Blossom, Mushroom, Storm) have `EnemiesConfig` entries but their areas
+  have no box in `Workspace.Functional.Areas` yet, so their templates wait in
+  `ServerStorage.FutureAreaZombies`: the intro preloads all of `Assets.Enemies`. Move one into
+  `Assets.Enemies` when its area gets a box. Health climbs x2.5 per area, a placeholder for the
+  balance pass. The mouth meshes are named `MouthMesh`, so a spit attack's `Mouth` Attachment
+  isn't shadowed by them.
+- **Area zombies are part-heavy:** 35-88 MeshParts each (the Zombie has 7). Watch frame time on a
+  phone when a big wave is squashing under a Stream gun; merging each limb's welded details into
+  one mesh in Blender is the fix if it shows up.
 - **Guns are placeholders:** the four gun models are simple parts and their sounds reuse existing
   SFX (set in `WeaponsConfig`). Guns have no animations; the arm hangs and the gun points forward.
 - **Projectiles** aim at where an enemy is drawn now, with no lead, so a fast enemy far away can be

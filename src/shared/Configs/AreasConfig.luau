@@ -28,25 +28,24 @@ AreasConfig.Items = {
 	GreenFields = {
 		DisplayName = "Green Fields",
 		Waves = {
-			{ Enemies = { { Type = "SmallZombie", Count = 1 }, { Type = "Zombie", Count = 2 } }, Boss = "ZombieBoss" },
+			{ Enemies = { { Type = "SmallFieldZombie", Count = 1 }, { Type = "FieldZombie", Count = 2 } }, Boss = "ZombieBoss" },
 		},
 	},
 	WetLands = {
 		DisplayName = "Wet Lands",
-		-- Green Fields' zombies until Wet Lands gets its own.
 		Waves = {
-			--[[{ Enemies = { { Type = "SmallZombie", Count = 2 }, { Type = "Zombie", Count = 3 } } },
-			{ Enemies = { { Type = "SmallZombie", Count = 3 }, { Type = "Zombie", Count = 4 } }, Boss = "BogBloater" },]]
-			 { Enemies = {}, Boss = "BogBloater" },
-
+			{ Enemies = { { Type = "SmallMarshZombie", Count = 2 }, { Type = "MarshZombie", Count = 3 } } },
+			{ Enemies = { { Type = "SmallMarshZombie", Count = 3 }, { Type = "MarshZombie", Count = 4 } }, Boss = "BogBloater" },
 		},
 	},
 	SandLands = {
 		DisplayName = "Sand Lands",
+		-- No boss yet: the Pharaoh Mummy (GDD boss 3) isn't built, so the area
+		-- clears when its last wave dies.
 		Waves = {
-			{ Enemies = { { Type = "TestZombie", Count = 6 } } },
-			{ Enemies = { { Type = "TestZombie", Count = 8 } } },
-			{ Enemies = { { Type = "TestZombie", Count = 8 } }, Boss = "TestZombieBoss" },
+			{ Enemies = { { Type = "Mummy", Count = 6 } } },
+			{ Enemies = { { Type = "Mummy", Count = 8 } } },
+			{ Enemies = { { Type = "Mummy", Count = 8 } } },
 		},
 	}
 } :: { [string]: Area }
