@@ -27,6 +27,7 @@ local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 
 --//Packages
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
+local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Combat
 local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
@@ -55,12 +56,7 @@ local WeaponPadsController = {}
 local pads: { [BasePart]: Pad } = {}
 local folder: Folder? = nil
 
-local function fill(template: string, values: { [string]: any }): string
-	return (string.gsub(template, "{(%w+)}", function(key)
-		local value = values[key]
-		return if value ~= nil then tostring(value) else nil
-	end))
-end
+local fill = TextTemplate.Fill
 
 local function stateOf(weaponId: string): string
 	if WeaponLadderClient.GetEquipped() == weaponId then

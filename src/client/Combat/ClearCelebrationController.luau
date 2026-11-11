@@ -22,6 +22,9 @@ local TweenService = game:GetService("TweenService")
 local AreasConfig = require(ReplicatedStorage.Shared.Configs.AreasConfig)
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
 
+--//Packages
+local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
+
 --//Combat
 local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
 
@@ -37,12 +40,7 @@ local CLEAR = EncounterConfig.JUICE.CLEAR
 
 local ClearCelebrationController = {}
 
-local function fill(template: string, values: { [string]: any }): string
-	return (string.gsub(template, "{(%w+)}", function(key)
-		local value = values[key]
-		return if value ~= nil then tostring(value) else nil
-	end))
-end
+local fill = TextTemplate.Fill
 
 local function isHere(encounter): boolean
 	return encounter.Area == localPlayer:GetAttribute(AREA_ATTRIBUTE)

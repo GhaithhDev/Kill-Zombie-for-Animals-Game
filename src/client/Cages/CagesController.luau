@@ -38,6 +38,7 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 --//Packages
 local AnimalStatsGui = require(ReplicatedStorage.Shared.Packages.AnimalStatsGui)
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Combat
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
@@ -92,12 +93,7 @@ local drops: { Drop } = {}
 local cameraTarget: CFrame? = nil
 local savedMovement: { Humanoid: Humanoid, WalkSpeed: number, JumpPower: number, JumpHeight: number }? = nil
 
-local function fill(template: string, values: { [string]: any }): string
-	return (string.gsub(template, "{(%w+)}", function(key)
-		local value = values[key]
-		return if value ~= nil then tostring(value) else nil
-	end))
-end
+local fill = TextTemplate.Fill
 
 local function playSound(name: string)
 	SoundController.PlayLocalSound(SoundService.SFX:FindFirstChild(name) :: Sound?)

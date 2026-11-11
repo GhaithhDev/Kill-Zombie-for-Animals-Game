@@ -21,6 +21,16 @@ export type Area = {
 	Waves: { Wave },
 }
 
+-- The areas without a boss yet: three waves of their own zombie, cleared when
+-- the last one dies (6, then 8, then 8).
+local function zombieWaves(enemyType: string): { Wave }
+	return {
+		{ Enemies = { { Type = enemyType, Count = 6 } } },
+		{ Enemies = { { Type = enemyType, Count = 8 } } },
+		{ Enemies = { { Type = enemyType, Count = 8 } } },
+	}
+end
+
 -- Keyed by the name of the area's box part under Workspace.Functional.Areas.
 -- Walking into the box starts a fight there; a box without an entry here is
 -- ignored.
@@ -38,16 +48,17 @@ AreasConfig.Items = {
 			{ Enemies = { { Type = "SmallMarshZombie", Count = 3 }, { Type = "MarshZombie", Count = 4 } }, Boss = "BogBloater" },
 		},
 	},
-	SandLands = {
-		DisplayName = "Sand Lands",
-		-- No boss yet: the Pharaoh Mummy (GDD boss 3) isn't built, so the area
-		-- clears when its last wave dies.
-		Waves = {
-			{ Enemies = { { Type = "Mummy", Count = 6 } } },
-			{ Enemies = { { Type = "Mummy", Count = 8 } } },
-			{ Enemies = { { Type = "Mummy", Count = 8 } } },
-		},
-	}
+	-- No bosses from here on yet (the Pharaoh Mummy is GDD boss 3).
+	SandLands = { DisplayName = "Sand Lands", Waves = zombieWaves("Mummy") },
+	WildWoods = { DisplayName = "Wild Woods", Waves = zombieWaves("FeralVineZombie") },
+	FrozenLands = { DisplayName = "Frozen Lands", Waves = zombieWaves("FrozenWalker") },
+	LavaLands = { DisplayName = "Lava Lands", Waves = zombieWaves("MagmaGhoul") },
+	OceanDepths = { DisplayName = "Ocean Depths", Waves = zombieWaves("DrownedSailor") },
+	AncientLands = { DisplayName = "Ancient Lands", Waves = zombieWaves("Skeleton") },
+	CosmicLands = { DisplayName = "Cosmic Lands", Waves = zombieWaves("CosmicZombie") },
+	CherryBlossom = { DisplayName = "Cherry Blossom", Waves = zombieWaves("BlossomZombie") },
+	["Enchanted Mushroom Forest"] = { DisplayName = "Enchanted Mushroom Forest", Waves = zombieWaves("MushroomZombie") },
+	["Stormpeak Highlands"] = { DisplayName = "Stormpeak Highlands", Waves = zombieWaves("StormZombie") },
 } :: { [string]: Area }
 
 -- Areas unlock in this order: the first is always open, and clearing an area
@@ -63,6 +74,10 @@ AreasConfig.Order = {
 	"LavaLands",
 	"OceanDepths",
 	"AncientLands",
+	"CosmicLands",
+	"CherryBlossom",
+	"Enchanted Mushroom Forest",
+	"Stormpeak Highlands",
 }
 
 -- The NotUnlockedWall (Assets) each player sees across the entrance of every

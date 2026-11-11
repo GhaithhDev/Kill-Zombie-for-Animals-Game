@@ -26,6 +26,7 @@ local EnemiesConfig = require(ReplicatedStorage.Shared.Configs.EnemiesConfig)
 
 --//Packages
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
+local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Combat
 local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
@@ -42,12 +43,7 @@ local JUICE = EncounterConfig.JUICE
 
 local EncounterHudController = {}
 
-local function fill(template: string, values: { [string]: any }): string
-	return (string.gsub(template, "{(%w+)}", function(key)
-		local value = values[key]
-		return if value ~= nil then tostring(value) else nil
-	end))
-end
+local fill = TextTemplate.Fill
 
 local function bossName(areaName: string, wave: number): string
 	local area = AreasConfig.Items[areaName]

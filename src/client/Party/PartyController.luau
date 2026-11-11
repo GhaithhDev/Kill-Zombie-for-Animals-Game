@@ -33,6 +33,7 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Controllers
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
@@ -50,12 +51,7 @@ local function playSound(name: string)
 	SoundController.PlayLocalSound(SoundService.SFX:FindFirstChild(name) :: Sound?)
 end
 
-local function fill(template: string, values: { [string]: any }): string
-	return (string.gsub(template, "{(%w+)}", function(key)
-		local value = values[key]
-		return if value ~= nil then tostring(value) else nil
-	end))
-end
+local fill = TextTemplate.Fill
 
 local function headshot(player: Player): string
 	return `rbxthumb://type=AvatarHeadShot&id={player.UserId}&w=150&h=150`

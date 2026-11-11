@@ -771,7 +771,7 @@ WeaponsConfig.Items = {
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- To its first target; each jump does JumpFalloff of the one before:
 		-- 90, 68, 51, 38, 28.
-		Damage = 90,
+		Damage = 9000000,
 		Cooldown = 0.5,
 		HitTime = 0,
 		Range = 45,
@@ -818,7 +818,7 @@ WeaponsConfig.Items = {
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- At the middle of the blast; EXPLOSIVE's falloff takes it to half at
 		-- the edge.
-		Damage = 450,
+		Damage = 45000,
 		-- From the trigger: 1.5 s of charge, then the shot, then 0.7 s more.
 		HitTime = 1.5,
 		Cooldown = 2.2,

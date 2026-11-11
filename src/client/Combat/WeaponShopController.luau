@@ -36,6 +36,7 @@ local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 
 --//Packages
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
+local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Combat
 local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
@@ -49,12 +50,7 @@ local FRAME = WeaponShopConfig.FRAME
 
 local WeaponShopController = {}
 
-local function fill(template: string, values: { [string]: any }): string
-	return (string.gsub(template, "{(%w+)}", function(key)
-		local value = values[key]
-		return if value ~= nil then tostring(value) else nil
-	end))
-end
+local fill = TextTemplate.Fill
 
 local function formatStat(value: number): string
 	if math.abs(value - math.round(value)) < 0.05 then

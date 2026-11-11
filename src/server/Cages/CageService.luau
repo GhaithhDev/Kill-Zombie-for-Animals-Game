@@ -33,6 +33,7 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Modules
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
@@ -52,12 +53,7 @@ type Pending = { Id: string, Area: string, Cages: { Cage }, Picked: number? }
 
 local CageService = {}
 
-local function fill(template: string, values: { [string]: any }): string
-	return (string.gsub(template, "{(%w+)}", function(key)
-		local value = values[key]
-		return if value ~= nil then tostring(value) else nil
-	end))
-end
+local fill = TextTemplate.Fill
 
 local function getPending(player: Player): Pending?
 	local pending = DataManager.Get(player, PENDING_KEY)

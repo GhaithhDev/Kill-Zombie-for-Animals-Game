@@ -77,6 +77,38 @@ return {
 	["TriceratopsWalk"] = "rbxassetid://73323356439553",
 	["T-RexWalk"] = "rbxassetid://82810469463644",
 
+	--CosmicLands
+	["Meteor AxolotlWalk"] = "rbxassetid://105826353177391",
+	["Nebula OwlWalk"] = "rbxassetid://92826904895954",
+	["Moon RabbitWalk"] = "rbxassetid://79258459180577",
+	["Comet FoxWalk"] = "rbxassetid://122223350262119",
+	["Star WhaleWalk"] = "rbxassetid://133875270055988",
+	["Saturn TurtleWalk"] = "rbxassetid://110604300790574",
+
+	--CherryBlossom
+	["Spring HedgehogWalk"] = "rbxassetid://102067113524727",
+	["Cherry CraneWalk"] = "rbxassetid://109819584211787",
+	["Petal MothWalk"] = "rbxassetid://127245429340295",
+	["Sakura Red PandaWalk"] = "rbxassetid://132064047967990",
+	["Blossom DeerWalk"] = "rbxassetid://109272496873667",
+	["Sakura KitsuneWalk"] = "rbxassetid://108227585147635",
+
+	--Enchanted Mushroom Forest
+	["Mushroom SnailWalk"] = "rbxassetid://135143556697366",
+	["GlowCap FrogWalk"] = "rbxassetid://91873145106226",
+	["Spore BeetleWalk"] = "rbxassetid://86458487356339",
+	["Bluecap SalamanderWalk"] = "rbxassetid://116367416409851",
+	["Mushroom BatWalk"] = "rbxassetid://135779798057066",
+	["Mushroom GolemWalk"] = "rbxassetid://131375944890501",
+
+	--Stormpeak Highlands
+	["Storm EagleWalk"] = "rbxassetid://88311499496956",
+	["Thunder DeerWalk"] = "rbxassetid://83832986806757",
+	["Lightning LizardWalk"] = "rbxassetid://108710425808070",
+	["Thunder BearWalk"] = "rbxassetid://74590337774638",
+	["Cloud LynxWalk"] = "rbxassetid://73056357642567",
+	["Storm GriffinWalk"] = "rbxassetid://117915435210016",
+
 	--Enemies
 	ZombieIdle = "rbxassetid://114239750670806",
 	ZombieWalk = "rbxassetid://102752811536327",

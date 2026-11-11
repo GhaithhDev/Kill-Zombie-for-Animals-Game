@@ -11,6 +11,11 @@
 	on join. The saved unlocks arrive once data loads and remove their walls
 	at once; an area unlocked just now sinks its wall into the ground instead
 	(AreasConfig.LOCKED_WALL).
+
+	The walls stay out of Workspace until the intro and opening cutscene are
+	over (IntroGate): the cutscene is filmed in Cherry Blossom, which a new
+	player hasn't unlocked, and its wall would stand in the shots. Movement is
+	locked meanwhile, so nobody can walk in before they go up.
 ]]
 
 --//Services
@@ -25,8 +30,10 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Controllers
+local IntroGate = require(script.Parent.Parent.UI.IntroGate)
 local NotificationController = require(script.Parent.Parent.UI.NotificationController)
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
 
@@ -38,13 +45,10 @@ local AreaWallsController = {}
 
 local walls: { [string]: BasePart } = {}
 local unlocked: { [string]: true } = {}
+-- False until the opening is over; walls built before then wait outside Workspace.
+local shown = false
 
-local function fill(template: string, values: { [string]: any }): string
-	return (string.gsub(template, "{(%w+)}", function(key)
-		local value = values[key]
-		return if value ~= nil then tostring(value) else nil
-	end))
-end
+local fill = TextTemplate.Fill
 
 -- Across the box's front (+Z) side, as wide as the box, standing on its floor.
 local function build(template: BasePart, box: Box): BasePart
@@ -53,7 +57,7 @@ local function build(template: BasePart, box: Box): BasePart
 	wall.Size = Vector3.new(box.Size.X, template.Size.Y, template.Size.Z)
 	wall.CFrame = box.CFrame * CFrame.new(0, (wall.Size.Y - box.Size.Y) / 2, box.Size.Z / 2)
 	wall.Anchored = true
-	wall.Parent = Workspace
+	wall.Parent = if shown then Workspace else nil
 	return wall
 end
 
@@ -101,6 +105,13 @@ function AreaWallsController.Start()
 			elseif wall then
 				wall:Destroy()
 			end
+		end
+	end)
+
+	IntroGate.WhenFinished(function()
+		shown = true
+		for _, wall in walls do
+			wall.Parent = Workspace
 		end
 	end)
 end

@@ -208,6 +208,47 @@ EncounterConfig.JUICE = {
 		BANNER_SOUND = "GroundSmash",
 		CONFETTI = true,
 	},
+
+	-- The health bar over each area enemy (EnemyHealthBarController). Its look,
+	-- size (in studs) and how far away it still shows (MaxDistance) are set on
+	-- the template, Assets.BillBoards.<TEMPLATE>.
+	HEALTH_BAR = {
+		TEMPLATE = "EnemyHealthGui",
+		-- Studs between the top of the enemy's model and the middle of the bar.
+		HEIGHT_GAP = 0.9,
+		-- Bosses show their health on the HUD's boss bar, so they get none here
+		-- unless this is true.
+		SHOW_ON_BOSSES = false,
+		-- The number on the bar. {health} and {max} are filled in, shortened
+		-- like 1.2K (NumberFormat.Format).
+		TEXT = "{health}",
+		-- The fill's colour by the share of health left: red near death,
+		-- yellow at half, green at full, blending between them.
+		FILL_COLORS = {
+			{ Share = 0, Color = Color3.fromRGB(245, 70, 70) },
+			{ Share = 0.5, Color = Color3.fromRGB(255, 215, 60) },
+			{ Share = 1, Color = Color3.fromRGB(112, 255, 3) },
+		},
+		-- Seconds it takes to pop in (overshooting) once the enemy has risen and
+		-- can be hit, and to pop away when it dies.
+		APPEAR_TIME = 0.3,
+		DISAPPEAR_TIME = 0.2,
+		-- Each hit pops the bar up to POP_SCALE times its size, settling back
+		-- over POP_TIME seconds. A hit taking POP_FULL_SHARE of max health (or
+		-- more) pops it fully; smaller hits pop less, down to POP_MIN of the
+		-- full pop. Hits closer together than POP_MIN_GAP seconds (rapid-fire
+		-- guns) don't pop again.
+		POP_SCALE = 1.18,
+		POP_TIME = 0.2,
+		POP_FULL_SHARE = 0.25,
+		POP_MIN = 0.35,
+		POP_MIN_GAP = 0.12,
+		-- The pale trail behind the fill shows what a hit took: it waits
+		-- TRAIL_DELAY seconds after the last hit, then slides down to the fill
+		-- at TRAIL_SPEED (share of the bar per second).
+		TRAIL_DELAY = 0.35,
+		TRAIL_SPEED = 1.2,
+	},
 }
 
 return EncounterConfig

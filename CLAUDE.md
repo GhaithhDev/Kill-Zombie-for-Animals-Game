@@ -289,10 +289,21 @@ Buying better weapons is the main progression.
 
 ### Area fights (Type 1): `EncounterService`, `AreaPresence`, `EncounterContext`, `EncounterHudController`
 
-- **Areas:** box parts under `Workspace.Functional.Areas` (GreenFields, WetLands, SandLands), each
-  with an `AreasConfig.Items[<part name>]` entry: `DisplayName`, and `Waves = { { Enemies = { { Type,
-  Count } }, Boss = "EnemyType"? } }`. A wave's boss appears after the wave's enemies die, and the
-  wave ends when the boss dies.
+- **Areas:** box parts under `Workspace.Functional.Areas`, one per map area, each the footprint of
+  its `Workspace.Map.Areas.<Name>.Ground.Ground` and 40 tall. All twelve have fights through an
+  `AreasConfig.Items[<part name>]` entry (Green Fields to Stormpeak Highlands): `DisplayName`, and
+  `Waves = { { Enemies = { { Type, Count } }, Boss = "EnemyType"? } }`. A wave's boss appears after
+  the wave's enemies die, and the wave ends when the boss dies. From Sand Lands on there are no
+  bosses yet: `zombieWaves` gives three waves of the area's zombie. The last four (Cosmic Lands,
+  Cherry Blossom, Enchanted Mushroom Forest, Stormpeak Highlands) came from Climb for Animals
+  Eggs: their animals (same incomes and rarities), Walk animations, Index biome buttons and
+  walk-in banners. Two area keys have spaces, matching their box and UI names.
+- **Area banners (`WalkInAreaController`):** each area's marker in `Workspace.Functional.AreaEndAt`
+  (a Persistent Model, so far markers never stream out) sits at its box's far (-Z) edge; the
+  banner shows the area whose band (previous marker to its own) the player stands in. Move the
+  marker when an area's box changes.
+- **Locked walls wait for the opening:** `AreaWallsController` keeps them out of Workspace until
+  `IntroGate.WhenFinished`, because the cutscene is filmed in Cherry Blossom.
 - **Presence:** "inside" means standing in the box, or having stepped out less than
   `PRESENCE_GRACE` (3s) ago. Dying counts as stepping out. Grace is per area, and adjacent areas
   work. The player attribute `CombatArea` drives the HUD. An area the player hasn't unlocked never
@@ -384,6 +395,14 @@ Buying better weapons is the main progression.
   `JUICE.WALK_ANIMATION_MIN_SPEED`, idle otherwise. Being shoved doesn't count as walking. Attack
   animations are loaded with the model so the first one isn't late. Rigs need an `Animator` under an
   `AnimationController` (no Humanoid). Enemies stand on the model's lowest point, not the root's.
+- **Overhead health bars (`EnemyHealthBarController`, `JUICE.HEALTH_BAR`):** every area enemy
+  this player can see gets a clone of `Assets.BillBoards.EnemyHealthGui` (a BillboardGui sized in
+  studs: `Holder{UIScale, Bar{Trail, Fill, HealthText}}`, the world boss bar's look) in PlayerGui,
+  adorned to its root, so the hit squash never resizes it. It reads `Enemy:GetHealth()` every
+  frame (the server's health minus pending hits), pops in once the enemy is hittable, drops and
+  pops on a hit while the trail holds then slides, shifts green to yellow to red, and pops away
+  on death. Bosses keep the HUD boss bar (`SHOW_ON_BOSSES`). `screen_capture` doesn't draw
+  BillboardGuis, so check it by eye or through its properties.
 - **Hurt feedback (`HurtController`, `CombatConfig.HURT`):** any health drop, whatever the source,
   flashes that character red on every client; for the local player, `Main.HurtCorners` flash too,
   the camera shakes and a sound plays. Health regenerates through Roblox's default Health script.
@@ -624,8 +643,9 @@ last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick
 
 ## Known issues and gotchas
 
-- **Big animal models:** with `NormalScale` 1, large models (T-Rex, Kraken, Mammoth, Elephant)
-  give huge cages and base animals. Tune `NormalScale` per animal.
+- **Big animal models:** the six biggest have a `NormalScale` bringing their longest side to
+  about 25 studs, like the Elephant (Mammoth and Lava Mammoth 0.75, Kraken and Stegosaurus 0.5,
+  Triceratops 0.55, T-Rex 0.3; the T-Rex model is 83 studs long). Tune others the same way.
 - **Walk speed** is `StarterPlayer.CharacterWalkSpeed` (50, what Speed 1 used to give).
 - **Leftovers kept on purpose:** `StarterGui.Main_Backup` and the egg/bat backups in `ServerStorage`
   are the user's and untouched. Sounds named after eggs (`EggExplosion`, `EggCracking`) are still in
@@ -638,25 +658,33 @@ last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick
 - **Overlap:** the world boss leaderboard overlaps the right-side icons.
 - **Bosses built so far:** Zombie Brute (Green Fields) and Bog Bloater (Wet Lands, GDD boss 2).
   `Assets.Enemies.BogBloater` is a placeholder: a recolored copy of `ZombieBoss` with a belly,
-  frogs and a `Mouth` Attachment. Sand Lands has no boss yet (Pharaoh Mummy, GDD boss 3), so it
-  clears on its last wave.
+  frogs and a `Mouth` Attachment. No area from Sand Lands on has a boss yet (the Pharaoh Mummy
+  is GDD boss 3), so they clear on their last wave.
+- **Undead Scarecrow (GDD boss 1, not wired yet):** `Assets.Enemies.UndeadScarecrow` is modelled
+  in the same .blend (collection `UndeadScarecrow`) and merged the same way, but rigged from
+  scratch: about 18 studs tall, its shoulder joints at the real shoulders because its arms hang
+  at an angle. It has no `EnemiesConfig` entry, so Green Fields still uses the Zombie Brute. Its
+  colours are on palette v2 (`rbxassetid://129661267207000`), which keeps v1's swatches in place
+  and adds ten; the area zombies still use v1. Export one model with
+  `blender -b AreaZombies.blend --python kz_merge_all.py -- UndeadScarecrow`.
 - **Area zombies:** each area has its own regular zombie in `Assets.Enemies`, modelled in
   Blender (`RobloxDev/Art/KillZombies/AreaZombies.blend`, exports in `export/`) and rigged as R6
-  like the Zombie, so the Zombie's animations play on them: the visible upper torso, head, upper
-  arms and upper legs are the R6 limbs (`Torso`, `Left Arm`...), every other piece is welded to
-  one, and an invisible anchored `HumanoidRootPart` holds the joints. Each piece keeps its
-  Blender name as a `BlenderName` attribute. Templates are 0.85 scale (bodies about 5 studs);
+  like the Zombie, so the Zombie's animations play on them. Each R6 limb (`Torso`, `Head`,
+  `Left Arm`...) is one MeshPart: every piece of that limb merged in Blender, coloured by a shared
+  palette texture (`TextureID` `rbxassetid://138812056318243`, `export/KZ_Palette.png`: one
+  16-pixel swatch per colour, each face's UVs on its swatch). Glowing pieces are kept apart as
+  Neon parts (`<Limb>_Neon<n>`) welded to their limb. An invisible anchored `HumanoidRootPart`
+  holds the joints. So a zombie is 7-13 parts and its hit squash costs about what the Zombie's
+  does. To change one, edit the source pieces in the .blend, rerun the merge (headless:
+  `blender -b AreaZombies.blend --python kz_merge_all.py`, both in `Art/KillZombies`; it writes
+  `<Name>_merged.fbx` with three `KZMarker` cubes that line the import up with the rig), upload,
+  and swap the limbs in place, keeping the root and rebuilding the joints where they were.
+  Templates are 0.85 scale (bodies about 5 studs);
   `SmallFieldZombie`/`SmallMarshZombie` are 0.68. In waves: Green Fields (Field), Wet Lands
-  (Marsh), Sand Lands (Mummy). The other nine (Feral Vine, Frozen Walker, Magma Ghoul, Drowned
-  Sailor, Skeleton, Cosmic, Blossom, Mushroom, Storm) have `EnemiesConfig` entries but their areas
-  have no box in `Workspace.Functional.Areas` yet, so their templates wait in
-  `ServerStorage.FutureAreaZombies`: the intro preloads all of `Assets.Enemies`. Move one into
-  `Assets.Enemies` when its area gets a box. Health climbs x2.5 per area, a placeholder for the
-  balance pass. The mouth meshes are named `MouthMesh`, so a spit attack's `Mouth` Attachment
-  isn't shadowed by them.
-- **Area zombies are part-heavy:** 35-88 MeshParts each (the Zombie has 7). Watch frame time on a
-  phone when a big wave is squashing under a Stream gun; merging each limb's welded details into
-  one mesh in Blender is the fix if it shows up.
+  (Marsh), Sand Lands (Mummy), Wild Woods (Feral Vine), Frozen Lands (Frozen Walker), Lava Lands
+  (Magma Ghoul), Ocean Depths (Drowned Sailor), Ancient Lands (Skeleton), Cosmic Lands (Cosmic),
+  Cherry Blossom (Blossom), Enchanted Mushroom Forest (Mushroom), Stormpeak Highlands (Storm).
+  Health climbs x2.5 per area, a placeholder for the balance pass.
 - **Guns are placeholders:** the four gun models are simple parts and their sounds reuse existing
   SFX (set in `WeaponsConfig`). Guns have no animations; the arm hangs and the gun points forward.
 - **Projectiles** aim at where an enemy is drawn now, with no lead, so a fast enemy far away can be

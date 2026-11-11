@@ -32,7 +32,11 @@ IndexConfig.BiomeButtonToArea = {
 	FrozenLands = "FrozenLands",
 	LavaLands = "LavaLands",
 	OceanDepths = "OceanDepths",
-	AncientLands = "AncientLands"
+	AncientLands = "AncientLands",
+	CosmicLands = "CosmicLands",
+	CherryBlossom = "CherryBlossom",
+	["Enchanted Mushroom Forest"] = "Enchanted Mushroom Forest",
+	["Stormpeak Highlands"] = "Stormpeak Highlands",
 }
 
 -- A biome's animals, most common first - the single place both server

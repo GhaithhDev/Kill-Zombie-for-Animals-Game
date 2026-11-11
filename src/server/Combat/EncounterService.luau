@@ -71,6 +71,7 @@ local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
+local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Modules
 local DamageMath = require(ReplicatedStorage.Shared.Combat.DamageMath)
@@ -239,13 +240,7 @@ local function currentBoss(encounter: Encounter): string?
 	return wave and wave.Boss
 end
 
-local function fill(template: string, values: { [string]: any }): string
-	-- A function replacement, so a value is never read as a gsub pattern.
-	return (string.gsub(template, "{(%w+)}", function(key)
-		local value = values[key]
-		return if value ~= nil then tostring(value) else nil
-	end))
-end
+local fill = TextTemplate.Fill
 
 local function leaveWarning(encounter: Encounter, textKey: string, seconds: number?): string
 	return fill(EncounterConfig.LEAVE_WARNING[textKey], {
