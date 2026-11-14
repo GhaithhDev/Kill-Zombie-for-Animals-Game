@@ -78,6 +78,8 @@ local DamageMath = require(ReplicatedStorage.Shared.Combat.DamageMath)
 local EncounterSnapshot = require(ReplicatedStorage.Shared.Combat.EncounterSnapshot)
 local EnemyAttacks = require(ReplicatedStorage.Shared.Combat.EnemyAttacks)
 local EnemyBrain = require(ReplicatedStorage.Shared.Combat.EnemyBrain)
+local HazardJudge = require(ReplicatedStorage.Shared.Combat.Hazards.Judge)
+local Hazards = require(ReplicatedStorage.Shared.Combat.Hazards)
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 
 --//Services
@@ -115,6 +117,10 @@ type Enemy = {
 	IsBoss: boolean,
 	-- The attack it's in the middle of, if any; it's Rooted while it is.
 	Attack: ActiveAttack?,
+	-- Attacks with hazards (Shared.Combat.Hazards) whose hits can still come
+	-- in, by StartAt: the one it's in, and recent ones whose late reports
+	-- are still taken (HazardJudge.OpenUntil).
+	OpenAttacks: { [number]: ActiveAttack }?,
 	-- [attack name] = when it's off cooldown (from HittableAt until used).
 	AttackReadyAt: { [string]: number },
 	Rooted: boolean,
@@ -146,6 +152,10 @@ type ActiveAttack = {
 	NextTickAt: number,
 	-- Players it has already knocked back, so later ticks only hurt them.
 	KnockedBack: { [Player]: true },
+	-- Called off (the enemy froze): its hazards stop hitting.
+	Cancelled: boolean?,
+	-- HazardJudge's own state (its trail, hits and waiting clear hits).
+	[string]: any,
 }
 
 -- A party member standing in the area, alive.
@@ -595,6 +605,11 @@ local function landAttack(enemy: Enemy, attack: ActiveAttack, context)
 	local config = attack.Config
 	enemy.AttackReadyAt[attack.Name] = context.Now + config.Cooldown
 
+	-- A kind with hazards hits through HazardJudge instead; its ticks only
+	-- time the attack and its cooldown.
+	if not attack.Kind.Hits then
+		return
+	end
 	for _, player in attack.Kind.Hits(enemy, attack, context) do
 		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -606,6 +621,43 @@ local function landAttack(enemy: Enemy, attack: ActiveAttack, context)
 		if knockback and not attack.KnockedBack[player] then
 			attack.KnockedBack[player] = true
 			KnockbackService.RagdollAndKnockback(character, enemy.Position, knockback.Force, knockback.Up, knockback.Stun)
+		end
+	end
+end
+
+-- A hazard hit on `player` (HazardJudge): the damage, and for a hit the
+-- server judged itself, the throw their client still owes (a hit their
+-- client judged was thrown there already). Knockback lands once per attack.
+local function applyHazardHit(enemy: Enemy, attack: ActiveAttack, player: Player, hazard: Hazards.Hazard, byServer: boolean)
+	local root = livingRoot(player)
+	local humanoid = root and (root.Parent :: Model):FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid then
+		return
+	end
+	humanoid:TakeDamage(hazard.Damage)
+	local knockback = attack.Config.Knockback
+	if knockback and not attack.KnockedBack[player] then
+		attack.KnockedBack[player] = true
+		if byServer then
+			local from = Hazards.KnockFrom(hazard, root.Position, serverNow() - EncounterConfig.INTERPOLATION_DELAY)
+			remote(RemoteConfig.Combat.Knockback.Name)
+				:FireClient(player, enemy.Encounter.Id, enemy.Id, attack.StartAt, from.X, from.Z, knockback.Force, knockback.Up, knockback.Stun)
+		end
+	end
+end
+
+-- Every open attack's hazards for one tick (HazardJudge.Tick), dropping the
+-- ones nothing more can come of.
+local function judgeHazards(enemy: Enemy, targets: { Target }, now: number)
+	local open = enemy.OpenAttacks
+	if not open then
+		return
+	end
+	for startAt, attack in open do
+		if attack.Cancelled or now > HazardJudge.OpenUntil(enemy, attack) then
+			open[startAt] = nil
+		else
+			HazardJudge.Tick(enemy, attack, targets, now, applyHazardHit)
 		end
 	end
 end
@@ -657,6 +709,10 @@ local function startAttack(encounter: Encounter, enemy: Enemy, name: string, pla
 		NextTickAt = landsAt,
 		KnockedBack = {},
 	}
+	if enemy.Attack.Kind.Hazards then
+		enemy.OpenAttacks = enemy.OpenAttacks or {}
+		;(enemy.OpenAttacks :: { [number]: ActiveAttack })[now] = enemy.Attack :: ActiveAttack
+	end
 	enemy.Rooted = true
 	fireViewers(encounter, RemoteConfig.Combat.EnemyAttack.Name, encounter.Id, enemy.Id, name, now, landsAt, plan)
 end
@@ -679,7 +735,12 @@ local function tickAttacks(encounter: Encounter, moving: { Enemy }, context)
 		end
 
 		if attack.Kind.Step then
-			attack.Kind.Step(enemy, attack, context.Now)
+			-- What it decides as it goes (where the next throw lands...) goes
+			-- to every viewer, for the attack that started at StartAt.
+			local update = attack.Kind.Step(enemy, attack, context.Now, context)
+			if update ~= nil then
+				fireViewers(encounter, RemoteConfig.Combat.EnemyAttackUpdate.Name, encounter.Id, enemy.Id, attack.StartAt, update)
+			end
 		end
 		-- Ticks shorter than the server's own tick can be due together.
 		while attack.TicksLeft > 0 and context.Now >= attack.NextTickAt do
@@ -688,6 +749,13 @@ local function tickAttacks(encounter: Encounter, moving: { Enemy }, context)
 		if attack.TicksLeft == 0 and context.Now >= attack.EndsAt then
 			enemy.Attack = nil
 			enemy.Rooted = false
+		end
+	end
+	-- After the Steps, so a hazard that follows the enemy is placed where it
+	-- is this tick, as the snapshot sends it.
+	for _, enemy in moving do
+		if enemy.Alive then
+			judgeHazards(enemy, context.Targets, context.Now)
 		end
 	end
 end
@@ -791,6 +859,9 @@ local function freeze(enemy: Enemy, weaponId: string, duration: number, now: num
 	enemy.FrozenBy = weaponId
 	enemy.Chill = 0
 	enemy.Knockback = Vector3.zero
+	if enemy.Attack then
+		enemy.Attack.Cancelled = true
+	end
 	enemy.Attack = nil
 	enemy.Rooted = false
 	local encounter = enemy.Encounter
@@ -967,11 +1038,24 @@ local function copy(encounter: Encounter, partyId: number)
 		nextEnemyId += 1
 		local duplicate = table.clone(enemy)
 		duplicate.Id = nextEnemyId
-		-- Its own attack state, not the original's.
-		duplicate.Attack = if enemy.Attack then table.clone(enemy.Attack) else nil
-		if duplicate.Attack then
-			duplicate.Attack.KnockedBack = table.clone(duplicate.Attack.KnockedBack)
+		-- Its own attack state, not the original's: every table the attack or
+		-- its kind keeps (KnockedBack, Spin's trail and hit times...) is
+		-- copied, so the two never write into one. Config, Kind and Plan are
+		-- only read.
+		local attack = enemy.Attack
+		if attack then
+			local own = table.clone(attack)
+			for key, value in attack do
+				if typeof(value) == "table" and key ~= "Config" and key ~= "Kind" and key ~= "Plan" then
+					own[key] = table.clone(value)
+				end
+			end
+			duplicate.Attack = own
 		end
+		-- Late reports stay with the original; the copy judges only its own.
+		duplicate.OpenAttacks = if duplicate.Attack and duplicate.Attack.Kind.Hazards
+			then { [duplicate.Attack.StartAt] = duplicate.Attack }
+			else nil
 		duplicate.AttackReadyAt = table.clone(enemy.AttackReadyAt)
 		duplicate.Encounter = clone
 		clone.Enemies[duplicate.Id] = duplicate
@@ -1058,8 +1142,48 @@ end
 -- Start
 ------------------------------------------------------------------------
 
+-- Reports a second per player, for MAX_REPORTS_PER_SECOND.
+local reportCounts: { [Player]: { Second: number, Count: number } } = {}
+
+-- A player's own client says one of an attack's hazards hit them
+-- (Shared.Combat.Hazards). Only about themselves, so all that's checked is
+-- that the fight, enemy, attack and hazard exist and the player is in it.
+local function onHazardHit(player: Player, encounterId: any, enemyId: any, startAt: any, index: any)
+	if typeof(encounterId) ~= "number" or typeof(enemyId) ~= "number" or typeof(startAt) ~= "number" or typeof(index) ~= "number" then
+		return
+	end
+	local second = math.floor(os.clock())
+	local count = reportCounts[player]
+	if not count or count.Second ~= second then
+		count = { Second = second, Count = 0 }
+		reportCounts[player] = count
+	end
+	count.Count += 1
+	if count.Count > CombatConfig.HAZARDS.MAX_REPORTS_PER_SECOND then
+		return
+	end
+
+	local enemy = enemies[enemyId]
+	if not enemy or not enemy.Alive or enemy.Encounter.Id ~= encounterId then
+		return
+	end
+	local encounter = enemy.Encounter
+	if not encounter.Viewers[player] or not AreaPresence.IsInside(player, encounter.Area.Name) or not livingRoot(player) then
+		return
+	end
+	local attack = enemy.OpenAttacks and enemy.OpenAttacks[startAt]
+	if not attack or attack.Cancelled then
+		return
+	end
+	HazardJudge.Report(enemy, attack, player, index, serverNow(), applyHazardHit)
+end
+
 function EncounterService.Start()
 	Net:Connect(RemoteConfig.Combat.Hits.Name, onHits)
+	Net:Connect(RemoteConfig.Combat.HazardHit.Name, onHazardHit)
+	Players.PlayerRemoving:Connect(function(player)
+		reportCounts[player] = nil
+	end)
 
 	AreaPresence.Entered:Connect(function(player: Player, areaName: string)
 		local party = PartyService.GetParty(player)

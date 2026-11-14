@@ -18,11 +18,23 @@
 	      for the attack and sent to every party member's client.
 	  Hits(enemy, attack, context) -> { Player }
 	      Who the hit lands on, when it lands; for an attack with Ticks, called
-	      again on every tick.
-	  Step(enemy, attack, now)       optional
+	      again on every tick. A kind with Hazards has none.
+
+	Both
+	  Hazards(attack, follow) -> { [number]: Hazard }   instead of Hits
+	      What it can hurt, as shapes in time (Shared.Combat.Hazards), built
+	      from the plan the same on the server and every client. Each
+	      player's own client judges its own hits and reports them; the
+	      server takes the reports and catches clear hits nobody reported.
+	      `follow(t)` is where the enemy is at server time t, as that side
+	      sees it, for a hazard that moves with it. Keep each hazard's index
+	      the same between calls (a clump that's not thrown yet leaves a gap).
+	  Step(enemy, attack, now, context) -> update?  optional
 	      Moves or turns the enemy (enemy.Position, enemy.Facing) each tick
 	      until the attack ends, Recovery included. It runs after EnemyBrain,
-	      so what it sets is what gets sent.
+	      so what it sets is what gets sent. Anything it returns goes to every
+	      party member's client (EnemyAttackUpdate) and on to Update: for what
+	      the attack decides as it runs rather than at the start.
 	  Validate(config, where)        optional
 	      Checks the attack's own fields when the game loads; errors on a
 	      mistake.
@@ -37,6 +49,8 @@
 	      model with (applied in its own space, so -Z is forward), and whether
 	      it's finished. `clock` is the render clock the enemy is drawn at,
 	      `now` the server's time.
+	  Update(enemy, attack, update)  optional
+	      Takes what Step returned on the server, when it arrives.
 	  Stop(enemy, attack)            optional
 	      Cleans up: it finished, the enemy died or its fight ended.
 
@@ -78,6 +92,9 @@ for enemyId, enemy in EnemiesConfig.Items do
 			if ticks > 1 and (typeof(config.TickInterval) ~= "number" or config.TickInterval <= 0) then
 				error(`{where}: an attack with Ticks needs a TickInterval above 0`)
 			end
+		end
+		if not kind.Hits and not kind.Hazards then
+			error(`{where}: its kind "{config.Kind}" has neither Hits nor Hazards`)
 		end
 		if kind.Validate then
 			kind.Validate(config, where)

@@ -1,6 +1,9 @@
 local PlotConfig = {}
 
 PlotConfig.OWNER_ATTRIBUTE = "Owner"
+-- Client-only attribute HidePetsController puts on each part it hides, holding
+-- the part's own Transparency so showing the pet again restores it exactly.
+PlotConfig.HIDDEN_PET_TRANSPARENCY_ATTRIBUTE = "HidePetsOriginalTransparency"
 PlotConfig.UNOWNED_OWNER_ID = 0
 PlotConfig.DEFAULT_UPGRADE_LEVEL = "1"
 

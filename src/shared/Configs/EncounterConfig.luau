@@ -15,6 +15,11 @@ EncounterConfig.PARTY_HEALTH_PER_EXTRA_MEMBER = 0.5
 -- The server moves every enemy this many times a second and sends their
 -- positions to the party.
 EncounterConfig.TICK_RATE = 10
+-- Enemies standing closer than their Separation push apart by this share of
+-- the overlap each second. Both of a close pair are pushed, so keep it at or
+-- under TICK_RATE / 2, or one step pushes them past the overlap and a group
+-- shakes.
+EncounterConfig.SEPARATION_RATE = 5
 -- Clients draw enemies this many seconds in the past, so there is always a
 -- position on either side to blend between. Keep it above 1 / TICK_RATE.
 EncounterConfig.INTERPOLATION_DELAY = 0.18

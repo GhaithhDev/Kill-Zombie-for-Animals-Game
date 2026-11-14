@@ -126,6 +126,20 @@ return {
 		-- Attacks) at server time startAt; its hit lands at landsAt. `plan` is
 		-- what its kind decided at the start, e.g. where it will land.
 		EnemyAttack = { Name = "CombatEnemyAttack", Type = "Event" },
+		-- Server to party members (encounterId, enemyId, startAt, update): more
+		-- of an attack's plan, decided while it runs (its kind's Step returned
+		-- it), e.g. where a thrown clump will land. startAt names the attack
+		-- (the EnemyAttack it belongs to).
+		EnemyAttackUpdate = { Name = "CombatEnemyAttackUpdate", Type = "Event" },
+		-- Client to server (encounterId, enemyId, startAt, hazardIndex): one of
+		-- the attack that started at startAt's hazards hit this player, as their
+		-- own client judged it (Shared.Combat.Hazards). Only ever about yourself.
+		HazardHit = { Name = "CombatHazardHit", Type = "Event" },
+		-- Server to one player (encounterId, enemyId, startAt, fromX, fromZ,
+		-- force, up, stun): throw your character away from that point, for a
+		-- hit of that attack the server applied itself (once per attack: skip
+		-- it if your client already threw you for it).
+		Knockback = { Name = "CombatKnockback", Type = "Event" },
 		-- Server to party members (encounterId, enemyId, frozenUntil, weaponId):
 		-- the enemy froze (weaponId's Freeze) until server time frozenUntil,
 		-- and any attack it was in the middle of is called off. It thaws on its

@@ -1,8 +1,8 @@
 --[[
 	WindupGlow
 
-	The red glow an attack can show through its wind-up (Animation and Lunge
-	use it, JumpSmash doesn't): it builds from the attack's start to its hit,
+	The red glow an attack can show through its wind-up (Animation, Lunge,
+	Lob, Cone and Spin use it, JumpSmash doesn't): it builds from the attack's start to its hit,
 	then fades over EnemyAttacksConfig.WindupGlow.FadeTime. It's the glow
 	layer of the model's Tint, so a hit flash shows over it.
 ]]

@@ -67,6 +67,9 @@ local EnemyBrain = require(script.Parent.EnemyBrain)
 local Effects = require(script.Parent.Juice.Effects)
 local JuiceDirector = require(script.Parent.Juice.JuiceDirector)
 local KillOrbs = require(script.Parent.Juice.KillOrbs)
+local LocalJudge = require(script.Parent.Hazards.LocalJudge)
+local LocalKnockback = require(script.Parent.Hazards.LocalKnockback)
+local WorldFilter = require(script.Parent.WorldFilter)
 
 local EnemyModels = ReplicatedStorage.Shared.Assets.Enemies
 -- A Model whose PrimaryPart is the crystal MeshPart.
@@ -217,13 +220,7 @@ end
 ------------------------------------------------------------------------
 
 function EncounterContext:_GroundY(encounter, x: number, z: number): number
-	local exclude = { self.Folder }
-	for _, player in Players:GetPlayers() do
-		if player.Character then
-			table.insert(exclude, player.Character)
-		end
-	end
-	self.GroundParams.FilterDescendantsInstances = exclude
+	self.GroundParams.FilterDescendantsInstances = WorldFilter.Exclude({ self.Folder })
 
 	local origin = Vector3.new(x, encounter.TopY, z)
 	local result = Workspace:Raycast(origin, Vector3.new(0, encounter.FloorY - encounter.TopY - GROUND_PROBE_EXTRA, 0), self.GroundParams)
@@ -326,6 +323,12 @@ end
 
 function EncounterContext:_BuildModel(enemy)
 	local model = enemy.Template:Clone()
+	-- Before anything measures it: BaseScale, HipHeight and the ice crystal
+	-- all read the built model.
+	local scale = enemy.Config.Scale or 1
+	if scale ~= 1 then
+		model:ScaleTo(model:GetScale() * scale)
+	end
 	model:SetAttribute(ENEMY_ID_ATTRIBUTE, enemy.Id)
 	local first = enemy.Samples[1]
 	local position = if first then first.Position else enemy.RenderPosition
@@ -722,6 +725,19 @@ function EncounterContext:_OnAttack(encounterId: number, enemyId: number, name: 
 	}
 end
 
+-- More of a running attack's plan (its kind's Step decided it on the
+-- server); dropped if that attack is no longer the one being drawn.
+function EncounterContext:_OnAttackUpdate(encounterId: number, enemyId: number, startAt: number, update)
+	local enemy = self.Enemies[enemyId]
+	local attack = enemy and enemy.Attack
+	if not attack or enemy.EncounterId ~= encounterId or attack.StartAt ~= startAt then
+		return
+	end
+	if attack.Kind.Update then
+		attack.Kind.Update(enemy, attack, update)
+	end
+end
+
 function EncounterContext:_OnFrozen(encounterId: number, enemyId: number, frozenUntil: number, weaponId: string?)
 	local enemy = self.Enemies[enemyId]
 	if not enemy or enemy.EncounterId ~= encounterId or not enemy.Alive then
@@ -784,6 +800,22 @@ function EncounterContext:_Listen()
 	end)
 	self.Trove:Connect(Net:RemoteEvent(combat.EnemyAttack.Name).OnClientEvent, function(encounterId, enemyId, name, startAt, landsAt, plan)
 		self:_OnAttack(encounterId, enemyId, name, startAt, landsAt, plan)
+	end)
+	self.Trove:Connect(Net:RemoteEvent(combat.EnemyAttackUpdate.Name).OnClientEvent, function(encounterId, enemyId, startAt, update)
+		self:_OnAttackUpdate(encounterId, enemyId, startAt, update)
+	end)
+	-- A hazard hit the server applied itself (no report came): throw.
+	self.Trove:Connect(Net:RemoteEvent(combat.Knockback.Name).OnClientEvent, function(encounterId, enemyId, startAt, fromX, fromZ, force, up, stun)
+		-- Once per attack: not if this client already threw itself for it.
+		local enemy = self.Enemies[enemyId]
+		local attack = enemy and enemy.EncounterId == encounterId and enemy.Attack
+		if attack and attack.StartAt == startAt then
+			if attack.State.JudgeKnocked then
+				return
+			end
+			attack.State.JudgeKnocked = true
+		end
+		LocalKnockback.Apply(Vector3.new(fromX, 0, fromZ), force, up, stun)
 	end)
 	self.Trove:Connect(Net:RemoteEvent(combat.EnemyFrozen.Name).OnClientEvent, function(encounterId, enemyId, frozenUntil, weaponId)
 		self:_OnFrozen(encounterId, enemyId, frozenUntil, weaponId)
@@ -927,6 +959,9 @@ function EncounterContext:_Step(dt: number)
 			self:_UpdateIce(enemy, now)
 		end
 	end
+
+	-- The local player against every attack's hazards, as drawn.
+	LocalJudge.Step(self, clock)
 
 	self:_ExpirePending()
 	self.SinceFlush += dt
@@ -1086,6 +1121,7 @@ function EncounterContext:Destroy()
 		self:_DestroyModel(enemy)
 	end
 	table.clear(self.Enemies)
+	LocalJudge.Forget(self)
 	self.Trove:Destroy()
 end
 

@@ -8,7 +8,6 @@
 	JuiceDirector's time scale, so they slow down with slow motion.
 ]]
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -17,6 +16,7 @@ local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig
 
 local JuiceDirector = require(script.Parent.JuiceDirector)
 local Tint = require(script.Parent.Tint)
+local WorldFilter = require(script.Parent.Parent.WorldFilter)
 
 local Effects = {}
 
@@ -156,12 +156,7 @@ function Effects.Fling(model: Model, from: Vector3, color: Color3, options: { [s
 	-- Tumbles backward, head over heels away from the killer.
 	local axis = UP:Cross(away)
 
-	local exclude = { corpses :: Instance, model.Parent :: Instance }
-	for _, player in Players:GetPlayers() do
-		if player.Character then
-			table.insert(exclude, player.Character)
-		end
-	end
+	local exclude = WorldFilter.Exclude({ corpses :: Instance, model.Parent :: Instance })
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = exclude

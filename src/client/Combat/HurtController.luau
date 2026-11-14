@@ -6,6 +6,11 @@
 	party members see each other get hit. When it's the local player, the red
 	corners of the screen (Main.HurtCorners, authored in Studio) flash too,
 	the camera shakes and a sound plays (CombatConfig.HURT).
+
+	An attack that knows the local player was hit before the server says so
+	(the Swampjaw's quake) sets the HURT.PREDICTED_ATTRIBUTE Player attribute:
+	the feedback plays at once, and the server's health drop that follows
+	plays none of its own.
 ]]
 
 --//Services
@@ -31,6 +36,10 @@ local HurtController = {}
 
 local corners: { ImageLabel } = {}
 local cornerTweens: { Tween } = {}
+-- Hits on the local player already shown (predicted) whose health drop
+-- hasn't come yet, and when the last one stops counting (os.clock()).
+local predictedCount = 0
+local predictedUntil = 0
 
 local function flashCorners()
 	for _, tween in cornerTweens do
@@ -65,7 +74,11 @@ local function watchCharacter(player: Player, character: Model)
 	local last = humanoid.Health
 	humanoid.HealthChanged:Connect(function(health)
 		if health < last then
-			onHurt(player, character)
+			if player == localPlayer and predictedCount > 0 and os.clock() < predictedUntil then
+				predictedCount -= 1
+			else
+				onHurt(player, character)
+			end
 		end
 		last = health
 	end)
@@ -94,6 +107,19 @@ function HurtController.Start()
 		watchPlayer(player)
 	end
 	Players.PlayerAdded:Connect(watchPlayer)
+
+	localPlayer:GetAttributeChangedSignal(HURT.PREDICTED_ATTRIBUTE):Connect(function()
+		local character = localPlayer.Character
+		if character then
+			onHurt(localPlayer, character)
+			-- A rejected prediction mustn't swallow a later real hit.
+			if os.clock() >= predictedUntil then
+				predictedCount = 0
+			end
+			predictedCount += 1
+			predictedUntil = os.clock() + HURT.PREDICTED_SUPPRESS
+		end
+	end)
 end
 
 return HurtController

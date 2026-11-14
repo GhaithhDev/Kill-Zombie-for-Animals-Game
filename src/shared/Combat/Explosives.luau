@@ -26,7 +26,6 @@
 	(JuiceDirector.TimeScale) slows them, like Projectiles.
 ]]
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -37,6 +36,7 @@ local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local ContextRouter = require(script.Parent.ContextRouter)
 local Effects = require(script.Parent.Juice.Effects)
 local JuiceDirector = require(script.Parent.Juice.JuiceDirector)
+local WorldFilter = require(script.Parent.WorldFilter)
 
 local EXPLOSIVE = CombatConfig.EXPLOSIVE
 local FLAT = Vector3.new(1, 0, 1)
@@ -114,13 +114,8 @@ end
 
 local function refreshWorldFilter()
 	local exclude = table.clone(ContextRouter.GetHittable())
-	for _, player in Players:GetPlayers() do
-		if player.Character then
-			table.insert(exclude, player.Character)
-		end
-	end
 	table.insert(exclude, getFolder())
-	worldParams.FilterDescendantsInstances = exclude
+	worldParams.FilterDescendantsInstances = WorldFilter.Exclude(exclude)
 end
 
 -- How far along `travel` from `from` the world stops a shell, if it does.

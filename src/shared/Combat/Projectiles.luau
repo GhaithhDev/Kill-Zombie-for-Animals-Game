@@ -32,12 +32,12 @@
 	world check.
 ]]
 
-local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local ContextRouter = require(script.Parent.ContextRouter)
 local JuiceDirector = require(script.Parent.Juice.JuiceDirector)
+local WorldFilter = require(script.Parent.WorldFilter)
 
 -- How far past a part a projectile moves before looking again, and how many
 -- looks one frame may take (each part it flies through costs one).
@@ -252,15 +252,10 @@ local function advance(projectile: Projectile, distance: number)
 	projectile.Flown += distance
 end
 
--- The world checks leave out the hittable parts and every character.
+-- The world checks leave out the hittable parts, every character and enemy
+-- attack props (WorldFilter).
 local function excludeFromWorld(hittable: { Instance })
-	local exclude = table.clone(hittable)
-	for _, player in Players:GetPlayers() do
-		if player.Character then
-			table.insert(exclude, player.Character)
-		end
-	end
-	worldParams.FilterDescendantsInstances = exclude
+	worldParams.FilterDescendantsInstances = WorldFilter.Exclude(table.clone(hittable))
 end
 
 -- How far along `travel` from `from` the world stops a projectile, if it does.

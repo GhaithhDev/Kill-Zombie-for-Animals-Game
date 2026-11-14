@@ -49,7 +49,44 @@ CombatConfig.HURT = {
 	CORNERS_TRANSPARENCY = 0.2,
 	CORNERS_FADE_TIME = 0.5,
 	SHAKE = 0.3,
-	SOUND = "SlashHit2",
+	-- A hit the local player's own client judged (Hazards/LocalJudge) sets
+	-- this Player attribute to os.clock(): the feedback plays at once, and
+	-- the real health drop within PREDICTED_SUPPRESS seconds plays none.
+	PREDICTED_ATTRIBUTE = "PredictedHurtAt",
+	PREDICTED_SUPPRESS = 0.7,
+	-- Candidates to try are in SFX.PlayerHit: Punch, HitSound (shortest),
+	-- BlockHitLarge, ImpactPunch (longest, 1.85s).
+	SOUND = "PlayerHit/Punch",
+}
+
+-- Enemy attacks' hazards (Shared.Combat.Hazards): each player's own client
+-- judges whether it was hit and tells the server, which also catches clear
+-- hits nobody reported.
+CombatConfig.HAZARDS = {
+	-- Client: a player counts as having jumped an "Airborne" hazard if they
+	-- left the ground up to AIR_BEFORE seconds before it reached them, or
+	-- do within AIR_AFTER seconds after (it waits that long to decide).
+	AIR_BEFORE = 0.15,
+	AIR_AFTER = 0.08,
+	-- Server: a report is taken from EARLY seconds before a hazard starts
+	-- until LATE seconds after it ends (plus the clients' drawing delay).
+	EARLY = 0.3,
+	LATE = 1.5,
+	-- Server's own check, for hits nobody reported: the shape shrunk by
+	-- CLEAR_MARGIN studs, and the player's report given their ping plus
+	-- REPORT_WAIT seconds to arrive (AIRBORNE_WAIT for a jump-to-dodge
+	-- hazard, which the server sees late) before it applies the hit itself.
+	CLEAR_MARGIN = 2,
+	REPORT_WAIT = 0.35,
+	AIRBORNE_WAIT = 0.5,
+	-- Server: studs above where a player's root rests on the ground (from
+	-- a box cast under it; R6 legs allowed for) that count as in the air.
+	AIRBORNE_HEIGHT = 1,
+	-- Seconds a one-moment hazard (a splash, a fence bursting up) stays
+	-- dangerous, so a frame or a tick can't miss it.
+	INSTANT = 0.12,
+	-- Most reports one player can send a second; more are dropped.
+	MAX_REPORTS_PER_SECOND = 20,
 }
 
 -- Guns (FireModes/Projectile). Every shot is a projectile per pellet that

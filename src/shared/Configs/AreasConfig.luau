@@ -38,14 +38,14 @@ AreasConfig.Items = {
 	GreenFields = {
 		DisplayName = "Green Fields",
 		Waves = {
-			{ Enemies = { { Type = "SmallFieldZombie", Count = 1 }, { Type = "FieldZombie", Count = 2 } }, Boss = "ZombieBoss" },
+			{ Enemies = { { Type = "SmallFieldZombie", Count = 1 }, { Type = "FieldZombie", Count = 2 } }, Boss = "UndeadScarecrow" },
 		},
 	},
 	WetLands = {
 		DisplayName = "Wet Lands",
 		Waves = {
 			{ Enemies = { { Type = "SmallMarshZombie", Count = 2 }, { Type = "MarshZombie", Count = 3 } } },
-			{ Enemies = { { Type = "SmallMarshZombie", Count = 3 }, { Type = "MarshZombie", Count = 4 } }, Boss = "BogBloater" },
+			{ Enemies = { { Type = "SmallMarshZombie", Count = 3 }, { Type = "MarshZombie", Count = 4 } }, Boss = "Swampjaw" },
 		},
 	},
 	-- No bosses from here on yet (the Pharaoh Mummy is GDD boss 3).

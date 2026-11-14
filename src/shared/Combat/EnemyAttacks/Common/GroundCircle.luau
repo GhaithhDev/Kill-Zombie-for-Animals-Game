@@ -1,7 +1,7 @@
 --[[
 	GroundCircle
 
-	The red circle on the ground where an attack will land (JumpSmash, Lob):
+	The red circle on the ground where an attack will land (JumpSmash, Lob, Spin):
 	a faint ring the attack's full size, and an inner disc that grows to fill
 	it as the hit gets close. Its colors come from the attack's
 	TelegraphColor, TelegraphTransparency and TelegraphFillTransparency
@@ -61,6 +61,14 @@ function GroundCircle.new(config, ground: Vector3, radius: number): GroundCircle
 	place(self.Ring :: BasePart, ground, radius * 2, 0.05)
 	self:SetProgress(0)
 	return self
+end
+
+-- Moves it to centre on `ground`, for an attack whose reach travels (Spin).
+function GroundCircle.MoveTo(self: GroundCircle, ground: Vector3)
+	self.Ground = ground
+	if self.Ring then
+		place(self.Ring, ground, self.Radius * 2, 0.05)
+	end
 end
 
 -- `alpha` (0 to 1) is how far the fill has grown.

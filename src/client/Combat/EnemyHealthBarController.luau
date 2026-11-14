@@ -125,7 +125,9 @@ end
 local function create(enemy, template: BillboardGui, playerGui: Instance): Bar
 	local gui = template:Clone()
 	gui.Name = `EnemyHealth{enemy.Id}`
-	gui.StudsOffsetWorldSpace = Vector3.new(0, heightAboveRoot(enemy.Template) + BAR.HEIGHT_GAP, 0)
+	-- The template is unscaled; the built model is EnemiesConfig Scale times it.
+	local height = heightAboveRoot(enemy.Template) * (enemy.Config.Scale or 1)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, height + BAR.HEIGHT_GAP, 0)
 	gui.Adornee = enemy.Root
 	-- Start checked these paths exist on the template.
 	local bar: Bar = {

@@ -135,13 +135,14 @@ function LoadTracker:_collectAssets(): { Instance | string }
 		end
 	end
 
-	-- Animations named only by id in AnimationsConfig.
+	-- Animations named only by id in AnimationsConfig (not the "kfs:" ones,
+	-- built in Studio and not published yet, which have no id to load).
 	local module = resolve(config.AnimationsConfig)
 	if module then
 		local ok, animations = pcall(require, module)
 		if ok and typeof(animations) == "table" then
 			for _, id in animations do
-				if typeof(id) == "string" and not seen[id] then
+				if typeof(id) == "string" and string.sub(id, 1, 4) ~= "kfs:" and not seen[id] then
 					seen[id] = true
 					local animation = Instance.new("Animation")
 					animation.AnimationId = id

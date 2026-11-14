@@ -114,6 +114,19 @@ return {
 	ZombieWalk = "rbxassetid://102752811536327",
 	ZombieAttack = "rbxassetid://123339647968676",
 
+	-- The Swampjaw's, built by tools/SwampjawAnimations.luau (sources in
+	-- ServerStorage.KeyframeSequences.Swampjaw) and published to the
+	-- game's group. After rebuilding one, re-upload it and update its id.
+	-- (A "kfs:Folder/Name" value plays an unpublished KeyframeSequence
+	-- from Shared.Assets.KeyframeSequences, in Studio only.)
+	SwampjawIdle = "rbxassetid://115500035569519",
+	SwampjawWalk = "rbxassetid://118732320364573",
+	SwampjawLungeWindup = "rbxassetid://139876158822609",
+	SwampjawLungeCharge = "rbxassetid://126072861420450",
+	SwampjawLungeSnap = "rbxassetid://104121949677829",
+	SwampjawMudThrow = "rbxassetid://74814376185231",
+	SwampjawQuake = "rbxassetid://94102109421311",
+
 	--Weapons
 	["MiniGunHold"] = "rbxassetid://87988501605008",
 	["MiniGunShoot"] = "rbxassetid://94300658291644",

@@ -13,6 +13,10 @@
 	only draw the result, sticking each enemy to the ground themselves.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
+
 local EnemyBrain = {}
 
 local KNOCKBACK_DECAY = 8 -- per second, exponential
@@ -67,7 +71,10 @@ function EnemyBrain.Step(enemies: { any }, targets: { Vector3 }, dt: number, bou
 		local toTarget = if nearest then (nearest - position) * FLAT else Vector3.zero
 		local reach = config.StopDistance + (config.Radius or 0)
 		if nearest and nearestDistance > reach and not enemy.Rooted then
-			velocity = toTarget.Unit * config.WalkSpeed
+			-- No further than its stop point in one step: a fast enemy would
+			-- otherwise jump past the player and jitter back and forth.
+			local speed = if dt > 0 then math.min(config.WalkSpeed, (nearestDistance - reach) / dt) else 0
+			velocity = toTarget.Unit * speed
 		end
 
 		local push = Vector3.zero
@@ -82,7 +89,9 @@ function EnemyBrain.Step(enemies: { any }, targets: { Vector3 }, dt: number, bou
 				push += away.Unit * (separation - gap)
 			end
 		end
-		velocity += push * config.WalkSpeed * 0.5
+		-- A fixed rate, not one that grows with walk speed: a fast enemy would
+		-- push past the overlap in one step and the group would shake apart.
+		velocity += push * EncounterConfig.SEPARATION_RATE
 
 		velocity += enemy.Knockback
 		enemy.Knockback *= math.exp(-KNOCKBACK_DECAY * dt)

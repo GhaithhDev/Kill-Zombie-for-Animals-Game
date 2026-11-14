@@ -358,6 +358,14 @@ Buying better weapons is the main progression.
     - `Impact`: a landing burst, plus shake and sound scaled by distance.
     - `Lean`: a whole-body pose over the feet.
     - `Mouth`: where it spits or breathes from (a `Mouth` Attachment, else the Head).
+    - `Arms`: poses the shoulders (forward/out, held over the animations). A `Rig` (an attack's
+      `ArmRig`) names the joints and axes: `Arms.R6` by default, `SWAMPJAW_ARMS` in
+      `EnemyAttacksConfig` for the Swampjaw.
+    - `Jaw`: opens a jaw Motor6D (`JawJoint`, `JawAxis`; the Swampjaw's lifts its upper snout).
+    - `PuddleSlow`: the local player's slow while standing in a puddle.
+    - `Whirl`: the spin-on-the-spot pose (Spin, StrawBurst).
+    - `GroundStrip`: a line telegraph that fills from its start.
+    - `AttackAssets`: clones an attack's parts from `Shared.Assets.BossAttacks`.
 
   Kinds:
   - `Animation`: Melee, and plays the attack's `Animation`; `Windup` = seconds from the
@@ -372,6 +380,65 @@ Buying better weapons is the main progression.
     `Angle`-wide cone toward them; a ground sector fills, then a particle spray. The spray
     starts `HitDelay` before the first hit (which stays at `Windup`), lasts until the last tick,
     and follows the mouth as it lurches. It faces the cone until the attack ends.
+  - `Spin`: starts when a member is within `TriggerRange` of its centre, pauses through
+    `Windup`, then spins with both arms held out stiff and chases that member at `FollowSpeed`
+    until its last tick, hitting everyone within `Radius` of it (each player at most once per
+    `RehitDelay`). A ground circle fills through the pause and travels with it.
+    `Common/Arms` holds the arms: it turns the shoulders' C0 and zeroes their `Transform` on
+    `PreSimulation`, between the Animator writing it and the joints being placed (set from
+    Heartbeat, the next animation step overwrites it), so idle and walk can't move them.
+    `Step` gets the tick's `context` as a fourth argument, for kinds that follow a target.
+  - `FenceLine`: turns to a member between `MinDistance` and `MaxDistance`, raises a pitchfork
+    overhead with both hands and stabs it in `StabReach` ahead; then a line of fences bursts up
+    toward where they stood, one per tick `SegmentSpacing` apart, each hitting whoever is on its
+    stretch (once per attack). A `GroundStrip` shows the line. The fences stand `HoldTime` and fade
+    on their own timer, outliving the attack. With `FenceCollides` each turns solid once risen
+    and clear of the local player, so it never wedges anyone. The pitchfork is
+    welded to the right arm where it sits at the stab pose (`ForkOffset`, `Arms.PosedOffset`).
+  - `StrawBurst`: spins on the spot (`Common/Whirl`) throwing a clump every tick on an arc;
+    each bursts into straw spikes where it lands, hitting everyone within `Radius`, under a
+    ground circle that appears as it's thrown. Each landing spot is picked on the server
+    `AimAhead` before its throw (every `AimEvery`-th at where a member is then, the rest
+    scattered), so it tracks players who run in a straight line.
+  - `Charge` (the Swampjaw's Gator Lunge): a strip toward a member between `MinDistance` and
+    `MaxDistance` (`Overshoot` past them); it crouches with its jaws open, charges down it in
+    `DashTime` and snaps them shut at the end; a player it runs through (within `HitWidth`) is
+    thrown sideways out of the line.
+  - `MudBomb`: heaves mud overhead and lobs one at each of up to `MaxTargets` members; each splash
+    hits within `Radius` and leaves a puddle (`PuddleRadius`, `PuddleTime`) that slows to
+    `SlowMultiplier`. The slow is client-side (`Common/PuddleSlow`): it sets the local
+    Humanoid's WalkSpeed to `StarterPlayer.CharacterWalkSpeed` times the multiplier, leaves it
+    alone while something else holds it at 0, and only puts it back if it's still the slowed value.
+  - `Quake` (Swamp Quake): rears up and slams; a ring rolls out from `StartRadius` to `MaxRadius`
+    at `RingSpeed`, with debris. It hits members it passes on the ground; jumping as it arrives
+    clears it (a Ring hazard with the Airborne dodge).
+  - **Hazards (`Combat/Hazards`): how the bosses' attacks hit.** Spin, FenceLine, StrawBurst,
+    Charge, MudBomb and Quake have no `Hits`; each lists `Hazards(attack, follow)`: shapes
+    (Circle, static or moving; Box; expanding Ring) with a time window, a dodge rule
+    (Outside or Airborne), `Damage`, a `Group` (hit once between them) and `Rehit`. They're built
+    from the plan the same on every side. **The hit player's own client judges** (the user's
+    call: no PvP, so only self-damage is at stake): `LocalJudge` tests the local player every
+    frame on the render clock (what you see is what hits), shows the feedback at once
+    (`CombatConfig.HURT.PREDICTED_ATTRIBUTE`, so HurtController skips the server's health drop),
+    throws the character itself (`LocalKnockback`) and reports `Combat.HazardHit`. The server
+    (`Hazards/Judge`, run by EncounterService over `enemy.OpenAttacks`, kept past the attack's
+    end for late reports) takes reports that fit the hazard's window, Group and Rehit, and catches
+    clear hits nobody reported: the shape shrunk by `CLEAR_MARGIN`, the report given ping plus
+    `REPORT_WAIT` (`AIRBORNE_WAIT`), the player re-checked where the server sees them by then,
+    then it applies the hit and sends `Combat.Knockback`. Tunables: `CombatConfig.HAZARDS`. A
+    follow hazard (Spin) is placed at the enemy as drawn on the client and from its trail,
+    `INTERPOLATION_DELAY` back, on the server. A hazard kind's `Ticks` only time the attack and
+    its cooldown. New boss attacks should use hazards; the older kinds (melee, Lunge, JumpSmash,
+    Lob, Cone) still hit through `Hits` on the server.
+  - **Deciding as it goes:** a kind's `Step` may return a value; the server sends it to the
+    party (`Combat.EnemyAttackUpdate`, with the attack's `StartAt`) and the client hands it to
+    the kind's optional `Update`. StrawBurst sends its landing spots this way.
+  - Their parts come from `Shared.Assets.BossAttacks.<AssetFolder>` (`Common/AttackAssets`,
+    checked at load), and what they leave in the world goes in `Workspace.EnemyAttackProps`
+    (`Combat/WorldFilter`). A solid part is always queryable, whatever its `CanQuery`, so every
+    world raycast (enemy footing, projectiles, shells, corpse flings) excludes that folder and
+    the characters through `WorldFilter.Exclude`; use it for any new one. `Workspace.BossAttackAssets` holds the user's source parts for every boss;
+    copy a boss's folder there into `Shared.Assets.BossAttacks` when building its attacks.
   - **Shared parts:** `EncounterService.tickAttacks` does everything the kinds share. An enemy picks
     an attack that's off cooldown and whose kind's `Plan` says go (by `Weight`), stops (`Rooted`, so
     `EnemyBrain` doesn't walk it), and the `EnemyAttack` remote sends the name, times and plan to
@@ -570,6 +637,38 @@ DataModel) and rebuilds `ServerStorage.GunAnimations`. Its header documents the 
 - **Limitation:** the placeholder guns are long next to the arms, so the left hand can't reach
   their front and holds the gun just ahead of the right hand. Real models can do better.
 
+## Enemy animations built in code (`tools/SwampjawAnimations.luau`)
+
+The Swampjaw's 7 animations (Idle, Walk, LungeWindup, LungeCharge, LungeSnap, MudThrow, Quake)
+are KeyframeSequences built by an Edit-mode tool from pose data: per Motor6D, degrees about the
+model's axes (X swings a hanging limb forward and tips an upright part back; the jaw opens on
++X), plus `Pos` for the Hips crouch. Rerun it after changing a pose; it rebuilds
+`ServerStorage.KeyframeSequences.Swampjaw` (save the place).
+
+- **Published:** all 7 are Animation assets owned by the game's group (423275116; an
+  animation only plays in a game its owner owns), and `AnimationsConfig` holds their ids.
+- **Publishing from here:** the Studio MCP can't save files and can't reach localhost, so a
+  sequence is serialized (`SerializationService`) inside a `task.spawn` (it times out
+  otherwise), its hex read back through `execute_luau`, decoded to `.rbxm` in
+  `RobloxDev/Art/KillZombies/export/animations`, and uploaded with `open_cloud_invoke`
+  (`POST /assets/v1/assets`, `assetType` Animation, `creator.groupId`, `model/x-rbxm`).
+  A rebuilt animation needs a new upload and id.
+- **Unpublished preview:** an AnimationsConfig value `"kfs:Swampjaw/<Name>"` makes
+  `EnemyAnimations` register that KeyframeSequence from `Shared.Assets.KeyframeSequences`
+  (`KeyframeSequenceProvider`), so it plays in Studio playtests (set the tool's `FOLDER_ROOT`
+  to `Shared.Assets` to build there). A live game warns once and plays nothing for it.
+- **Attack animations:** an attack kind plays its animations through
+  `Common/AttackAnimations` when its fields are set (Charge: `WindupAnimation`,
+  `ChargeAnimation` looped, `SnapAnimation`; MudBomb: `ThrowAnimation`; Quake: `SlamAnimation`)
+  and then skips its code pose, but only when the animation actually loaded
+  (`AttackAnimations.Available`): unset, or `"kfs:"` in a live game, and the code pose (Lean,
+  Arms, Jaw) acts it out. A one-shot is started at the attack's own time and kept in step with
+  it (`EnemyAttacksConfig.AttackAnimations.SYNC_TOLERANCE`), so it lines up with the effects
+  on a laggy client and after hit-stop.
+  Their timings match the attacks' config (lunge crouch fills `Windup`, mud leaves the hands at
+  `LaunchTime`, quake fists land at `Windup`), so change both together.
+- `EnemyAnimations` preloads every attack field ending in `Animation`.
+
 ## Intro: loading screen and logo (`src/first`, `IntroGate`)
 
 The one exception to "UI lives in StarterGui" and "tunables go in `Shared.Configs`": it has to show
@@ -646,7 +745,12 @@ last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick
 - **Big animal models:** the six biggest have a `NormalScale` bringing their longest side to
   about 25 studs, like the Elephant (Mammoth and Lava Mammoth 0.75, Kraken and Stegosaurus 0.5,
   Triceratops 0.55, T-Rex 0.3; the T-Rex model is 83 studs long). Tune others the same way.
-- **Walk speed** is `StarterPlayer.CharacterWalkSpeed` (50, what Speed 1 used to give).
+- **Walk speed** is `StarterPlayer.CharacterWalkSpeed` (25). Area zombies walk faster (28,
+  small ones 30) and bosses a little slower (22), so bosses' attacks
+  can be run from; the constants are at the top of `EnemiesConfig`, with `WalkAnimationSpeed`
+  speeding the Zombie's walk cycle up to match. `EnemyBrain` never steps an enemy past its stop
+  point, and pushes crowded enemies apart at a fixed `EncounterConfig.SEPARATION_RATE` (it once
+  grew with walk speed, which made fast groups shake).
 - **Leftovers kept on purpose:** `StarterGui.Main_Backup` and the egg/bat backups in `ServerStorage`
   are the user's and untouched. Sounds named after eggs (`EggExplosion`, `EggCracking`) are still in
   use by cages, weapons and the world boss.
@@ -656,14 +760,20 @@ last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick
 - **Balance is placeholder:** the boss takes about a minute solo. The world boss interval
   (`MIN/MAX_INTERVAL` = 5–10s) is set for testing.
 - **Overlap:** the world boss leaderboard overlaps the right-side icons.
-- **Bosses built so far:** Zombie Brute (Green Fields) and Bog Bloater (Wet Lands, GDD boss 2).
+- **Bosses built so far:** Undead Scarecrow (Green Fields, GDD boss 1; Straw Spin up close,
+  Pitchfork Fence further out, Straw Burst at any range) and Swampjaw (Wet Lands; Swamp Quake up
+  close, Gator Lunge mid range, Mud Bomb far out). `Assets.Enemies.Swampjaw` was converted from
+  the user's Humanoid rig in `Workspace.Bosses` (AnimationController instead, root anchored). Its
+  idle, walk and attack animations are built in code (see "Enemy animations built in code"). The Bog Bloater (GDD boss 2) and the Zombie Brute
+  (`ZombieBoss`) are in no wave now.
   `Assets.Enemies.BogBloater` is a placeholder: a recolored copy of `ZombieBoss` with a belly,
   frogs and a `Mouth` Attachment. No area from Sand Lands on has a boss yet (the Pharaoh Mummy
   is GDD boss 3), so they clear on their last wave.
-- **Undead Scarecrow (GDD boss 1, not wired yet):** `Assets.Enemies.UndeadScarecrow` is modelled
+- **Undead Scarecrow (GDD boss 1):** `Assets.Enemies.UndeadScarecrow` is modelled
   in the same .blend (collection `UndeadScarecrow`) and merged the same way, but rigged from
   scratch: about 18 studs tall, its shoulder joints at the real shoulders because its arms hang
-  at an angle. It has no `EnemiesConfig` entry, so Green Fields still uses the Zombie Brute. Its
+  at an angle (60 degrees up is straight out: Spin's `ArmRaise`). It plays the Zombie's idle and
+  walk animations. Its
   colours are on palette v2 (`rbxassetid://129661267207000`), which keeps v1's swatches in place
   and adds ten; the area zombies still use v1. Export one model with
   `blender -b AreaZombies.blend --python kz_merge_all.py -- UndeadScarecrow`.
@@ -679,7 +789,9 @@ last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick
   `blender -b AreaZombies.blend --python kz_merge_all.py`, both in `Art/KillZombies`; it writes
   `<Name>_merged.fbx` with three `KZMarker` cubes that line the import up with the rig), upload,
   and swap the limbs in place, keeping the root and rebuilding the joints where they were.
-  Templates are 0.85 scale (bodies about 5 studs);
+  Templates are 0.85 scale (bodies about 5 studs), drawn at 1.5x that in fights (`Scale` in
+  `EnemiesConfig`, applied by each client as it builds the model; their stop distance, spacing and
+  reach are scaled to match);
   `SmallFieldZombie`/`SmallMarshZombie` are 0.68. In waves: Green Fields (Field), Wet Lands
   (Marsh), Sand Lands (Mummy), Wild Woods (Feral Vine), Frozen Lands (Frozen Walker), Lava Lands
   (Magma Ghoul), Ocean Depths (Drowned Sailor), Ancient Lands (Skeleton), Cosmic Lands (Cosmic),

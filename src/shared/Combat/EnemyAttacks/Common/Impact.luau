@@ -4,7 +4,8 @@
 	Something landing hard on the ground (JumpSmash's landing, Lob's glob):
 	a burst of DustParticles in DustColor, and for a local player within
 	ImpactRange, LandSound and a LandShake that fades to nothing at
-	ImpactRange. All read from the attack (EnemyAttacksConfig.Get).
+	ImpactRange. All read from the attack (EnemyAttacksConfig.Get). LandSound
+	can be a list of sounds, one played at random each time (JuiceDirector).
 ]]
 
 local Players = game:GetService("Players")
