@@ -1,3 +1,7 @@
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
+
 local AreasConfig = {}
 
 export type EnemyGroup = {
@@ -15,70 +19,258 @@ export type Wave = {
 }
 
 export type Area = {
-	-- Shown on the HUD.
+	-- Shown on the HUD ("Green Fields II").
 	DisplayName: string,
+	-- The Biomes entry it's a stage of.
+	Biome: string,
+	-- 1 to STAGE_COUNT.
+	Stage: number,
 	-- Played in order; the area is cleared when the last one ends.
 	Waves: { Wave },
+	-- RareOdds of the cages its clear drops (nil = none).
+	CageRareOdds: number?,
+	-- The WeaponsConfig id this stage is balanced for (Biome.Weapons).
+	RecommendedWeapon: string,
 }
 
--- The areas without a boss yet: three waves of their own zombie, cleared when
--- the last one dies (6, then 8, then 8).
-local function zombieWaves(enemyType: string): { Wave }
+-- One map area ("biome") is played as STAGE_COUNT stages in a row, each its
+-- own box in Workspace.Functional.Areas named "<Biome>_<n>" (StageKey). The
+-- biome is what animals, the Index and the progress-scaled rewards go by;
+-- the stage is what has a fight, a wall and an unlock.
+AreasConfig.STAGE_COUNT = 3
+-- Shown after the biome's name on the HUD, the banners and the unlock toast.
+AreasConfig.STAGE_NUMERALS = { "I", "II", "III" }
+-- RareOdds (AnimalsConfig.RollAnimal) of the cages the last stage drops: how
+-- many times likelier the biome's rarest animals are. 1 = no extra luck.
+AreasConfig.LAST_STAGE_RARE_ODDS = 3
+
+export type Stage = {
+	-- One wave per stage: its enemies, then its boss, if any.
+	Enemies: { EnemyGroup },
+	Boss: string?,
+}
+
+export type Biome = {
+	-- The Workspace.Map.Areas folder prefix, AnimalsConfig.Pets' Area and the
+	-- Index biome.
+	Name: string,
+	DisplayName: string,
+	-- Played in order, STAGE_COUNT of them.
+	Stages: { Stage },
+	-- WeaponsConfig ids made for this biome, weakest first (one or two). The
+	-- first is recommended for its first stage, the last for the rest
+	-- (Area.RecommendedWeapon, the popup as a fight starts).
+	Weapons: { string },
+	-- Studs in from each stage's far edge to its Go Home pad, when something
+	-- stands at GO_HOME.EDGE_INSET (Stormpeak's end gate). Default EDGE_INSET.
+	GoHomeEdgeInset: number?,
+}
+
+local function group(enemyType: string, count: number): EnemyGroup
+	return { Type = enemyType, Count = count }
+end
+
+-- The usual biome: a wave of its zombie, a bigger one, then its boss alone.
+local function bossStages(zombie: string, boss: string): { Stage }
 	return {
-		{ Enemies = { { Type = enemyType, Count = 6 } } },
-		{ Enemies = { { Type = enemyType, Count = 8 } } },
-		{ Enemies = { { Type = enemyType, Count = 8 } } },
+		{ Enemies = { group(zombie, 6) } },
+		{ Enemies = { group(zombie, 10) } },
+		{ Enemies = {}, Boss = boss },
 	}
 end
 
--- Keyed by the name of the area's box part under Workspace.Functional.Areas.
--- Walking into the box starts a fight there; a box without an entry here is
--- ignored.
-AreasConfig.Items = {
-	GreenFields = {
-		DisplayName = "Green Fields",
-		Waves = {
-			{ Enemies = { { Type = "SmallFieldZombie", Count = 1 }, { Type = "FieldZombie", Count = 2 } }, Boss = "UndeadScarecrow" },
-		},
-	},
-	WetLands = {
-		DisplayName = "Wet Lands",
-		Waves = {
-			{ Enemies = { { Type = "SmallMarshZombie", Count = 2 }, { Type = "MarshZombie", Count = 3 } } },
-			{ Enemies = { { Type = "SmallMarshZombie", Count = 3 }, { Type = "MarshZombie", Count = 4 } }, Boss = "Swampjaw" },
-		},
-	},
-	-- No bosses from here on yet (the Pharaoh Mummy is GDD boss 3).
-	SandLands = { DisplayName = "Sand Lands", Waves = zombieWaves("Mummy") },
-	WildWoods = { DisplayName = "Wild Woods", Waves = zombieWaves("FeralVineZombie") },
-	FrozenLands = { DisplayName = "Frozen Lands", Waves = zombieWaves("FrozenWalker") },
-	LavaLands = { DisplayName = "Lava Lands", Waves = zombieWaves("MagmaGhoul") },
-	OceanDepths = { DisplayName = "Ocean Depths", Waves = zombieWaves("DrownedSailor") },
-	AncientLands = { DisplayName = "Ancient Lands", Waves = zombieWaves("Skeleton") },
-	CosmicLands = { DisplayName = "Cosmic Lands", Waves = zombieWaves("CosmicZombie") },
-	CherryBlossom = { DisplayName = "Cherry Blossom", Waves = zombieWaves("BlossomZombie") },
-	["Enchanted Mushroom Forest"] = { DisplayName = "Enchanted Mushroom Forest", Waves = zombieWaves("MushroomZombie") },
-	["Stormpeak Highlands"] = { DisplayName = "Stormpeak Highlands", Waves = zombieWaves("StormZombie") },
-} :: { [string]: Area }
+-- A biome without a boss yet (GDD bosses 9 to 12): its last stage is the
+-- biggest wave instead.
+local function zombieStages(zombie: string): { Stage }
+	return {
+		{ Enemies = { group(zombie, 6) } },
+		{ Enemies = { group(zombie, 10) } },
+		{ Enemies = { group(zombie, 14) } },
+	}
+end
 
--- Areas unlock in this order: the first is always open, and clearing an area
--- unlocks the next one for every party member inside at the clear. An area
--- missing from this list is always open. Areas listed here without a box or
--- an Items entry yet are the ones still to be built.
-AreasConfig.Order = {
-	"GreenFields",
-	"WetLands",
-	"SandLands",
-	"WildWoods",
-	"FrozenLands",
-	"LavaLands",
-	"OceanDepths",
-	"AncientLands",
-	"CosmicLands",
-	"CherryBlossom",
-	"Enchanted Mushroom Forest",
-	"Stormpeak Highlands",
+-- In the order they're played along the path.
+AreasConfig.Biomes = {
+	{
+		Name = "GreenFields",
+		DisplayName = "Green Fields",
+		Stages = {
+			{ Enemies = { group("SmallFieldZombie", 1), group("FieldZombie", 3) } },
+			{ Enemies = { group("SmallFieldZombie", 2), group("FieldZombie", 5) } },
+			{ Enemies = {}, Boss = "UndeadScarecrow" },
+		},
+		Weapons = { "Sword", "Katana" },
+	},
+	{
+		Name = "WetLands",
+		DisplayName = "Wet Lands",
+		Stages = {
+			{ Enemies = { group("SmallMarshZombie", 2), group("MarshZombie", 3) } },
+			{ Enemies = { group("SmallMarshZombie", 3), group("MarshZombie", 6) } },
+			{ Enemies = {}, Boss = "Swampjaw" },
+		},
+		Weapons = { "Greatsword", "Pistol" },
+	},
+	{ Name = "SandLands", DisplayName = "Sand Lands", Stages = bossStages("Mummy", "PharaohMummy"), Weapons = { "SubmachineGun", "Rifle" } },
+	{ Name = "WildWoods", DisplayName = "Wild Woods", Stages = bossStages("FeralVineZombie", "Thornstalker"), Weapons = { "Shotgun" } },
+	{ Name = "FrozenLands", DisplayName = "Frozen Lands", Stages = bossStages("FrozenWalker", "UndeadYeti"), Weapons = { "Minigun", "FreezeGun" } },
+	{ Name = "LavaLands", DisplayName = "Lava Lands", Stages = bossStages("MagmaGhoul", "MoltenColossus"), Weapons = { "GrenadeLauncher" } },
+	{ Name = "OceanDepths", DisplayName = "Ocean Depths", Stages = bossStages("DrownedSailor", "SunkenCaptain"), Weapons = { "Flamethrower", "HarpoonGun" } },
+	{ Name = "AncientLands", DisplayName = "Ancient Lands", Stages = bossStages("Skeleton", "FossilWarden"), Weapons = { "RocketLauncher" } },
+	{ Name = "CosmicLands", DisplayName = "Cosmic Lands", Stages = zombieStages("CosmicZombie"), Weapons = { "LaserRifle" } },
+	{ Name = "CherryBlossom", DisplayName = "Cherry Blossom", Stages = zombieStages("BlossomZombie"), Weapons = { "TeslaGun" } },
+	{ Name = "Enchanted Mushroom Forest", DisplayName = "Enchanted Mushroom Forest", Stages = zombieStages("MushroomZombie"), Weapons = { "PlasmaCannon" } },
+	{
+		Name = "Stormpeak Highlands",
+		DisplayName = "Stormpeak Highlands",
+		Stages = zombieStages("StormZombie"),
+		Weapons = { "ApocalypseMinigun" },
+		-- Its end gate's left pillar stands where the pad would.
+		GoHomeEdgeInset = 34,
+	},
+} :: { Biome }
+
+function AreasConfig.StageKey(biome: string, stage: number): string
+	return `{biome}_{stage}`
+end
+
+-- Keyed by the name of the stage's box part under Workspace.Functional.Areas.
+-- Walking into the box starts a fight there; a box without an entry here is
+-- ignored. Built from Biomes.
+AreasConfig.Items = {} :: { [string]: Area }
+
+-- Stages open in this order: the first is always open, and clearing one
+-- opens the next for the whole party until their run resets (RUN below). A
+-- stage missing from this list is always open. Built from Biomes.
+AreasConfig.Order = {} :: { string }
+
+for _, biome in AreasConfig.Biomes do
+	assert(#biome.Stages == AreasConfig.STAGE_COUNT, `AreasConfig: {biome.Name} needs {AreasConfig.STAGE_COUNT} stages`)
+	assert(#biome.Weapons > 0, `AreasConfig: {biome.Name} needs its Weapons`)
+	for _, weaponId in biome.Weapons do
+		assert(WeaponsConfig.Items[weaponId], `AreasConfig: {biome.Name} names an unknown weapon {weaponId}`)
+	end
+	for index, stage in biome.Stages do
+		local key = AreasConfig.StageKey(biome.Name, index)
+		local isLast = index == AreasConfig.STAGE_COUNT
+		AreasConfig.Items[key] = {
+			DisplayName = `{biome.DisplayName} {AreasConfig.STAGE_NUMERALS[index]}`,
+			Biome = biome.Name,
+			Stage = index,
+			Waves = { { Enemies = stage.Enemies, Boss = stage.Boss } },
+			CageRareOdds = if isLast then AreasConfig.LAST_STAGE_RARE_ODDS else nil,
+			RecommendedWeapon = if index == 1 then biome.Weapons[1] else biome.Weapons[#biome.Weapons],
+		}
+		table.insert(AreasConfig.Order, key)
+	end
+end
+
+-- The biome a stage belongs to (a biome name passes through unchanged).
+function AreasConfig.BiomeOf(areaName: string): string
+	local item = AreasConfig.Items[areaName]
+	return if item then item.Biome else areaName
+end
+
+-- The biome's display name, without a stage numeral.
+function AreasConfig.BiomeDisplayName(biomeName: string): string
+	for _, biome in AreasConfig.Biomes do
+		if biome.Name == biomeName then
+			return biome.DisplayName
+		end
+	end
+	return biomeName
+end
+
+-- Whether a stage is open on a run that has cleared `cleared` ([stage] =
+-- true): the first always is, and each other one once the stage before it is
+-- cleared. A stage missing from Order is always open. The server
+-- (AreaUnlockService) and each client's walls both ask this.
+function AreasConfig.IsOpen(cleared: { [string]: any }, areaName: string): boolean
+	local index = table.find(AreasConfig.Order, areaName)
+	if not index or index == 1 then
+		return true
+	end
+	return cleared[AreasConfig.Order[index - 1]] ~= nil
+end
+
+-- A run is one trip out from the safe zone (AreaRunService). Its cleared
+-- stages and open walls last until every party member is back in the safe
+-- zone together; then everything locks again.
+AreasConfig.RUN = {
+	-- Under Workspace.Functional: a part, or a folder or model of parts, whose
+	-- boxes are the safe zone.
+	SAFE_ZONE_NAME = "SafeZone",
+	-- Toast for every member when a run that cleared something ends. KIND is a
+	-- Notify kind.
+	RESET_TEXT = "Back home! The areas have reset",
+	RESET_KIND = "info",
 }
+
+-- The Go Home platform (Assets.GoHomePad) that rises at the far end of every
+-- stage the party has cleared on this run. Stepping on it takes that player
+-- back to the safe zone (GoHomeService, GoHomePadsController).
+AreasConfig.GO_HOME = {
+	-- Studs in from the stage box's far (-Z) edge to the pad's middle, and in
+	-- from its left (-X, the left of a player walking on) edge: off to the
+	-- side, so walking on to the next stage never steps on it by mistake.
+	EDGE_INSET = 12,
+	SIDE_INSET = 11,
+	-- Seconds after the clear before the pad rises (the cages drop first), and
+	-- how long it takes to pop up to full size.
+	APPEAR_DELAY = 2.5,
+	APPEAR_TIME = 0.45,
+	APPEAR_SOUND = "GoHome/PadAppear",
+	-- The pad bobs this many studs up and down, once every BOB_PERIOD seconds,
+	-- and turns SPIN_SPEED degrees a second.
+	BOB_HEIGHT = 0.25,
+	BOB_PERIOD = 2.4,
+	-- Studs between the ground under the pad and the pad's bottom at the low
+	-- point of its bob. The ground is found by a ray down onto the map from
+	-- GROUND_PROBE_UP studs above the box's floor (just over the floor art:
+	-- sand and puddles are under 3 studs, so a canopy or arch above is never
+	-- taken for ground) to GROUND_PROBE_DOWN below it.
+	HOVER_HEIGHT = 0.6,
+	GROUND_PROBE_UP = 3,
+	GROUND_PROBE_DOWN = 4,
+	SPIN_SPEED = 25,
+	-- A player triggers it by standing within the pad's own radius plus this
+	-- many studs, and within TRIGGER_HEIGHT studs above it.
+	TRIGGER_MARGIN = 0.5,
+	TRIGGER_HEIGHT = 8,
+	-- Stepping on it: movement locks, the screen fades to white
+	-- (Main.ClearFlash) over FADE_OUT_TIME, the server moves the player, and it
+	-- fades back over FADE_IN_TIME once they're more than ARRIVED_DISTANCE studs
+	-- from the pad (or after ARRIVE_TIMEOUT seconds, whatever happened).
+	FADE_OUT_TIME = 0.35,
+	FADE_IN_TIME = 0.5,
+	ARRIVED_DISTANCE = 60,
+	ARRIVE_TIMEOUT = 4,
+	TELEPORT_SOUND = "GoHome/Teleport",
+	-- The server only takes a request from a player within this many studs of
+	-- the pad (flat), and no more than one per player per COOLDOWN seconds.
+	MAX_DISTANCE = 20,
+	COOLDOWN = 2,
+	-- Where players arrive: Workspace.Functional.<HOME_SPOT_NAME> (a part,
+	-- facing its front), this many studs above its middle. Without one, the
+	-- place's first SpawnLocation.
+	HOME_SPOT_NAME = "GoHomeSpot",
+	ARRIVE_HEIGHT = 4,
+}
+
+-- Where a stage's Go Home pad stands: on the floor of its box, EDGE_INSET
+-- (or its biome's GoHomeEdgeInset) in from the far (-Z) edge and SIDE_INSET in
+-- from the left (-X) one. The same on the server and every client.
+function AreasConfig.GoHomePadCFrame(areaName: string, boxCFrame: CFrame, boxSize: Vector3): CFrame
+	local goHome = AreasConfig.GO_HOME
+	local biomeName = AreasConfig.BiomeOf(areaName)
+	local edgeInset = goHome.EDGE_INSET
+	for _, biome in AreasConfig.Biomes do
+		if biome.Name == biomeName and biome.GoHomeEdgeInset then
+			edgeInset = biome.GoHomeEdgeInset
+		end
+	end
+	return boxCFrame * CFrame.new(-boxSize.X / 2 + goHome.SIDE_INSET, -boxSize.Y / 2, -boxSize.Z / 2 + edgeInset)
+end
 
 -- The NotUnlockedWall (Assets) each player sees across the entrance of every
 -- area they haven't unlocked: the front (+Z) side of the area's box, as wide

@@ -2,12 +2,12 @@
 	EncounterService
 
 	Area fights. A fight belongs to a party and an area: walking into an area
-	starts one for your party unless it already has one there, and it lives
-	while at least one party member is inside the area (AreaPresence). With
-	nobody left inside it ends with no reward, and the member who stepped out
-	last gets a toast every second until then (LEAVE_WARNING); when its last
-	wave is beaten it ends Cleared, and Cleared fires with everyone inside, for
-	the rewards.
+	starts one for your party unless it already has one there or has already
+	cleared that area on this run (AreaRunService). Walking out doesn't end
+	it: its enemies wait where they are, as hurt as they were, until someone
+	comes back. It ends Cleared when its last wave is beaten (Cleared fires
+	with everyone inside, for the rewards), or Reset when the party's run
+	resets, with every member back in the safe zone.
 
 	Enemies exist here only as data: position, health, knockback. The server
 	moves them (EnemyBrain) TICK_RATE times a second and sends their positions
@@ -29,6 +29,14 @@
 	take its Damage and Knockback; the enemy walks again after Recovery.
 	Only members standing in the area are attacked. Damage doesn't scale with
 	the party.
+
+	A boss can have Phases (EnemiesConfig): when its health first drops below
+	a phase's HealthBelow share, it calls off what it's doing and starts that
+	phase's attack (the Molten Colossus raising its volcano). An attack set
+	Invulnerable can't be hurt from its start to its end (a phase's cutscene).
+	A Persistent kind keeps going after the enemy walks on (Background): its
+	Step still runs, its hazards still hit and its Obstacles keep enemies out,
+	until the enemy dies.
 
 	Hits arrive batched from clients. WeaponValidator decides whether each
 	swing or shot could have happened, and how many hits it may still claim;
@@ -71,7 +79,6 @@ local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
-local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Modules
 local DamageMath = require(ReplicatedStorage.Shared.Combat.DamageMath)
@@ -80,10 +87,10 @@ local EnemyAttacks = require(ReplicatedStorage.Shared.Combat.EnemyAttacks)
 local EnemyBrain = require(ReplicatedStorage.Shared.Combat.EnemyBrain)
 local HazardJudge = require(ReplicatedStorage.Shared.Combat.Hazards.Judge)
 local Hazards = require(ReplicatedStorage.Shared.Combat.Hazards)
-local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 
 --//Services
 local AreaPresence = require(ServerScriptService.Server.Combat.AreaPresence)
+local AreaRunService = require(ServerScriptService.Server.Combat.AreaRunService)
 local KnockbackService = require(ServerScriptService.Server.Combat.KnockbackService)
 local PartyService = require(ServerScriptService.Server.Party.PartyService)
 local WeaponValidator = require(ServerScriptService.Server.Combat.WeaponValidator)
@@ -133,6 +140,17 @@ type Enemy = {
 	-- last of it landed.
 	Chill: number,
 	ChillAt: number,
+	-- The next of its Phases to start (1 first), and whether its health has
+	-- dropped below that one's HealthBelow (it starts on the next tick).
+	NextPhase: number,
+	PhaseDue: boolean,
+	-- Persistent attacks still running after it moved on, by StartAt.
+	Background: { [number]: ActiveAttack },
+	-- Its attacks' cooldowns and its AttackGap are multiplied by this (a
+	-- phase can lower it).
+	CooldownScale: number,
+	-- No new attack before this server time: its AttackGap after the last.
+	NextAttackAt: number,
 }
 
 type ActiveAttack = {
@@ -150,8 +168,9 @@ type ActiveAttack = {
 	-- Hits still to come (its Ticks, counting down), and when the next one is.
 	TicksLeft: number,
 	NextTickAt: number,
-	-- Players it has already knocked back, so later ticks only hurt them.
-	KnockedBack: { [Player]: true },
+	-- Players it has already knocked back, so later ticks only hurt them. A
+	-- hazard kind keys them by KnockGroup too (Hazards.KnockKeyOf).
+	KnockedBack: { [any]: true },
 	-- Called off (the enemy froze): its hazards stop hitting.
 	Cancelled: boolean?,
 	-- HazardJudge's own state (its trail, hits and waiting clear hits).
@@ -174,10 +193,6 @@ type Encounter = {
 	Scale: number,
 	-- Players this fight's state has been sent to.
 	Viewers: { [Player]: true },
-	-- While nobody stands in the area: the member counting down to the reset
-	-- (LEAVE_WARNING) and the last whole second they were told.
-	Leaver: Player?,
-	LeaverSeconds: number,
 }
 
 local EncounterService = {}
@@ -250,31 +265,39 @@ local function currentBoss(encounter: Encounter): string?
 	return wave and wave.Boss
 end
 
-local fill = TextTemplate.Fill
-
-local function leaveWarning(encounter: Encounter, textKey: string, seconds: number?): string
-	return fill(EncounterConfig.LEAVE_WARNING[textKey], {
-		area = encounter.Area.Config.DisplayName,
-		seconds = seconds,
-	})
-end
-
 ------------------------------------------------------------------------
 -- What clients are sent
 ------------------------------------------------------------------------
 
 local function describeEnemy(enemy: Enemy)
+	-- Its running Persistent attacks, so a late viewer sees them too (later
+	-- updates reach them as they come), and one it's still in the middle of.
+	-- A kind's Recap is what has already happened that they still need.
+	local now = serverNow()
+	local function running(attack: ActiveAttack)
+		local recap = if attack.Kind.Recap then attack.Kind.Recap(attack, now) else nil
+		return { Name = attack.Name, StartAt = attack.StartAt, LandsAt = attack.LandsAt, Plan = attack.Plan, Recap = recap }
+	end
+	local background = {}
+	for _, attack in enemy.Background do
+		table.insert(background, running(attack))
+	end
+	local current = enemy.Attack
+	local persistent = if current and current.Kind.Persistent and not current.Cancelled then running(current) else nil
 	return {
 		Id = enemy.Id,
 		Type = enemy.Type,
 		X = enemy.Position.X,
 		Z = enemy.Position.Z,
 		SpawnAt = enemy.SpawnAt,
+		HittableAt = enemy.HittableAt,
 		Health = enemy.Health,
 		MaxHealth = enemy.MaxHealth,
 		IsBoss = enemy.IsBoss,
 		FrozenUntil = if enemy.Frozen then enemy.FrozenUntil else nil,
 		FrozenBy = if enemy.Frozen then enemy.FrozenBy else nil,
+		Background = if #background > 0 then background else nil,
+		Persistent = persistent,
 	}
 end
 
@@ -355,11 +378,10 @@ local function endEncounter(encounter: Encounter, reason: string)
 	table.clear(encounter.Viewers)
 
 	if reason == "Cleared" then
+		-- The run first, so the area already counts as cleared (and the next
+		-- one as open) for whatever the rewards do.
+		AreaRunService.MarkCleared(encounter.PartyId, encounter.Area.Name)
 		EncounterService.Cleared:Fire(encounter.Area.Name, inside)
-	end
-	local leaver = encounter.Leaver
-	if reason == "Abandoned" and leaver and leaver.Parent == Players then
-		Notify.Send(leaver, EncounterConfig.LEAVE_WARNING.RESET_KIND, leaveWarning(encounter, "RESET_TEXT"))
 	end
 end
 
@@ -376,24 +398,43 @@ local function newEncounter(partyId: number, area: AreaPresence.Area): Encounter
 		Alive = 0,
 		Scale = 1,
 		Viewers = {},
-		Leaver = nil,
-		LeaverSeconds = 0,
 	}
 	encounter.Scale = scaleFor(#membersInside(encounter))
 	encounters[encounter.Id] = encounter
 	return encounter
 end
 
-local function startEncounter(partyId: number, areaName: string)
-	local area = AreaPresence.GetArea(areaName)
-	if not area or partyEncounter(partyId, areaName) then
+-- Back to full health for everyone alive in the area as its fight starts
+-- (EncounterConfig.FULL_HEAL_ON_START).
+local function healMembersInside(encounter: Encounter)
+	if not EncounterConfig.FULL_HEAL_ON_START then
 		return
 	end
-	newEncounter(partyId, area)
+	for _, member in membersInside(encounter) do
+		local character = member.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health > 0 then
+			humanoid.Health = humanoid.MaxHealth
+		end
+	end
+end
+
+-- `heal` only when a player walked in: a fight restarted by a party change
+-- (leaving mid-boss) mustn't hand out a free full heal.
+local function startEncounter(partyId: number, areaName: string, heal: boolean?)
+	local area = AreaPresence.GetArea(areaName)
+	if not area or partyEncounter(partyId, areaName) or AreaRunService.IsCleared(partyId, areaName) then
+		return
+	end
+	local encounter = newEncounter(partyId, area)
+	if heal then
+		healMembersInside(encounter)
+	end
 	reconcileMembers(partyId)
 end
 
--- Starts a fight where the player is standing, if their party has none there.
+-- Starts a fight where the player is standing, if their party has none there
+-- and hasn't cleared it on this run.
 local function startWhereStanding(player: Player)
 	local party = PartyService.GetParty(player)
 	local areaName = AreaPresence.GetStandingArea(player)
@@ -474,6 +515,11 @@ local function spawnEnemies(encounter: Encounter, types: { string }, isBoss: boo
 			FrozenUntil = 0,
 			Chill = 0,
 			ChillAt = 0,
+			NextPhase = 1,
+			PhaseDue = false,
+			Background = {},
+			CooldownScale = 1,
+			NextAttackAt = 0,
 		}
 		encounter.Enemies[enemy.Id] = enemy
 		enemies[enemy.Id] = enemy
@@ -571,31 +617,6 @@ local function sendSnapshot(encounter: Encounter, moving: { Enemy })
 	end
 end
 
--- While every member inside has stepped out, the one who counts as inside the
--- longest is warned as they step out and every second until the reset. Anyone
--- walking back in stops it.
-local function warnLeaver(encounter: Encounter, inside: { Player })
-	local leaver, longest = nil, -math.huge
-	for _, member in inside do
-		local graceLeft = AreaPresence.GetGraceLeft(member, encounter.Area.Name)
-		if not graceLeft then
-			-- Standing in the area.
-			encounter.Leaver = nil
-			return
-		end
-		if graceLeft > longest then
-			leaver, longest = member, graceLeft
-		end
-	end
-
-	local seconds = math.max(1, math.ceil(longest))
-	if leaver == encounter.Leaver and seconds == encounter.LeaverSeconds then
-		return
-	end
-	encounter.Leaver, encounter.LeaverSeconds = leaver, seconds
-	Notify.Send(leaver, EncounterConfig.LEAVE_WARNING.COUNTDOWN_KIND, leaveWarning(encounter, "COUNTDOWN_TEXT", seconds))
-end
-
 -- One hit of the attack: its first at LandsAt, then one per tick. The
 -- cooldown counts from the last.
 local function landAttack(enemy: Enemy, attack: ActiveAttack, context)
@@ -603,7 +624,7 @@ local function landAttack(enemy: Enemy, attack: ActiveAttack, context)
 	attack.TicksLeft -= 1
 	attack.NextTickAt += attack.Config.TickInterval or 0
 	local config = attack.Config
-	enemy.AttackReadyAt[attack.Name] = context.Now + config.Cooldown
+	enemy.AttackReadyAt[attack.Name] = context.Now + config.Cooldown * enemy.CooldownScale
 
 	-- A kind with hazards hits through HazardJudge instead; its ticks only
 	-- time the attack and its cooldown.
@@ -627,7 +648,8 @@ end
 
 -- A hazard hit on `player` (HazardJudge): the damage, and for a hit the
 -- server judged itself, the throw their client still owes (a hit their
--- client judged was thrown there already). Knockback lands once per attack.
+-- client judged was thrown there already). Knockback lands once per attack,
+-- or once per KnockGroup for hazards that have one.
 local function applyHazardHit(enemy: Enemy, attack: ActiveAttack, player: Player, hazard: Hazards.Hazard, byServer: boolean)
 	local root = livingRoot(player)
 	local humanoid = root and (root.Parent :: Model):FindFirstChildOfClass("Humanoid")
@@ -636,12 +658,17 @@ local function applyHazardHit(enemy: Enemy, attack: ActiveAttack, player: Player
 	end
 	humanoid:TakeDamage(hazard.Damage)
 	local knockback = attack.Config.Knockback
-	if knockback and not attack.KnockedBack[player] then
-		attack.KnockedBack[player] = true
+	local knockKey = Hazards.KnockKeyOf(hazard)
+	local thrownKey = `{player.UserId}/{knockKey}`
+	if knockback and Hazards.Throws(hazard) and not attack.KnockedBack[thrownKey] then
+		attack.KnockedBack[thrownKey] = true
 		if byServer then
+			-- A pulling Knockback sends how far short of the point to stop, which
+			-- tells the client to pull rather than throw.
 			local from = Hazards.KnockFrom(hazard, root.Position, serverNow() - EncounterConfig.INTERPOLATION_DELAY)
+			local stopShort = if knockback.Pull then knockback.StopShort else nil
 			remote(RemoteConfig.Combat.Knockback.Name)
-				:FireClient(player, enemy.Encounter.Id, enemy.Id, attack.StartAt, from.X, from.Z, knockback.Force, knockback.Up, knockback.Stun)
+				:FireClient(player, enemy.Encounter.Id, enemy.Id, attack.StartAt, from.X, from.Z, knockback.Force, knockback.Up, knockback.Stun, stopShort, knockKey)
 		end
 	end
 end
@@ -654,7 +681,9 @@ local function judgeHazards(enemy: Enemy, targets: { Target }, now: number)
 		return
 	end
 	for startAt, attack in open do
-		if attack.Cancelled or now > HazardJudge.OpenUntil(enemy, attack) then
+		-- A Persistent attack running on stays open for as long as the enemy lives.
+		local running = enemy.Background[startAt] == attack
+		if attack.Cancelled or (not running and now > HazardJudge.OpenUntil(enemy, attack)) then
 			open[startAt] = nil
 		else
 			HazardJudge.Tick(enemy, attack, targets, now, applyHazardHit)
@@ -693,7 +722,9 @@ local function chooseAttack(enemy: Enemy, context): { Name: string, Plan: any }?
 	return options[#options]
 end
 
-local function startAttack(encounter: Encounter, enemy: Enemy, name: string, plan: any, now: number)
+-- `cutOff`: it called off what came before (a phase), whose hazards stop;
+-- viewers are told, so they stop showing and judging them too.
+local function startAttack(encounter: Encounter, enemy: Enemy, name: string, plan: any, now: number, cutOff: boolean?)
 	local config = (enemy.Config.Attacks :: { [string]: EnemiesConfig.Attack })[name]
 	local landsAt = now + config.Windup
 	enemy.Attack = {
@@ -703,7 +734,7 @@ local function startAttack(encounter: Encounter, enemy: Enemy, name: string, pla
 		Plan = plan,
 		StartAt = now,
 		LandsAt = landsAt,
-		EndsAt = landsAt + math.max(config.Recovery or 0, EnemiesConfig.HitWindow(config)),
+		EndsAt = EnemiesConfig.AttackEnd(config, landsAt),
 		Landed = false,
 		TicksLeft = config.Ticks or 1,
 		NextTickAt = landsAt,
@@ -713,20 +744,96 @@ local function startAttack(encounter: Encounter, enemy: Enemy, name: string, pla
 		enemy.OpenAttacks = enemy.OpenAttacks or {}
 		;(enemy.OpenAttacks :: { [number]: ActiveAttack })[now] = enemy.Attack :: ActiveAttack
 	end
+	-- Clients work out the same from its config (EncounterContext).
+	if config.Invulnerable then
+		enemy.HittableAt = math.max(enemy.HittableAt, enemy.Attack.EndsAt)
+	end
 	enemy.Rooted = true
-	fireViewers(encounter, RemoteConfig.Combat.EnemyAttack.Name, encounter.Id, enemy.Id, name, now, landsAt, plan)
+	fireViewers(encounter, RemoteConfig.Combat.EnemyAttack.Name, encounter.Id, enemy.Id, name, now, landsAt, plan, cutOff == true)
+end
+
+-- Starts the enemy's next phase once its health has dropped below it
+-- (PhaseDue): what it was doing is called off and the phase's attack starts.
+-- Not while a phase's own attack is running, nor before the phase's kind has
+-- a plan (it tries again next tick). True if it started.
+local function startPhase(encounter: Encounter, enemy: Enemy, context): boolean
+	local current = enemy.Attack
+	if current and current.Config.Invulnerable then
+		return false
+	end
+	local phase = (enemy.Config.Phases :: { EnemiesConfig.Phase })[enemy.NextPhase]
+	local config = (enemy.Config.Attacks :: { [string]: EnemiesConfig.Attack })[phase.Attack]
+	local plan = EnemyAttacks[config.Kind].Plan(enemy, config, context)
+	if not plan then
+		return false
+	end
+	-- What it was doing, and what finished attacks left still hurting (a
+	-- burning crack), stop: players are about to be held still to watch.
+	-- Persistent attacks running on (a volcano) carry on. Clients are told
+	-- (cutOff) and stop them too.
+	for startAt, attack in enemy.OpenAttacks or {} do
+		if enemy.Background[startAt] ~= attack then
+			attack.Cancelled = true
+		end
+	end
+	if current then
+		current.Cancelled = true
+		enemy.Attack = nil
+	end
+	enemy.NextPhase += 1
+	enemy.PhaseDue = false
+	if phase.CooldownScale then
+		enemy.CooldownScale = phase.CooldownScale
+	end
+	startAttack(encounter, enemy, phase.Attack, plan, context.Now, true)
+	return true
+end
+
+-- Whether the enemy's health has dropped below its next phase (it starts on
+-- the next tick, startPhase).
+local function checkPhase(enemy: Enemy)
+	local phases = enemy.Config.Phases
+	local phase = phases and phases[enemy.NextPhase]
+	if phase and enemy.Alive and enemy.Health <= enemy.MaxHealth * phase.HealthBelow then
+		enemy.PhaseDue = true
+	end
+end
+
+-- The attack's Step for this tick, and anything it decided goes to every
+-- viewer (EnemyAttackUpdate), for the attack that started at its StartAt.
+local function stepAttack(encounter: Encounter, enemy: Enemy, attack: ActiveAttack, context)
+	if not attack.Kind.Step then
+		return
+	end
+	local update = attack.Kind.Step(enemy, attack, context.Now, context)
+	if update ~= nil then
+		fireViewers(encounter, RemoteConfig.Combat.EnemyAttackUpdate.Name, encounter.Id, enemy.Id, attack.StartAt, update)
+	end
 end
 
 -- Moves every attack along: its kind's Step until it ends, each hit (or tick)
 -- when it's due, and the end after Recovery. An enemy not attacking starts
--- one if it can.
+-- one if it can, its next phase first. Persistent attacks it has moved on
+-- from keep stepping, even while it's frozen.
 local function tickAttacks(encounter: Encounter, moving: { Enemy }, context)
 	for _, enemy in moving do
-		if not enemy.Alive or enemy.Frozen or not enemy.Config.Attacks then
+		if not enemy.Alive or not enemy.Config.Attacks then
+			continue
+		end
+		for _, background in enemy.Background do
+			stepAttack(encounter, enemy, background, context)
+		end
+		if enemy.Frozen then
+			continue
+		end
+		if enemy.PhaseDue and startPhase(encounter, enemy, context) then
 			continue
 		end
 		local attack = enemy.Attack
 		if not attack then
+			if context.Now < enemy.NextAttackAt then
+				continue
+			end
 			local option = chooseAttack(enemy, context)
 			if option then
 				startAttack(encounter, enemy, option.Name, option.Plan, context.Now)
@@ -734,14 +841,7 @@ local function tickAttacks(encounter: Encounter, moving: { Enemy }, context)
 			continue
 		end
 
-		if attack.Kind.Step then
-			-- What it decides as it goes (where the next throw lands...) goes
-			-- to every viewer, for the attack that started at StartAt.
-			local update = attack.Kind.Step(enemy, attack, context.Now, context)
-			if update ~= nil then
-				fireViewers(encounter, RemoteConfig.Combat.EnemyAttackUpdate.Name, encounter.Id, enemy.Id, attack.StartAt, update)
-			end
-		end
+		stepAttack(encounter, enemy, attack, context)
 		-- Ticks shorter than the server's own tick can be due together.
 		while attack.TicksLeft > 0 and context.Now >= attack.NextTickAt do
 			landAttack(enemy, attack, context)
@@ -749,6 +849,10 @@ local function tickAttacks(encounter: Encounter, moving: { Enemy }, context)
 		if attack.TicksLeft == 0 and context.Now >= attack.EndsAt then
 			enemy.Attack = nil
 			enemy.Rooted = false
+			enemy.NextAttackAt = context.Now + (enemy.Config.AttackGap or 0) * enemy.CooldownScale
+			if attack.Kind.Persistent then
+				enemy.Background[attack.StartAt] = attack
+			end
 		end
 	end
 	-- After the Steps, so a hazard that follows the enemy is placed where it
@@ -761,12 +865,15 @@ local function tickAttacks(encounter: Encounter, moving: { Enemy }, context)
 end
 
 local function tickEncounter(encounter: Encounter, dt: number)
-	local inside = membersInside(encounter)
-	if #inside == 0 then
-		endEncounter(encounter, "Abandoned")
+	-- Its party is gone (disbanded with nobody inside, or everyone left the
+	-- server): nobody is left to come back to it.
+	if not PartyService.GetById(encounter.PartyId) then
+		endEncounter(encounter, "Removed")
 		return
 	end
-	warnLeaver(encounter, inside)
+	-- With nobody inside the fight waits: the enemies have no one to chase and
+	-- keep their health until someone walks back in, or the run resets.
+	local inside = membersInside(encounter)
 	local scale = scaleFor(#inside)
 	if scale ~= encounter.Scale then
 		rescale(encounter, scale)
@@ -801,11 +908,25 @@ local function tickEncounter(encounter: Encounter, dt: number)
 		end
 	end
 
+	-- What running Persistent attacks leave standing (a volcano), which
+	-- enemies walk around.
+	local obstacles = {}
+	for _, enemy in encounter.Enemies do
+		for _, attack in enemy.Background do
+			if attack.Kind.Obstacles then
+				for _, obstacle in attack.Kind.Obstacles(attack) do
+					table.insert(obstacles, obstacle)
+				end
+			end
+		end
+	end
+
 	local area = encounter.Area
 	local bounds = {
 		CFrame = area.CFrame,
 		Size = area.Size,
 		Margin = EncounterConfig.SPAWN_EDGE_MARGIN / 2,
+		Obstacles = obstacles,
 	}
 	EnemyBrain.Step(moving, targetPositions, dt, bounds)
 	tickAttacks(encounter, moving, { Now = now, Targets = targets, Bounds = bounds })
@@ -979,6 +1100,7 @@ local function onHits(player: Player, records: any)
 				kill(enemy)
 			else
 				chill(enemy, shot.WeaponId, damage, now)
+				checkPhase(enemy)
 			end
 			changes[encounter] = changes[encounter] or {}
 			table.insert(changes[encounter], {
@@ -1027,6 +1149,20 @@ local function merge(source: Encounter, target: Encounter)
 	end
 end
 
+-- The attack's own state for a copied enemy, not the original's: every table
+-- the attack or its kind keeps (KnockedBack, Spin's trail and hit times...)
+-- is copied, so the two never write into one. Config, Kind and Plan are only
+-- read.
+local function copyAttack(attack: ActiveAttack): ActiveAttack
+	local own = table.clone(attack)
+	for key, value in attack do
+		if typeof(value) == "table" and key ~= "Config" and key ~= "Kind" and key ~= "Plan" then
+			own[key] = table.clone(value)
+		end
+	end
+	return own
+end
+
 -- A copy of the fight for another party, with its own enemy ids.
 local function copy(encounter: Encounter, partyId: number)
 	local clone = newEncounter(partyId, encounter.Area)
@@ -1038,24 +1174,24 @@ local function copy(encounter: Encounter, partyId: number)
 		nextEnemyId += 1
 		local duplicate = table.clone(enemy)
 		duplicate.Id = nextEnemyId
-		-- Its own attack state, not the original's: every table the attack or
-		-- its kind keeps (KnockedBack, Spin's trail and hit times...) is
-		-- copied, so the two never write into one. Config, Kind and Plan are
-		-- only read.
-		local attack = enemy.Attack
-		if attack then
-			local own = table.clone(attack)
-			for key, value in attack do
-				if typeof(value) == "table" and key ~= "Config" and key ~= "Kind" and key ~= "Plan" then
-					own[key] = table.clone(value)
-				end
-			end
-			duplicate.Attack = own
+		if enemy.Attack then
+			duplicate.Attack = copyAttack(enemy.Attack)
+		end
+		duplicate.Background = {}
+		for startAt, attack in enemy.Background do
+			duplicate.Background[startAt] = copyAttack(attack)
 		end
 		-- Late reports stay with the original; the copy judges only its own.
-		duplicate.OpenAttacks = if duplicate.Attack and duplicate.Attack.Kind.Hazards
-			then { [duplicate.Attack.StartAt] = duplicate.Attack }
-			else nil
+		local open = {}
+		for startAt, attack in duplicate.Background do
+			if attack.Kind.Hazards then
+				open[startAt] = attack
+			end
+		end
+		if duplicate.Attack and duplicate.Attack.Kind.Hazards then
+			open[duplicate.Attack.StartAt] = duplicate.Attack
+		end
+		duplicate.OpenAttacks = if next(open) then open else nil
 		duplicate.AttackReadyAt = table.clone(enemy.AttackReadyAt)
 		duplicate.Encounter = clone
 		clone.Enemies[duplicate.Id] = duplicate
@@ -1085,6 +1221,13 @@ local function onMemberJoined(_player: Player, party, oldParty)
 			table.insert(retired, encounter)
 		else
 			encounter.PartyId = party.Id
+		end
+	end
+	-- The joined runs are one now (AreaRunService): a fight in an area either
+	-- side had already cleared has nothing left to win.
+	for _, encounter in encountersOf(party.Id) do
+		if AreaRunService.IsCleared(party.Id, encounter.Area.Name) then
+			endEncounter(encounter, "Removed")
 		end
 	end
 
@@ -1121,7 +1264,7 @@ local function onDisbanded(oldParty, members: { Player }, newParties)
 				table.insert(inside, member)
 			end
 		end
-		-- Nobody inside: the old party id is gone, so the next tick ends it.
+		-- Nobody inside: the old party is gone, so the next tick ends it.
 		if #inside > 0 then
 			encounter.PartyId = newParties[inside[1]].Id
 			for i = 2, #inside do
@@ -1188,7 +1331,14 @@ function EncounterService.Start()
 	AreaPresence.Entered:Connect(function(player: Player, areaName: string)
 		local party = PartyService.GetParty(player)
 		if party then
-			startEncounter(party.Id, areaName)
+			startEncounter(party.Id, areaName, true)
+		end
+	end)
+
+	-- The run is over: every fight it left waiting ends with it.
+	AreaRunService.Reset:Connect(function(partyId: number)
+		for _, encounter in encountersOf(partyId) do
+			endEncounter(encounter, "Reset")
 		end
 	end)
 

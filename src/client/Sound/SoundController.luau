@@ -12,6 +12,7 @@ local SoundService = game:GetService("SoundService")
 
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local SoundUtils = require(ReplicatedStorage.Shared.Packages.SoundUtils)
 
 local SoundController = {}
 
@@ -26,8 +27,10 @@ function SoundController.GetVolume(): number
 end
 
 -- A sound under SoundService.SFX by name or "Folder/Name" path, or a table
--- that also starts it StartAt seconds in.
-export type SoundSpec = string | { Path: string, StartAt: number? }
+-- that also starts it StartAt seconds in, and stops it after Duration
+-- seconds, fading out over FadeOut (for a long or looped sound used for a
+-- moment: a few seconds of a three-minute sea track).
+export type SoundSpec = string | { Path: string, StartAt: number?, Duration: number?, FadeOut: number? }
 
 local warnedMissing: { [string]: true } = {}
 
@@ -50,11 +53,12 @@ end
 -- playing clone (nil when there was nothing to play) for callers that want to
 -- watch or stop it.
 function SoundController.PlayLocalSound(source: Sound | SoundSpec | nil): Sound?
-	local sourceSound: Sound?, startAt: number? = nil, nil
+	local sourceSound: Sound?, startAt: number?, duration: number?, fadeOut: number? = nil, nil, nil, nil
 	if type(source) == "string" then
 		sourceSound = findSound(source)
 	elseif type(source) == "table" then
 		sourceSound, startAt = findSound(source.Path), source.StartAt
+		duration, fadeOut = source.Duration, source.FadeOut
 	else
 		sourceSound = source
 	end
@@ -73,6 +77,9 @@ function SoundController.PlayLocalSound(source: Sound | SoundSpec | nil): Sound?
 	sound.Ended:Once(function()
 		sound:Destroy()
 	end)
+	if duration then
+		task.delay(duration, SoundUtils.FadeOut, sound, fadeOut or 0)
+	end
 	return sound
 end
 

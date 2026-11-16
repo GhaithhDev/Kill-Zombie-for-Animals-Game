@@ -25,7 +25,10 @@ CutsceneConfig.ReviewSpeed = 1 -- Studio only: multiplies every shot's length, t
 CutsceneConfig.Attribute = "CutscenePlaying"
 
 CutsceneConfig.Stage = {
-	Origin = Vector3.new(0, 2.14, -2450),
+	-- The middle of Workspace.Map.CutsceneStage.CherryBlossom: a full-size copy
+	-- of Cherry Blossom off to the side of the map (tools/AreaStages.luau), as
+	-- it was before the areas shrank. The shots use its whole width.
+	Origin = Vector3.new(-1200, 2.14, -2450),
 	FolderName = "CutsceneSet",
 	StreamTimeout = 10,
 }
@@ -451,7 +454,8 @@ end
 ------------------------------------------------------------------------
 -- The rest of the cast and props
 ------------------------------------------------------------------------
-CutsceneConfig.Stage.CrashOrigin = Vector3.new(-1.56, 2.14, -117)
+-- The middle of Green Fields I, where the hero lands back at the start.
+CutsceneConfig.Stage.CrashOrigin = Vector3.new(-1.56, 2.14, -104.7)
 
 -- Studio only: begin at this scene (Problem, Hero, Humiliation, Upgrade, Revenge,
 -- Rescue, Giant, BackToZero). nil plays from the start.
@@ -597,7 +601,7 @@ CutsceneConfig.Sounds.Sparkle = { Sfx = "Sparkle", Volume = 0.7 }
 CutsceneConfig.Sounds.CashRegister = { Sfx = "CashRegister", Volume = 0.7 }
 CutsceneConfig.Sounds.MinigunWindup = { Sfx = "Firearms/Minigun/MinigunWindup", Volume = 0.8 }
 CutsceneConfig.Sounds.MinigunFire = { Sfx = "Firearms/Minigun/MinigunShoot", Volume = 0.8, Pitch = 0.55, Looped = true }
-CutsceneConfig.Sounds.Blast = { Sfx = "EggExplosion", Volume = 0.7 }
+CutsceneConfig.Sounds.Blast = { Sfx = "Explosion", Volume = 0.7 }
 CutsceneConfig.Sounds.Latch = { Sfx = "CageLatch", Volume = 0.8 }
 CutsceneConfig.Sounds.HappyPop = { Sfx = "Confetti", Volume = 0.7 }
 CutsceneConfig.Sounds.GiantStomp = { Sfx = "Boss Stomp", Volume = 0.9 }

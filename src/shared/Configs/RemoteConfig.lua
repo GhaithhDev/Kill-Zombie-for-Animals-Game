@@ -109,7 +109,7 @@ return {
 		EncounterSync = { Name = "CombatEncounterSync", Type = "Event" },
 		-- Server to party members (encounterId, { Wave, Phase }).
 		EncounterPhase = { Name = "CombatEncounterPhase", Type = "Event" },
-		-- Server to party members (encounterId, reason): "Cleared", "Abandoned"
+		-- Server to party members (encounterId, reason): "Cleared", "Reset" (the run ended)
 		-- or "Removed" (no longer this player's party's fight).
 		EncounterEnded = { Name = "CombatEncounterEnded", Type = "Event" },
 		-- Server to party members (encounterId, enemies): each
@@ -149,6 +149,21 @@ return {
 		CycleWeapon = { Name = "CombatCycleWeapon", Type = "Event" },
 	},
 
+	Affordability = {
+		-- Server to client (key, id): a Cash gain just made `id`, the best
+		-- thing feature `key` sells, affordable - the new-item popup.
+		NewAffordable = { Name = "NewAffordable", Type = "Event" },
+	},
+
+	-- The player's saved settings (SettingsService).
+	Settings = {
+		-- Server to client (settings): the player's saved settings, on join
+		-- (only the ones they've changed; the rest are SettingsConfig defaults).
+		Sync = { Name = "SettingsSync", Type = "Event" },
+		-- Client to server (key, value): save one setting (SettingsConfig.Items).
+		Set = { Name = "SettingsSet", Type = "Event" },
+	},
+
 	-- The weapon ladder (WeaponService).
 	Weapons = {
 		-- Client to server (weaponId) -> (ok, reason?): buy a weapon not yet
@@ -185,15 +200,23 @@ return {
 		Dropped = { Name = "CagesDropped", Type = "Event" },
 		-- Client to server (id, index): the cage they opened.
 		Pick = { Name = "CagesPick", Type = "Event" },
+		-- Server to client (id): those cages were opened for the player (the
+		-- run ended with them unopened); take them down.
+		Removed = { Name = "CagesRemoved", Type = "Event" },
 	},
 
 	Areas = {
-		-- Server to client ({ { Area, CFrame, Size } }): the box of every area
-		-- that can be locked, sent on join so walls can go up before data loads.
-		Walls = { Name = "AreasWalls", Type = "Event" },
-		-- Server to client (areaNames: { string }, isNew: boolean): areas the
-		-- player has unlocked; isNew for one just won, whose wall sinks.
-		Unlocked = { Name = "AreasUnlocked", Type = "Event" },
+		-- Server to client ({ { Area, CFrame, Size } }): the box of every area,
+		-- sent on join so walls can go up at once (AreaRunClient).
+		Boxes = { Name = "AreasBoxes", Type = "Event" },
+		-- Server to client (cleared: { string }, justCleared: string?): every
+		-- area the player's party has cleared on this run, sent whenever that
+		-- changes (a clear, a reset, a party change). justCleared is the one
+		-- cleared just now, whose wall sinks and whose pad rises with a show.
+		Run = { Name = "AreasRun", Type = "Event" },
+		-- Client to server (areaName): the player stepped on that cleared
+		-- area's Go Home pad and asks to be taken to the safe zone.
+		GoHome = { Name = "AreasGoHome", Type = "Event" },
 	},
 
 	WorldBoss = {

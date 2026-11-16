@@ -302,6 +302,11 @@ EnemyAttacksConfig.Kinds.Charge = {
 	DustColor = Color3.fromRGB(95, 110, 60),
 	TrailParticles = 6,
 	TrailInterval = 0.05,
+	-- With more than one of the attack's Dashes: seconds before a charge ends
+	-- that the server picks the next one, so it reaches clients before its
+	-- strip shows. At least one server tick (0.1), under DashTime. Each
+	-- charge it turns from ends with SkidSound (default its SnapSound).
+	AimAhead = 0.3,
 }
 
 EnemyAttacksConfig.Kinds.MudBomb = {
@@ -379,6 +384,20 @@ EnemyAttacksConfig.Kinds.Quake = {
 	-- SlamDebris at its feet on the slam, thrown up at about DebrisSpeed and
 	-- out at DebrisSpread studs a second, fading over DebrisLife seconds.
 	DebrisAssets = { "SlamDebris_Small", "SlamDebris_Medium", "SlamDebris_Large" },
+	-- The chunks' size against the assets'.
+	DebrisScale = 1,
+	-- A whirlpool (the attack sets PullRadius): SwirlSegments SwirlAssets
+	-- (from the attack's folder) turn SwirlSpin radians a second round it,
+	-- SwirlLift studs above the ground, tightening to SwirlEndShare of the
+	-- radius by the slam, with SwirlSound as it opens. The pull stops
+	-- PullStopShort studs from the middle.
+	SwirlAsset = "FoamStrip",
+	SwirlSegments = 10,
+	SwirlSpin = 2.2,
+	SwirlLift = 0.4,
+	SwirlEndShare = 0.25,
+	SwirlSound = "Whoosh",
+	PullStopShort = 6,
 	DebrisPerBurst = 3,
 	DebrisInterval = 0.08,
 	SlamDebris = 6,
@@ -400,6 +419,659 @@ EnemyAttacksConfig.Kinds.Quake = {
 	ImpactRange = 70,
 	DustColor = Color3.fromRGB(95, 80, 50),
 	DustParticles = 45,
+}
+
+-- The Pharaoh Mummy's shoulders (Common/Arms): "UpperArm_R"/"UpperArm_L"
+-- swing forward about X, the same way for both, like the Swampjaw's. Its
+-- Bandage Lash moves only the right one.
+local PHARAOH_ARMS = { Joints = { "UpperArm_R", "UpperArm_L" }, Forward = Vector3.xAxis, Side = Vector3.zAxis, Mirror = false }
+local PHARAOH_RIGHT_ARM = { Joints = { "UpperArm_R" }, Forward = Vector3.xAxis, Side = Vector3.zAxis, Mirror = false }
+
+EnemyAttacksConfig.Kinds.Eruption = {
+	-- Arms (Common/Arms, ArmRig) go RaisedForward degrees overhead over
+	-- RaiseTime while it tips RearLean back; over SlamTime, ending at the
+	-- attack's Windup, they drive down to SlamForward as it tips SlamLean
+	-- forward and drops SlamDrop studs. It holds through its waves plus
+	-- HoldTime, then straightens up over SettleTime.
+	ArmRig = PHARAOH_ARMS,
+	RaisedForward = 160,
+	SlamForward = 35,
+	RearLean = 10,
+	SlamLean = 18,
+	SlamDrop = 2,
+	RaiseTime = 0.5,
+	SlamTime = 0.15,
+	HoldTime = 0.3,
+	SettleTime = 0.5,
+	-- Seconds before its wave each slice lights up and fills (under the
+	-- attack's Windup, so the first wave is warned too).
+	TelegraphTime = 0.9,
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.8,
+	TelegraphFillTransparency = 0.55,
+	-- The spikes, from Shared.Assets.BossAttacks.<the attack's AssetFolder>,
+	-- at SpikeScale of the asset's size (give or take SpikeScaleJitter),
+	-- sunk SpikeSink studs. They spread from SpikeInnerRadius studs out to the
+	-- attack's Radius, kept SliceMargin of a slice's width inside its edges
+	-- (0.2 = a fifth), so each slice reads clearly. Each bursts up over
+	-- RiseTime, stands SpikeHold seconds and sinks away over SinkTime.
+	SpikeAsset = "SandEruptionCluster",
+	SpikeScale = 0.55,
+	SpikeScaleJitter = 0.15,
+	SpikeSink = 0.8,
+	SpikeInnerRadius = 6,
+	SliceMargin = 0.2,
+	RiseTime = 0.2,
+	SpikeHold = 0.8,
+	SinkTime = 0.45,
+	-- Each spike throws SpikeDustParticles of sand; each wave plays its
+	-- landing (sound under SoundService.SFX, a shake fading to nothing at
+	-- ImpactRange, DustParticles) at the spike nearest the local player.
+	DustColor = Color3.fromRGB(214, 180, 120),
+	SpikeDustParticles = 8,
+	DustParticles = 20,
+	LandSound = "PharaohMummy/SandEruption",
+	LandShake = 0.6,
+	ImpactRange = 60,
+}
+
+EnemyAttacksConfig.Kinds.Lash = {
+	-- The bandage (a strip with bones, Common/BoneStrip) and the knot on its
+	-- tip, from Shared.Assets.BossAttacks.<the attack's AssetFolder>. The
+	-- tip is drawn at TipScale of its size, turned by TipTurn from the
+	-- bandage's end (-Z along the bandage toward the tip).
+	StripAsset = "Bandage",
+	TipAsset = "BandageSnareTip",
+	TipScale = 0.3,
+	TipTurn = CFrame.Angles(0, math.rad(90), 0),
+	-- It leaves from the lower end of this part of the boss's model, and the
+	-- tip drops to AimHeight studs above the ground by full reach.
+	HandPart = "Hand_R",
+	AimHeight = 3,
+	-- Rolled up in the hand: CoilRadius studs round, each turn CoilGrowth
+	-- studs wider per stud of bandage. CoilSpare is the least bandage kept
+	-- rolled up, in studs, past the reach and the wrap.
+	CoilRadius = 0.6,
+	CoilGrowth = 0.01,
+	CoilSpare = 1,
+	-- While it flies the bandage ripples RippleAmplitude studs, RippleWaves
+	-- radians of wave a stud, travelling at RippleSpeed; the ripple dies
+	-- over RippleFade seconds once it's out.
+	RippleAmplitude = 0.9,
+	RippleWaves = 0.9,
+	RippleSpeed = 30,
+	RippleFade = 0.15,
+	-- Nobody caught: it hangs out OutHoldTime seconds, then reels back over
+	-- RetractTime.
+	OutHoldTime = 0.25,
+	RetractTime = 0.3,
+	-- Someone caught: the bandage glides onto them over CatchGlide seconds
+	-- and coils WrapLength studs of itself round them over WrapTime, a
+	-- spiral WrapPadding studs out from their root, starting WrapTop studs
+	-- above it and dropping WrapPitch studs per stud of bandage. It lets go
+	-- WrapHold seconds after the catch and reels back over RetractTime.
+	CatchGlide = 0.1,
+	WrapLength = 9,
+	WrapTime = 0.3,
+	WrapPadding = 0.7,
+	WrapTop = 1.2,
+	WrapPitch = 0.14,
+	WrapHold = 0.9,
+	-- The right arm by hand (Common/Arms, ArmRig), degrees forward from
+	-- hanging: pulled back through the wind-up, flung forward over ThrowTime
+	-- as it leaves, yanked back over YankTime when it catches someone.
+	ArmRig = PHARAOH_RIGHT_ARM,
+	PullbackForward = -35,
+	ThrowForward = 95,
+	ThrowTime = 0.12,
+	YankForward = 20,
+	YankTime = 0.25,
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.75,
+	TelegraphFillTransparency = 0.5,
+	-- Sounds under SoundService.SFX for party members within ImpactRange
+	-- studs: as it winds up, the crack as it leaves, and the catch (with a
+	-- CatchShake for the caught player).
+	WindupSound = "PharaohMummy/LashWindup",
+	CrackSound = "PharaohMummy/LashCrack",
+	CatchSound = "PharaohMummy/LashCatch",
+	CatchShake = 0.5,
+	ImpactRange = 70,
+}
+
+EnemyAttacksConfig.Kinds.DropRain = {
+	-- Arms (Common/Arms, ArmRig) rise RaisedForward degrees forward and
+	-- RaisedSide out over RaiseTime while it tips RearLean back, held until
+	-- the last drop lands, then lowered over SettleTime.
+	ArmRig = PHARAOH_ARMS,
+	RaisedForward = 150,
+	RaisedSide = 25,
+	RearLean = 8,
+	RaiseTime = 0.5,
+	SettleTime = 0.5,
+	-- What falls, from Shared.Assets.BossAttacks.<the attack's AssetFolder>,
+	-- at DropScale of its size, sunk DropSink studs once landed. Its circle
+	-- shows FallTime seconds before it lands (under the attack's Windup), as
+	-- it starts falling from DropHeight studs up, tipped up to FallTilt
+	-- degrees and straightening as it falls.
+	DropAsset = "Sarcophagus",
+	DropScale = 1,
+	DropSink = 0.3,
+	FallTime = 1.2,
+	DropHeight = 70,
+	FallTilt = 12,
+	-- Seconds before a wave's circles show the server picks its spots, so
+	-- they reach clients in time. At least one server tick (0.1).
+	AimAhead = 0.3,
+	-- Landed, it stands StandTime seconds (solid once the player is out of
+	-- it), then crumbles over CrumbleTime: CrumbleParticles of sand and a
+	-- sound, sinking CrumbleSink of its height as it fades.
+	StandTime = 4,
+	CrumbleTime = 0.6,
+	CrumbleSink = 0.7,
+	-- A scattered drop's spot (ScatterCount) is tried SpotTries times to land
+	-- two Radii from the wave's others.
+	SpotTries = 6,
+	-- With a LandAsset on the attack (none by default: the drop itself
+	-- stands), what's left standing once it shatters: at LandScale of its
+	-- size, sunk LandSink studs.
+	LandScale = 1,
+	LandSink = 0.4,
+	CrumbleColor = Color3.fromRGB(214, 180, 120),
+	CrumbleParticles = 25,
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.75,
+	TelegraphFillTransparency = 0.5,
+	-- Sounds under SoundService.SFX for party members within ImpactRange
+	-- studs: the fall (once a wave), each landing (with a shake fading to
+	-- nothing at ImpactRange and DustParticles) and each crumble.
+	FallSound = "PharaohMummy/CoffinFall",
+	LandSound = "PharaohMummy/CoffinLand",
+	CrumbleSound = "PharaohMummy/CoffinCrumble",
+	LandShake = 0.5,
+	ImpactRange = 70,
+	DustColor = Color3.fromRGB(214, 180, 120),
+	DustParticles = 30,
+}
+
+-- The Thornstalker's shoulders: the same joint names and axes as the
+-- Pharaoh Mummy's ("UpperArm_R"/"UpperArm_L", forward about X).
+local THORNSTALKER_ARMS = PHARAOH_ARMS
+
+EnemyAttacksConfig.Kinds.Spokes = {
+	-- Arms (Common/Arms, ArmRig) go RaisedForward degrees up over RaiseTime
+	-- while it rears RearLean back; over SlamTime, ending at the attack's
+	-- Windup, they slam to SlamForward as it tips SlamLean forward and drops
+	-- SlamDrop studs (the stomp). Each later wave it dips DipDepth studs over
+	-- DipTime seconds. It holds HoldTime after the last wave, then straightens
+	-- up over SettleTime.
+	ArmRig = THORNSTALKER_ARMS,
+	RaisedForward = 140,
+	SlamForward = 30,
+	RearLean = 10,
+	SlamLean = 14,
+	SlamDrop = 1.5,
+	RaiseTime = 0.5,
+	SlamTime = 0.15,
+	DipDepth = 1,
+	DipTime = 0.3,
+	HoldTime = 0.3,
+	SettleTime = 0.5,
+	-- Seconds before its wave each lane lights up and fills (within the
+	-- attack's Windup and TickInterval).
+	TelegraphTime = 0.9,
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.8,
+	TelegraphFillTransparency = 0.55,
+	-- The roots, from Shared.Assets.BossAttacks.<the attack's AssetFolder>:
+	-- RootAsset segments laid end to end along each lane (its X along the
+	-- lane), at RootScale of its size on each axis (X along, Y up, Z across),
+	-- sunk RootSink studs. Each bursts up over RiseTime, stands RootHold
+	-- seconds and sinks away over SinkTime. A TipAsset clump at TipScale
+	-- bursts up at the end of each lane as the run reaches it.
+	RootAsset = "RootLineSegment",
+	RootScale = Vector3.new(0.6, 0.75, 1.3),
+	TipAsset = "RootSnareCluster",
+	TipScale = 0.45,
+	RootSink = 0.6,
+	RiseTime = 0.18,
+	RootHold = 0.7,
+	SinkTime = 0.45,
+	-- Each segment throws RootDustParticles of dirt; each tip
+	-- TipLeafParticles of leaves.
+	DustColor = Color3.fromRGB(110, 80, 50),
+	LeafColor = Color3.fromRGB(110, 170, 60),
+	RootDustParticles = 5,
+	TipLeafParticles = 12,
+	-- Sounds under SoundService.SFX, for party members within ImpactRange
+	-- studs: each stomp (LandSound, with LandShake and DustParticles at its
+	-- feet), and each row of roots (RootSound, a list plays one at random,
+	-- RootPitchStep faster per row out to RootPitchMax, with RootShake). The
+	-- shakes fade to nothing at ImpactRange.
+	LandSound = "Boss Stomp",
+	LandShake = 0.6,
+	DustParticles = 25,
+	RootSound = { "FenceLine/FenceBoard1", "FenceLine/FenceBoard2" },
+	RootPitchStep = 0.08,
+	RootPitchMax = 1.4,
+	RootShake = 0.15,
+	ImpactRange = 60,
+	-- "Rise" (roots or crystals burst up, as above) or "Explode": a fireball
+	-- every SegmentSpacing studs along the lane, ExplodeRadius studs across
+	-- at the full swell, ExplodeLift studs above the ground, fading over
+	-- ExplodeTime with ExplodeParticles sparks, and one TipExplodeRadius
+	-- across at each lane's end with TipSound. RootSound plays per row.
+	SegmentStyle = "Rise",
+	SegmentSpacing = 7,
+	ExplodeRadius = 4.5,
+	TipExplodeRadius = 8,
+	ExplodeLift = 2,
+	ExplodeColor = Color3.fromRGB(255, 130, 40),
+	ExplodeTime = 0.4,
+	ExplodeParticles = 10,
+	TipSound = "Explosion",
+}
+
+EnemyAttacksConfig.Kinds.RollingLog = {
+	-- Seconds: ripping the log up into its hands from the attack's start, and
+	-- bowling it down onto the lane, ending at the attack's Windup (both
+	-- within it). It straightens up over SettleTime after.
+	LiftTime = 0.6,
+	ThrowTime = 0.3,
+	SettleTime = 0.6,
+	-- Arms (Common/Arms, ArmRig) come RaisedForward degrees up overhead as it
+	-- lifts, tipping RearLean back, and swing down to BowlForward, tipping
+	-- BowlLean forward, as it bowls.
+	ArmRig = THORNSTALKER_ARMS,
+	RaisedForward = 165,
+	BowlForward = 60,
+	RearLean = 10,
+	BowlLean = 18,
+	-- The log, from Shared.Assets.BossAttacks.<the attack's AssetFolder>, at
+	-- LogScale of its size (its X is its length; the attack's HitWidth
+	-- should match it). It's ripped from RipForward studs in front of the
+	-- boss and held at HoldOffset studs from its root (+Y up, -Z forward),
+	-- shaking HoldShake studs; bowled on an arc ThrowArc studs high. Rolling,
+	-- it bounces up to RollBounce studs on its rough sides.
+	LogAsset = "RollingLog",
+	LogScale = 1,
+	RipForward = 6,
+	HoldOffset = Vector3.new(0, 11, -1),
+	HoldShake = 0.15,
+	ThrowArc = 4,
+	RollBounce = 0.25,
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.75,
+	TelegraphFillTransparency = 0.5,
+	-- Dirt: RipParticles where it's ripped up, DustParticles where it lands
+	-- and smashes, TrailParticles every TrailInterval seconds as it rolls.
+	DustColor = Color3.fromRGB(110, 80, 50),
+	RipParticles = 25,
+	DustParticles = 25,
+	TrailParticles = 4,
+	TrailInterval = 0.06,
+	-- The smash at the end of the lane: Chunks of ChunkAssets at ChunkScale,
+	-- thrown up at about ChunkSpeed and out at ChunkSpread studs a second,
+	-- fading over ChunkLife seconds, and SmashLeafParticles of leaves.
+	ChunkAssets = { "BarkChunkA", "BarkChunkB" },
+	Chunks = 6,
+	ChunkScale = 0.6,
+	ChunkSpeed = 35,
+	ChunkSpread = 10,
+	ChunkLife = 1.2,
+	LeafColor = Color3.fromRGB(110, 170, 60),
+	SmashLeafParticles = 20,
+	-- Sounds under SoundService.SFX, for party members within ImpactRange
+	-- studs: the rip, the landing (LandSound with LandShake), the rumble as
+	-- it rolls (stopped at the smash), and the smash (with SmashShake). The
+	-- shakes fade to nothing at ImpactRange.
+	RipSound = "GroundSmash",
+	LandSound = "Boss Stomp",
+	LandShake = 0.5,
+	RollSound = "Proximity/WallMoving",
+	SmashSound = "PharaohMummy/CoffinCrumble",
+	SmashShake = 0.4,
+	ImpactRange = 70,
+}
+
+EnemyAttacksConfig.Kinds.Blast = {
+	-- The glowing part that charges (the Motor6D moving it, by name): it
+	-- swells to CoreGrow times its size and lights up CoreLight bright out to
+	-- CoreLightRange studs in CoreColor, then settles back over SettleTime.
+	-- Without one, the blast leaves MuzzleHeight studs above its root.
+	CorePart = "Core",
+	CoreGrow = 1.8,
+	CoreColor = Color3.fromRGB(255, 200, 80),
+	CoreLight = 8,
+	CoreLightRange = 24,
+	MuzzleHeight = 4,
+	-- The blast: a neon beam from the core to BeamFloat studs above the
+	-- ground at its front, BeamWidthShare of the lane's HitWidth across and
+	-- BeamFlatness of that tall, with a white-hot middle BeamCoreShare of its
+	-- width. It stays BlastHold seconds after reaching the end (the attack's
+	-- BlastHold is its hazard's too), then fades over FadeTime. Sparks burst
+	-- at its front every SparkInterval seconds, SparkParticles each; a
+	-- MuzzleFlashRadius fireball flashes at the core as it fires.
+	BeamColor = Color3.fromRGB(255, 120, 30),
+	BeamCoreColor = Color3.fromRGB(255, 245, 210),
+	BeamTransparency = 0.25,
+	BeamWidthShare = 0.85,
+	BeamFlatness = 0.6,
+	BeamCoreShare = 0.4,
+	BeamFloat = 1.5,
+	BlastHold = 0.25,
+	FadeTime = 0.35,
+	SparkInterval = 0.05,
+	SparkParticles = 8,
+	MuzzleFlashRadius = 4,
+	-- The code pose: tipped RearLean degrees back through the charge, then
+	-- FireLean forward and pushed Recoil studs back as it fires, settling over
+	-- SettleTime.
+	RearLean = 12,
+	FireLean = 10,
+	Recoil = 1.5,
+	SettleTime = 0.6,
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.75,
+	TelegraphFillTransparency = 0.5,
+	-- Sounds under SoundService.SFX: the charge (for a local player within
+	-- ImpactRange), and the shot (with FireShake and the camera pushed
+	-- FirePush studs in, fading to nothing at ImpactRange).
+	ChargeSound = "Sparkle",
+	FireSound = "Explosion",
+	FireShake = 0.8,
+	FirePush = 1.5,
+	ImpactRange = 90,
+}
+
+EnemyAttacksConfig.Kinds.Volcano = {
+	-- The volcano (a MeshPart; its children, the lava and the crater's smoke,
+	-- move with it; a "Crater" Attachment marks where blobs leave), sunk
+	-- VolcanoSink studs into the ground. It rises over RiseTime (the attack's
+	-- Recovery covers it), juddering RiseJudder studs side to side as it
+	-- comes up, and crumbles into the ground over CrumbleTime when the boss
+	-- dies. BossClearance: extra studs kept between it and the boss when the
+	-- middle of the area is too close to it.
+	VolcanoAsset = "Volcano",
+	VolcanoSink = 0.5,
+	-- Server timing: each blob's spot is picked LaunchLead seconds before it
+	-- leaves the crater, so word reaches clients before its circle is due; a
+	-- random spot is tried SpotTries times to land clear of the volcano; a
+	-- landed blob's record is kept DropKeep seconds for late hit reports
+	-- (above the hazards' late-report window, checked at load).
+	LaunchLead = 0.25,
+	SpotTries = 8,
+	DropKeep = 3,
+	RiseTime = 2,
+	RiseJudder = 0.6,
+	CrumbleTime = 1.2,
+	BossClearance = 4,
+	-- Rocks off it as it rises: DebrisPerBurst of DebrisAssets every
+	-- DebrisInterval seconds from its edge, RisenDebris more as it's up, at
+	-- DebrisScale of their size, thrown up at about DebrisSpeed and out at
+	-- DebrisSpread studs a second, fading over DebrisLife seconds.
+	DebrisAssets = { "EruptionRock" },
+	DebrisScale = 0.35,
+	DebrisPerBurst = 2,
+	DebrisInterval = 0.15,
+	RisenDebris = 8,
+	DebrisSpeed = 45,
+	DebrisSpread = 14,
+	DebrisLife = 1.4,
+	-- The cutscene camera (for players standing in the area): it eases over
+	-- CameraEaseTime from where it was to CameraDistance studs from the
+	-- volcano on the player's side and CameraHeight up, looking at
+	-- CameraLookHeight up it, creeping CameraCreep studs in as it rises, and
+	-- eases back at the end.
+	CameraEaseTime = 0.6,
+	CameraDistance = 48,
+	CameraCreep = 10,
+	CameraHeight = 18,
+	CameraLookHeight = 9,
+	-- The blobs: BlobAsset at BlobScale, arcing ArcHeight studs up out of the
+	-- crater and tumbling up to BlobSpin radians a second; LaunchParticles
+	-- of LavaColor puff from the crater as each leaves.
+	BlobAsset = "LavaBlob",
+	BlobScale = 1,
+	ArcHeight = 30,
+	BlobSpin = 8,
+	LavaColor = Color3.fromRGB(255, 110, 20),
+	LaunchParticles = 10,
+	-- Each landing: SplashAsset at SplashScale pops up over SplashPopTime,
+	-- sunk SplashSink studs, then sinks and fades over SplashTime, with
+	-- SplashParticles of lava and the landing's dust, sound and shake.
+	SplashAsset = "LavaSplash",
+	SplashScale = 1,
+	SplashPopTime = 0.15,
+	SplashSink = 0.3,
+	SplashTime = 0.8,
+	SplashParticles = 16,
+	-- The code pose: arms RaisedForward degrees up over RaiseTime, tipping
+	-- RearLean back; over SlamTime, ending at Windup, they slam to
+	-- SlamForward as it tips SlamLean forward and drops SlamDrop studs; it
+	-- straightens up over SettleTime before the end.
+	ArmRig = PHARAOH_ARMS,
+	RaisedForward = 170,
+	SlamForward = 40,
+	RearLean = 12,
+	SlamLean = 18,
+	SlamDrop = 1.5,
+	RaiseTime = 0.5,
+	SlamTime = 0.15,
+	SettleTime = 0.5,
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.7,
+	TelegraphFillTransparency = 0.45,
+	-- Sounds under SoundService.SFX: the rumble as it rises (stopped if it's
+	-- called off), the boom as it's up (RisenShake), each blob leaving the
+	-- crater and each landing (LandSound, LandShake, DustParticles); the
+	-- shakes fade to nothing at ImpactRange. RiseShake shakes every frame it
+	-- rises.
+	RiseSound = "Proximity/WallMoving",
+	RisenSound = "GroundSmash",
+	LaunchSound = "Slide",
+	LandSound = "PharaohMummy/SandEruption",
+	LandShake = 0.25,
+	RiseShake = 0.08,
+	RisenShake = 1,
+	ImpactRange = 90,
+	DustColor = Color3.fromRGB(70, 55, 50),
+	DustParticles = 30,
+}
+
+EnemyAttacksConfig.Kinds.Sweep = {
+	-- What crosses: MoverAsset copies from Shared.Assets.BossAttacks.<the
+	-- attack's AssetFolder>, at MoverScale of their size, front (-Z) first,
+	-- their width along X (a wall is tiled with them). They ride MoverLift
+	-- studs up, rise out of the ground over RiseTime as they set off (and sink
+	-- as long at the far edge), bob BobHeight studs and roll RollDegrees
+	-- side to side BobSpeed radians a second.
+	MoverAsset = "PirateShip",
+	MoverScale = 1,
+	MoverLift = 0,
+	RiseTime = 0.5,
+	BobHeight = 0.6,
+	BobSpeed = 4,
+	RollDegrees = 4,
+	-- Each lane lights TelegraphTime seconds before its mover sets off (under
+	-- the attack's Windup); a wall's gap lights in GapColor instead, never
+	-- within GapEdgeMargin studs of the area's side.
+	TelegraphTime = 1.4,
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.75,
+	TelegraphFillTransparency = 0.5,
+	GapColor = Color3.fromRGB(80, 220, 120),
+	GapEdgeMargin = 6,
+	-- Spray: SprayParticles of SprayColor off a mover's front every
+	-- SprayInterval seconds, and SetOffSpray chunks of SprayAssets thrown up
+	-- where it sets off (about SpraySpeed up and SpraySpread out, studs a
+	-- second, fading over SprayLife).
+	SprayInterval = 0.12,
+	SprayColor = Color3.fromRGB(200, 235, 255),
+	SprayParticles = 6,
+	SprayAssets = { "SplashShard_1", "SplashShard_2", "SplashShard_3" },
+	SetOffSpray = 6,
+	SpraySpeed = 30,
+	SpraySpread = 10,
+	SprayLife = 1,
+	-- Sound under SoundService.SFX as each sets off (it plays while the mover
+	-- crosses and fades out as it sinks, so a long or looped track works),
+	-- with SetOffShake fading to nothing at ImpactRange studs.
+	SetOffSound = "Proximity/Wave",
+	SetOffShake = 0.3,
+	ImpactRange = 90,
+	-- The code pose: the right arm raised RaisedForward degrees over
+	-- RaiseTime to call them, lowered over SettleTime after Windup.
+	ArmRig = PHARAOH_RIGHT_ARM,
+	RaisedForward = 165,
+	RaiseTime = 0.4,
+	SettleTime = 0.8,
+}
+
+EnemyAttacksConfig.Kinds.Enrage = {
+	-- The cutscene camera (players standing in the area): it eases over
+	-- CameraEaseTime to CameraDistance studs in front of the boss and
+	-- CameraHeight up, looking up at CameraLookHeight on it, and back.
+	CameraEaseTime = 0.6,
+	CameraDistance = 26,
+	CameraHeight = 3,
+	CameraLookHeight = 16,
+	-- The roar at Windup: a FlashColor flash over FlashTime seconds,
+	-- BurstParticles of BurstColor BurstHeight studs up its body, RoarSound
+	-- and RoarShake, fading to nothing at ImpactRange studs.
+	FlashColor = Color3.fromRGB(255, 40, 30),
+	FlashTime = 0.6,
+	BurstColor = Color3.fromRGB(255, 50, 30),
+	BurstHeight = 10,
+	BurstParticles = 40,
+	RoarSound = "ZombieGrowl",
+	RoarShake = 1.2,
+	ImpactRange = 100,
+	-- The haze off it for the rest of the fight: a ParticleEmitter authored
+	-- in Studio in the attack's AssetFolder, copied onto its root.
+	AuraAsset = "EnrageAura",
+	-- The code pose: tipped LookUpLean degrees back looking up through the
+	-- wind-up, lurching RoarLean forward as it roars, settling by the end.
+	LookUpLean = 22,
+	RoarLean = 14,
+}
+
+EnemyAttacksConfig.Kinds.Roar = {
+	-- The reach circle through the wind-up.
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.75,
+	TelegraphFillTransparency = 0.5,
+	-- The shockwave: a flat RingColor disc RingLift studs up swelling to the
+	-- attack's Radius over RingTime as it fades from RingTransparency, and
+	-- DustParticles of DustColor.
+	RingColor = Color3.fromRGB(235, 220, 180),
+	RingTransparency = 0.35,
+	RingLift = 0.3,
+	RingTime = 0.45,
+	DustColor = Color3.fromRGB(200, 185, 150),
+	DustParticles = 35,
+	-- RoarSound under SoundService.SFX, with RoarShake and the camera pushed
+	-- RoarPush studs, fading to nothing at ImpactRange studs.
+	RoarSound = "ZombieGrowl",
+	RoarShake = 1,
+	RoarPush = 2,
+	ImpactRange = 70,
+	-- The code pose: rearing RearLean degrees back through the wind-up,
+	-- lurching RoarLean forward as it roars, settling over SettleTime.
+	RearLean = 16,
+	RoarLean = 18,
+	SettleTime = 0.6,
+}
+
+EnemyAttacksConfig.Kinds.Temple = {
+	-- The pillar, from Shared.Assets.BossAttacks.<the attack's AssetFolder>,
+	-- sized to the attack's PillarRadius and PillarHeight, sunk PillarSink
+	-- studs.
+	PillarAsset = "RisingPillar",
+	PillarSink = 0.5,
+	-- The ring rises one pillar after another over RiseStagger seconds from
+	-- the slam, each over RiseTime juddering RiseJudder studs (a rebuilt one
+	-- too). A warned pillar shudders WarnJudder studs. A fallen one crumbles
+	-- over CrumbleTime.
+	RiseStagger = 1.2,
+	RiseTime = 0.8,
+	RiseJudder = 0.5,
+	WarnJudder = 0.35,
+	CrumbleTime = 0.8,
+	-- Server timing: each topple is picked ToppleLead seconds before its lane
+	-- lights, so word reaches clients in time; a landed one's record is kept
+	-- ToppleKeep seconds for late hit reports (checked at load).
+	ToppleLead = 0.3,
+	ToppleKeep = 3,
+	-- Stone thrown up (Common/Debris): RiseDebris as each rises, LandDebris
+	-- as one crashes, CrumbleDebris as it crumbles, of DebrisAssets at
+	-- DebrisScale, about DebrisSpeed up and DebrisSpread out (studs a
+	-- second), fading over DebrisLife.
+	DebrisAssets = { "FallingRuinChunk" },
+	DebrisScale = 0.25,
+	RiseDebris = 3,
+	LandDebris = 8,
+	CrumbleDebris = 5,
+	DebrisSpeed = 35,
+	DebrisSpread = 12,
+	DebrisLife = 1.2,
+	-- The cutscene camera (players standing in the area): eased over
+	-- CameraEaseTime to CameraDistance studs from the middle of the area on
+	-- the player's side and CameraHeight up, looking at CameraLookHeight up.
+	CameraEaseTime = 0.7,
+	CameraDistance = 70,
+	CameraHeight = 55,
+	CameraLookHeight = 4,
+	-- The code pose (Common/Stance.Slam).
+	ArmRig = PHARAOH_ARMS,
+	RaisedForward = 170,
+	SlamForward = 40,
+	RearLean = 12,
+	SlamLean = 18,
+	SlamDrop = 1.5,
+	RaiseTime = 0.5,
+	SlamTime = 0.15,
+	SettleTime = 0.5,
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.7,
+	TelegraphFillTransparency = 0.45,
+	-- Sounds under SoundService.SFX: each rising (RiseShake), tipping, landing
+	-- (LandShake, also the slam's) and crumbling; shakes fade to nothing at
+	-- ImpactRange studs.
+	RiseSound = "Proximity/WallMoving",
+	TipSound = "Proximity/WallMoving",
+	LandSound = "GroundSmash",
+	CrumbleSound = "PharaohMummy/CoffinCrumble",
+	RiseShake = 0.3,
+	LandShake = 0.8,
+	ImpactRange = 90,
+	DustColor = Color3.fromRGB(190, 175, 140),
+	DustParticles = 30,
+}
+
+-- The arm rigs above by name, for an attack in EnemiesConfig whose boss
+-- doesn't have its kind's default rig (its ArmRig field). UpperArms is every
+-- rig with "UpperArm_R"/"UpperArm_L" shoulders (Pharaoh Mummy, Thornstalker,
+-- Undead Yeti).
+EnemyAttacksConfig.ArmRigs = {
+	Swampjaw = SWAMPJAW_ARMS,
+	UpperArms = PHARAOH_ARMS,
+	RightUpperArm = PHARAOH_RIGHT_ARM,
+}
+
+-- Seconds after its moment a one-off effect (a roar, a ship setting off)
+-- still plays: a viewer who arrives later (a late join, a client that
+-- stalled) skips it instead of hearing it all at once.
+EnemyAttacksConfig.LATE_EFFECT_WINDOW = 0.5
+
+-- Seconds a looped or long attack sound (a rumble, the sea) fades out over
+-- once the effect it belongs to is over (JuiceDirector.StopSound).
+EnemyAttacksConfig.SOUND_FADE = 0.4
+
+-- Chunks attacks throw up (EnemyAttacks/Common/Debris).
+EnemyAttacksConfig.Debris = {
+	-- How fast a chunk tumbles, in radians a second at most on each axis.
+	SPIN = 10,
 }
 
 -- Attack animations (EnemyAttacks/Common/AttackAnimations).

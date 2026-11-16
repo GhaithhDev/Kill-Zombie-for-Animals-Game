@@ -38,7 +38,12 @@ the shop and the admin panel.
 - Toasts: `Notify.Send(player, "info" | "success" | "error", text)` (server only).
 - Sounds: names or `"Folder/Name"` paths under `SoundService.SFX`, or `{ Path, StartAt }` to
   start part way in. In combat code use `JuiceDirector.PlaySound(sound)`; elsewhere use
-  `SoundController.PlayLocalSound(sound)` (which also takes a Sound instance).
+  `SoundController.PlayLocalSound(sound)` (which also takes a Sound instance). A played sound
+  runs to its own end, so a looped or long one (`Proximity/WallMoving` loops; `Proximity/Wave`
+  is a 3-minute track) must be stopped by whatever it belongs to: keep the Sound `PlaySound`
+  returns and `JuiceDirector.StopSound(sound, EnemyAttacksConfig.SOUND_FADE)` it when the
+  effect ends (it fades and destroys; `Stop()` alone leaves a looped copy behind), or give a
+  one-off a `{ Path, Duration, FadeOut }` spec (`SoundUtils.FadeOut` does the fading).
 - Panels in `Main.Frames.<Name>` open and close through
   `PopupController.Register(frame, closeButton, icon)` and `PopupController.Open/Close`. Frame
   attributes `NoBlur`, `KeepHUD` and `NoSound` change that behaviour.
@@ -60,6 +65,21 @@ the shop and the admin panel.
 - **The ladder (buying and switching):** see "Weapon ladder" below.
 - **Targeting:** auto-attack sticks to the nearest enemy (`Targeter`, which measures to the enemy's
   edge using its `Radius`). Manual input shares the same cooldown.
+- **Auto-shoot (`AutoShoot`, `AutoShootButtonController`, `CombatConfig.AUTO_SHOOT`):** auto-attack
+  only fires on its own while auto-shoot is on; off, the nearest enemy only aims a press (left
+  mouse, R2, the Attack button, a tap). `HUD.AutoShoot` is a raised two-look button reading
+  "Auto Shoot: ON/OFF", with "[T]  " in front on a keyboard and mouse (only they have the key,
+  `AUTO_SHOOT.KEY`), and wider then (`KEY_ASPECT`). Until the player picks, it follows the last
+  input type: on for touch and gamepads, off for keyboard and mouse; the pick is saved (the
+  `AutoShoot` setting). On touch it moves over the ContextActionService Attack button
+  (`CombatConfig.ATTACK_ACTION`), sized from it.
+- **Target reticle (`TargetReticleController`, `CombatConfig.TARGET_RETICLE`):** while auto-shoot is
+  on, `Assets.BillBoards.TargetReticle` (a ring, ticks and a dot, all frames) spins on the
+  auto-target (`WeaponController.GetAutoTarget`), sized to the enemy's model in studs, popping in
+  on each new target.
+- **Aim cursor (`AimCursorController`, `CombatConfig.AIM_CURSOR`):** with auto-shoot off, a gun
+  (`WeaponController.HoldsAimingGun`: a fire mode with AimsAtClick) and a keyboard and mouse, the
+  mouse cursor is a crosshair; otherwise the default. Nothing else sets `MouseIcon`.
 - **Tools come first:** a press (left mouse, a touch, R2 or the Attack button) that starts while a
   Tool is in hand belongs to the Tool (placing an animal on the base), so it never becomes an
   attack, even once the Tool is gone and the button is still down. Putting a Tool away re-arms the
@@ -257,14 +277,29 @@ Buying better weapons is the main progression.
   and spends the Cash (`CurrencyService.TrySpend`; a failure toasts and offers a cash pack, like
   base upgrades), then equips it. `Weapons.Equip` switches to an owned one. `Weapons.Owned` sends
   the owned list on join and after each purchase (a table never reaches `PlayerData`); the one in
-  hand is the `EquippedWeapon` Player attribute. AffordabilityService key `"Weapon"` toasts when
-  the next one becomes affordable. The Studio Q cycle only cycles owned weapons.
+  hand is the `EquippedWeapon` Player attribute. AffordabilityService key `"Weapon"` lists every
+  weapon not owned; the best affordable one gets the new-item popup (see "New-item popup"). The
+  Studio Q cycle only cycles owned weapons.
+- **Balance:** every weapon in `Order` beats the one before on one target over time
+  (`WeaponStats.DamagePerSecond`: all chain steps, pellets and a tethered projectile's way back)
+  and costs more; WeaponsConfig warns at load when one doesn't. Crowd weapons also beat the one
+  before against a group. Damage climbs about x2.5 per biome like zombie health, and each biome's
+  `Weapons` (AreasConfig) are made for it. Prices are about 10-20 minutes of a full base's income
+  from the biome before; late animal incomes flatten (Cosmic on), so late prices stay in the
+  billions.
 - **Client:** `WeaponLadderClient` holds the owned list and buys (a successful buy plays the reveal).
-  - `Main.Frames.WeaponShop` (`WeaponShopController`), the main way to buy: the next weapon
-    spinning in a ViewportFrame, its stats against the one in hand (`WeaponStats.Summary`), its
-    price, a Cash progress bar and Buy. It opens from the HUD Weapons icon, or by walking into the
-    stand in front of the weapon pads (`Workspace.Functional.OpenFrames.WeaponShop`, PopupController's
-    walk-in mechanism).
+  - `Main.Frames.WeaponShop` (`WeaponShopController`), the main way to buy: every weapon as a card
+    in a sideways-scrolling strip (copied from Throw Food for Animals' Food Shop), in `Order`:
+    its name, its model spinning (`ViewportPreview`), its DPS, and a raised button with its price
+    (green when affordable, `RaisedButton`) or EQUIP, the one in hand outlined in gold. Opening it
+    scrolls to the next one to buy (`GuiScrollUtils`); `ShowWeapon(id)` opens it on that one. It
+    opens from the HUD Weapons icon (its `ToggleButton` ObjectValue), or by walking into the stand
+    in front of the weapon pads (`Workspace.Functional.OpenFrames.WeaponShop`). The old one-weapon
+    frame is backed up in `ServerStorage._OldUI_WeaponShop_2026-11-16`.
+  - The recommended weapon (`RecommendedWeaponController`, `WeaponShopConfig.RECOMMEND`): as a
+    fight starts in the stage the player stands in, `Main.RecommendedWeapon` pops in under the
+    fight's HUD: "{weapon} recommended" (the stage's `RecommendedWeapon`: its biome's first
+    weapon for stage I, its last for II and III) and whether they're ready, own it or must buy it.
   - The pads (`WeaponPadsController`): every weapon floats and spins over its anchor part in
     `Workspace.Functional.WeaponPads` (named by weapon id; the model is Persistent for streaming),
     with a sign and a prompt: Purchase (the price on the sign) on every weapon not owned, Equip on
@@ -285,25 +320,36 @@ Buying better weapons is the main progression.
        hidden locally until then) appears, with a ring at the feet.
 
     Skipped while another cutscene has the camera.
-- Tunables: `WeaponShopConfig` (texts, frame, pads, reveal, the compared stats).
+- Tunables: `WeaponShopConfig` (texts, the shop's cards, the recommended-weapon banner, pads,
+  reveal).
 
 ### Area fights (Type 1): `EncounterService`, `AreaPresence`, `EncounterContext`, `EncounterHudController`
 
-- **Areas:** box parts under `Workspace.Functional.Areas`, one per map area, each the footprint of
-  its `Workspace.Map.Areas.<Name>.Ground.Ground` and 40 tall. All twelve have fights through an
-  `AreasConfig.Items[<part name>]` entry (Green Fields to Stormpeak Highlands): `DisplayName`, and
-  `Waves = { { Enemies = { { Type, Count } }, Boss = "EnemyType"? } }`. A wave's boss appears after
-  the wave's enemies die, and the wave ends when the boss dies. From Sand Lands on there are no
-  bosses yet: `zombieWaves` gives three waves of the area's zombie. The last four (Cosmic Lands,
-  Cherry Blossom, Enchanted Mushroom Forest, Stormpeak Highlands) came from Climb for Animals
-  Eggs: their animals (same incomes and rarities), Walk animations, Index biome buttons and
-  walk-in banners. Two area keys have spaces, matching their box and UI names.
-- **Area banners (`WalkInAreaController`):** each area's marker in `Workspace.Functional.AreaEndAt`
+- **Biomes and stages:** each of the twelve map areas (a biome: Green Fields to Stormpeak
+  Highlands, `AreasConfig.Biomes`) is played as `STAGE_COUNT` (3) stages in a row along the path,
+  so 36 fights. Each stage has its own box under `Workspace.Functional.Areas`, map folder under
+  `Workspace.Map.Areas` and `AreaEndAt` marker, all named `<Biome>_<n>` (`AreasConfig.StageKey`),
+  and its own `AreasConfig.Items` entry and place in `Order`, both built from `Biomes`: shown as
+  "Green Fields I/II/III", `Biome`, `Stage`, one wave, and `CageRareOdds` on the last stage
+  (`LAST_STAGE_RARE_ODDS`, 3). Stage I is a wave of the biome's zombie, II a bigger one, III the
+  boss alone (`Enemies = {}`, so it comes straight in); a biome with no boss yet (Cosmic Lands
+  on) has its biggest wave as III instead. A wave's boss appears after the wave's enemies die,
+  and the wave ends when the boss dies. Animals, the Index, `BestArea` and the rewards go by the
+  biome (`AreasConfig.BiomeOf`); fights, walls and unlocks by the stage. The last four biomes came
+  from Climb for Animals Eggs: their animals, Walk animations, Index biome buttons and walk-in
+  banners. Two biome names have spaces, matching their UI names.
+- **The map (`tools/AreaStages.luau`, run once on 2026-11-16):** shrank every area to half its
+  width and 80% of its length, then copied it twice behind itself, the copies' colours shifted
+  slightly (`SHADES`). Walls kept their distance from the edge, floor art shrank with the floor,
+  props kept their size. Stage boxes are 80-83 wide; the path now ends near Z -8150. The hub's
+  back wall got a module each side to meet the narrower entrance. Its header lists the rules.
+- **Area banners (`WalkInAreaController`):** each stage's marker in `Workspace.Functional.AreaEndAt`
   (a Persistent Model, so far markers never stream out) sits at its box's far (-Z) edge; the
-  banner shows the area whose band (previous marker to its own) the player stands in. Move the
-  marker when an area's box changes.
+  player is in the stage whose band (previous marker to its own) they stand in, and the banner
+  (`Main.Notifications.AreasIndicator.<Biome>`) shows only when the biome changes. Move the
+  marker when a stage's box changes.
 - **Locked walls wait for the opening:** `AreaWallsController` keeps them out of Workspace until
-  `IntroGate.WhenFinished`, because the cutscene is filmed in Cherry Blossom.
+  `IntroGate.WhenFinished`.
 - **Presence:** "inside" means standing in the box, or having stepped out less than
   `PRESENCE_GRACE` (3s) ago. Dying counts as stepping out. Grace is per area, and adjacent areas
   work. The player attribute `CombatArea` drives the HUD. An area the player hasn't unlocked never
@@ -314,9 +360,11 @@ Buying better weapons is the main progression.
   `PlayerData`; the `Areas` remotes carry it). Each client clones `Assets.NotUnlockedWall` across
   the front (+Z) side of every locked area's box, as wide as the box. The server sends the boxes on
   join, so the walls go up before data loads. Saved unlocks remove their walls instantly; a new
-  unlock sinks its wall after `LOCKED_WALL.SINK_DELAY`, with a toast.
+  unlock sinks its wall after `LOCKED_WALL.SINK_DELAY`, with a toast. Saves from before stages
+  held biome names; `Data/Migrations` (run as the profile loads, before any service reads it)
+  turns the furthest one into every stage up to and including that biome.
 - **Lifecycle:** a fight belongs to a party and an area, at most one per party per area. Walking into
-  an area starts one; after a clear you must walk out and back in. It lives while at least one party
+  an area starts one, healing every living member inside to full (`FULL_HEAL_ON_START`); after a clear you must walk out and back in. It lives while at least one party
   member is inside, and ends "Abandoned" at zero. While nobody stands in the area, the member who
   stepped out last gets a `LEAVE_WARNING` toast as they leave and every second, then one when it
   resets. When the last wave is beaten it ends "Cleared" and
@@ -366,6 +414,36 @@ Buying better weapons is the main progression.
     - `Whirl`: the spin-on-the-spot pose (Spin, StrawBurst).
     - `GroundStrip`: a line telegraph that fills from its start.
     - `AttackAssets`: clones an attack's parts from `Shared.Assets.BossAttacks`.
+    - `BoneStrip`: bends a skinned strip of cloth (a MeshPart whose bones B00, B01... are each
+      a child of one root bone) by placing every bone's `WorldCFrame` along a path each frame:
+      `path(s)` gives the point `s` studs back from the tip and its face direction. The Lash's
+      bandage. Strips are built by `RobloxDev/Art/KillZombies/kz_bone_strip.py` and uploaded
+      through Open Cloud as a Model (FBX exported with `global_scale=0.01`, or it imports 100x).
+    - `Stance`: the raise / strike / settle weights for a kind that poses by hand without an
+      animation (Eruption, DropRain), and `Stance.Slam`, the whole raise-then-slam code pose
+      (Eruption, Spokes, Volcano, Temple) from the attack's RaisedForward, SlamForward,
+      RearLean, SlamLean, SlamDrop and ArmRig.
+    - `PhaseShot`: the camera for a phase's moment (Volcano, Enrage, Temple), through
+      `CombatCutscene`, for players standing in that area: eases from where the camera was into
+      the kind's shot from the attack's start, and back before it ends.
+    - `PullZone`: drags the local player toward a point while inside a radius (the whirlpool).
+    - `InArea`: whether the local player stands in the area an enemy fights in. Every party
+      member draws every party fight, so anything that grabs the player (a phase's camera, the
+      whirlpool's pull) checks it first.
+    - `Fields`: shared Validate checks (`Fields.Positive`).
+    - `AttackAssets.FindOf/CheckOf/CloneOf` take a class, for templates that aren't parts (the
+      Captain's `EnrageAura` ParticleEmitter).
+    - `EnemyAttacksConfig.LATE_EFFECT_WINDOW`: a one-off effect (a roar, a ship setting off, a
+      pillar landing) more than this long past its moment is skipped, so a late viewer doesn't
+      hear it all at once. Sounds also play only within the kind's `ImpactRange`.
+    - `SolidWhenClear`: turns a part an attack leaves solid once the local player is out of it
+      (FenceLine's fences, DropRain's coffins).
+    - `HoldStill`: a Step that keeps the enemy on its plan's spot, facing a direction.
+    - `Debris`: chunks of an attack's assets thrown up on physics, fading on their own (Quake's
+      ring, RollingLog's smash, the volcano, the temple's pillars).
+    - Knock directions: `Hazards.Sideways(start, direction)` throws a player sideways out of a
+      line (Charge, Blast, Temple), `Hazards.Forward(direction)` along it (RollingLog, Sweep).
+    - `EnemyBrain.RandomPoint(bounds)`: a random spot in the area (Volcano, DropRain's scatter).
 
   Kinds:
   - `Animation`: Melee, and plays the attack's `Animation`; `Windup` = seconds from the
@@ -400,10 +478,86 @@ Buying better weapons is the main progression.
     ground circle that appears as it's thrown. Each landing spot is picked on the server
     `AimAhead` before its throw (every `AimEvery`-th at where a member is then, the rest
     scattered), so it tracks players who run in a straight line.
-  - `Charge` (the Swampjaw's Gator Lunge): a strip toward a member between `MinDistance` and
-    `MaxDistance` (`Overshoot` past them); it crouches with its jaws open, charges down it in
-    `DashTime` and snaps them shut at the end; a player it runs through (within `HitWidth`) is
-    thrown sideways out of the line.
+  - `Charge` (the Swampjaw's Gator Lunge, the Thornstalker's Antler Rampage): a strip toward a
+    member between `MinDistance` and `MaxDistance` (`Overshoot` past them); it crouches with its
+    jaws open, charges down it in `DashTime` and snaps them shut at the end; a player it runs
+    through (within `HitWidth`) is thrown sideways out of the line. With `Dashes` above 1 it
+    skids, turns for `TurnTime` while a new strip fills toward the member nearest it, and charges
+    again: each further leg is picked by `Step` `AimAhead` before the last one ends and sent
+    through `Update` (server `attack.Legs`, client `attack.State.Legs`). Each leg is its own
+    `KnockGroup`, so each charge can throw a player. `TurnAnimation` plays between dashes.
+  - `Spokes` (the Thornstalker's Bramble Spokes, the Undead Yeti's Crystal Lanes, the Molten
+    Colossus's Explosive Lanes and Magma Fissure): it stomps at `Windup`; lanes from
+    `InnerRadius` out light up `TelegraphTime` before, then something races out along every
+    lane at `RunSpeed`. `Ticks` waves `TickInterval` apart, each turned `WaveTurn` degrees.
+    Three layouts: a wheel (with a member within `TriggerRange`; `Spokes` lanes `Length` long,
+    turned at random, `WaveTurn` half a gap by default), a fan (`SpreadAngle`: `Spokes` lanes,
+    odd, `SpreadAngle` degrees apart with the middle one on the nearest member between
+    `MinDistance` and `MaxDistance`) or `Layout = "Targets"` (one lane at each member in that
+    range, up to `MaxTargets`). An aimed lane reaches `Overshoot` past its member, at most
+    `Length` and never past the area's edge; the plan carries each lane's `Angle` and `Length`
+    (`plan.Lanes`). `SegmentStyle` "Rise" bursts `RootAsset` segments up (emitters on the asset
+    run while they stand `RootHold`) with a `TipAsset` clump at the end; "Explode" sets off a
+    fireball (`Effects.Fireball`) every `SegmentSpacing` studs and a bigger one at the end.
+    Hazards: a Box per lane per wave that grows outward with the run, one hit per wave; with
+    `BurnTime`, another per lane that keeps burning that long after the run (`BurnDamage` every
+    `BurnRehit`, `Knock = false`), judged after the attack ends too. `StompAnimation`.
+  - `Blast` (the Molten Colossus's Core Blast): plants itself facing a member between
+    `MinDistance` and `MaxDistance`; its `CorePart` (the Motor6D moving it) swells and lights up
+    while a strip `HitWidth` wide fills down the lane (`InnerRadius` to `Overshoot` past them, at
+    most `Length`, never past the edge). At `Windup` a neon beam tears from the core down the
+    lane at `BlastSpeed`; its hazard is a Box growing with the front, held `BlastHold`, throwing
+    players sideways out of the line. `BlastAnimation`.
+  - `Volcano` (the Molten Colossus's phase 2; Persistent): slams at `Windup` and a volcano rises
+    in the middle of the area (moved off the boss if it stands there) over `RiseTime`, while
+    party members standing in the area watch it from their side (`CombatCutscene`). Then,
+    until the boss dies, a lava blob arcs out of its crater every `DropInterval`, landing
+    `FlightTime` later at a random spot clear of it (every `AimEvery`-th within `AimJitter` of a
+    player); a red circle shows the spot `WarnTime` before it lands. The server picks each
+    spot as it launches (`Step`, sent as updates); hazards are a circle per blob. The volcano
+    is solid once clear of the local player, enemies walk round it (`Obstacles`), and it
+    crumbles when the boss dies. `SummonAnimation`.
+  - `Sweep` (the Sunken Captain's Pirate Ships and Tidal Wave): raises a hand and at `Windup`
+    movers cross the whole area at `Speed`, `HitDepth` deep, drawn on the fight's render
+    clock like everything else (hit-stop holds them as it holds their hazards). `Layout = "Lanes"`: `Lanes` ships
+    `LaneWidth` wide side by side (`LaneGap` apart) across the area's width (local X), the band
+    centred on the nearest member, each `LaneDelay` after the last from a random side; each lane
+    lights `TelegraphTime` before its ship sets off. `Layout = "Wall"`: one wave the area's
+    width sweeping its length (local Z) from a random end, with a `GapWidth` gap lit green
+    (`GapColor`). Movers are `MoverAsset` tiles (front -Z first), each stretched across to cover
+    its share of the width exactly, that bob and spray; they outlive
+    the attack (their hazards linger). A Box per mover (two for a wall, either side of its gap),
+    thrown a short hop forward (a long throw carries players out of the area). `SummonAnimation`.
+  - `Enrage` (the Sunken Captain's phase 2; Persistent, Invulnerable): looks up at the sky and
+    roars at `Windup` (a red flash, burst and shake) while party members in the area watch from
+    low in front (`PhaseShot`); then a red haze (its `AuraAsset`, the `EnrageAura` emitter in
+    `BossAttacks.SunkenCaptain`) rises off it until it dies. It
+    hurts nobody: the phase's `CooldownScale` is what makes it attack more often.
+    `RageAnimation`.
+  - `Roar` (the Fossil Warden's Ancient Roar): with a member within `TriggerRange` it rears back
+    and roars at `Windup`; a circle hazard of `Radius` throws and stuns (its `Knockback`). With
+    `Damage = 0` it doesn't hurt, and `LocalJudge` skips the hurt flash for a 0-damage hit.
+    `RoarAnimation`.
+  - `Temple` (the Fossil Warden's phase 2; Persistent, Invulnerable): slams at `Windup` and a
+    ring of `PillarCount` pillars (`PillarAsset`, scaled to `PillarHeight`) rises one after
+    another round the area, `EdgeInset` in from its edge, watched from above (`PhaseShot`).
+    Then every `ToppleInterval` the server picks a standing pillar (every `AimEvery`-th at a
+    player in reach, no more than `MaxAimAngle` off inward; the rest inward within
+    `InwardJitter`) and sends it (`Step` update); its lane lights `WarnTime` before it lands and
+    it tips over its last `FallTime`. A Box hazard per topple throws players sideways out of the
+    lane. Each pillar is `PillarRadius` x 2 across and `PillarHeight` tall, which is also its
+    lane's width and length, its hinge and enemies' clearance. A fallen pillar lies solid
+    `LieTime`, crumbles, and `RebuildDelay` later a new one rises in its slot (server
+    `SlotBack`, client `afterFall`, the same timing). Enemies walk round the slots
+    (`Obstacles`). A late viewer gets every slot still down through its `Recap`.
+    `SummonAnimation`.
+  - `RollingLog` (the Thornstalker's Rolling Log): turns to a member between `MinDistance` and
+    `MaxDistance`, rips a `LogAsset` up (`LiftTime`), holds it overhead (`HoldOffset`), and
+    bowls it over `ThrowTime` onto the ground `StartForward` ahead at `Windup`; it rolls at
+    `RollSpeed` straight to the area's edge (`EnemyBrain.DistanceToEdge`, at most `MaxRoll`) and
+    smashes into `ChunkAssets`. A strip `HitWidth` wide shows the lane until it's gone. Hazard: a
+    Box `HitDepth` deep rolling with it, Airborne dodge (jump it). The log belongs to the
+    attack, so `Recovery` covers the longest roll and it stands watching. `LiftAnimation`.
   - `MudBomb`: heaves mud overhead and lobs one at each of up to `MaxTargets` members; each splash
     hits within `Radius` and leaves a puddle (`PuddleRadius`, `PuddleTime`) that slows to
     `SlowMultiplier`. The slow is client-side (`Common/PuddleSlow`): it sets the local
@@ -411,11 +565,69 @@ Buying better weapons is the main progression.
     alone while something else holds it at 0, and only puts it back if it's still the slowed value.
   - `Quake` (Swamp Quake): rears up and slams; a ring rolls out from `StartRadius` to `MaxRadius`
     at `RingSpeed`, with debris. It hits members it passes on the ground; jumping as it arrives
-    clears it (a Ring hazard with the Airborne dodge).
+    clears it (a Ring hazard with the Airborne dodge). With a `PullRadius` it's a whirlpool (the
+    Sunken Captain's): from `PullFrom` until the slam, `SwirlAsset` pieces turn round it and each
+    player's own client is dragged toward it at `PullSpeed` (`Common/PullZone`).
+  - `Lash` (the Pharaoh Mummy's Bandage Lash): turns to a member between `MinDistance` and
+    `MaxDistance`; a `GroundStrip` shows the line from the hand's spot (`HandSide`, `HandForward`
+    from its centre, the same on every side) to `Overshoot` past them. At `Windup` the bandage
+    (`Common/BoneStrip`, `StripAsset` with `TipAsset` on its end) unrolls down it in
+    `ExtendTime`, rippling. Its hazard is a Box that grows with the bandage and catches one
+    player (`Victims = 1`); its `Knockback` has `Pull`, so the caught player is pulled to
+    `StopShort` studs from the boss and held for the stun, while `WrapLength` studs of the
+    bandage spiral round them. The caught player's own client sees the catch at once (its
+    judge's hit under the "Lash" group); everyone else hears the UserId from the server
+    (`Step` returns it once, from `HazardJudge.VictimsOf`) and the bandage glides onto them.
+  - `Eruption` (Sand Eruption): with a member within `TriggerRange` it slams its fists down at
+    `Windup`. The ground round it is cut into `Slices` pie slices out to `Radius`, turned to a
+    random angle each time and dealt into its `Ticks` waves (slice i in wave (i - 1) % Ticks + 1),
+    `TickInterval` apart. Each slice's `GroundSector` lights `TelegraphTime` before its wave;
+    then `SpikesPerSlice` copies of `SpikeAsset` burst up across it. Sector hazards, once a
+    wave. Dodge by standing in a slice that isn't about to go.
+  - `DropRain` (Sarcophagus Rain): arms up, and in each of `Ticks` waves a `DropAsset` falls on
+    every member (up to `MaxTargets`), spots picked by the server `AimAhead` before each wave's
+    circles show (`Step` updates, like StrawBurst), `FallTime` before it lands. It stands
+    `StandTime`, solid once clear of the player (`Common/SolidWhenClear`), then crumbles.
+    `ScatterCount` more a wave land anywhere in the area (the Fossil Warden's Ruin Collapse),
+    and with a `LandAsset` the drop shatters on landing and that (a rubble pile) stands instead.
+    Hazard j of wave w is `(w - 1) * (MaxTargets + ScatterCount) + j` on both sides.
+  - `FenceLine` also serves the Fossil Warden's Pillar Row: `ForkAsset = false` strikes
+    bare-handed, `ArmRig` names its shoulders, `StabAnimation` replaces the code pose.
+  - **Attack gap (`AttackGap` on an enemy):** seconds it chases between one attack ending and the
+    next starting (`NextAttackAt` in EncounterService). Without one a boss goes straight into the
+    next ready attack, so cooldowns rarely bind with four attacks.
+  - **Boss phases (`Phases` on an enemy):** `{ { HealthBelow, Attack, CooldownScale? } }`, in
+    order; `CooldownScale` multiplies its cooldowns and `AttackGap` from then on (the Captain's
+    rage: a 2s gap becomes 0.7s). When its
+    health first drops below a phase's share (`checkPhase` on a hit), the next tick
+    (`startPhase`) calls off what it's doing, and what finished attacks left still hurting
+    (Background ones carry on), and starts that phase's attack, which has Weight 0 so nothing
+    else picks it (checked at load). The `EnemyAttack` remote's last argument (`cutOff`) tells
+    clients to drop them too. An attack set `Invulnerable` keeps the enemy
+    unhittable until it ends (`HittableAt`, set the same way on clients as it starts).
+  - **Attacks that keep going (`Hazards.AttacksOf`):** a `Persistent` kind (Volcano) moves to
+    `enemy.Background` when it ends: the server keeps calling its `Step` and judging its
+    hazards, its `Obstacles` keep enemies out (`EnemyBrain` bounds), and clients keep calling
+    its `Draw` (with `attack.Background` set; its pose is ignored) until the enemy dies. Late
+    viewers get it with the enemy, plus the kind's optional `Recap(attack, now)`: the updates
+    they still need (the Temple's fallen pillars), replayed through its `Update`. On clients, an ended attack whose hazards still run (a
+    burning fissure) is kept in `enemy.Lingering` and judged until they're done; the server's
+    `OpenAttacks` already kept it. A hazard with `Knock = false` hurts without throwing.
+  - **Mid-fight cutscenes (`Combat/CombatCutscene`):** takes the camera (`ScriptedCamera`),
+    holds the character (`MovementLock`) and stops the weapon firing (`WeaponController`) under a
+    key, for a phase's moment. `MovementLock` and `ScriptedCamera` (Packages) are also what the
+    cage drop and the weapon reveal use.
   - **Hazards (`Combat/Hazards`): how the bosses' attacks hit.** Spin, FenceLine, StrawBurst,
-    Charge, MudBomb and Quake have no `Hits`; each lists `Hazards(attack, follow)`: shapes
-    (Circle, static or moving; Box; expanding Ring) with a time window, a dodge rule
-    (Outside or Airborne), `Damage`, a `Group` (hit once between them) and `Rehit`. They're built
+    Charge, MudBomb, Quake, Lash, Eruption, DropRain, Spokes, RollingLog, Blast, Volcano, Sweep,
+    Roar and Temple have no `Hits` (Enrage has none either: it hurts nobody); each
+    lists `Hazards(attack, follow)`: shapes (Circle, static or moving; Box, whose Center and
+    Length can move or grow with time, swept between checks so a moving one can't skip a
+    player; expanding Ring; Sector, a pie slice) with a time window, a dodge rule
+    (Outside or Airborne), `Damage`, a `Group` (hit once between them), a `KnockGroup` (thrown
+    once between them; default once per attack), `Rehit` and `Victims`
+    (the most players it hits between them all; the server keeps to it, first come, and each
+    client holds back while as many party members in the same fight are inside it ahead of it,
+    by its `ClaimOrder`, or once the attack names who was caught in `State.CaughtUserId`). They're built
     from the plan the same on every side. **The hit player's own client judges** (the user's
     call: no PvP, so only self-damage is at stake): `LocalJudge` tests the local player every
     frame on the render clock (what you see is what hits), shows the feedback at once
@@ -425,7 +637,9 @@ Buying better weapons is the main progression.
     end for late reports) takes reports that fit the hazard's window, Group and Rehit, and catches
     clear hits nobody reported: the shape shrunk by `CLEAR_MARGIN`, the report given ping plus
     `REPORT_WAIT` (`AIRBORNE_WAIT`), the player re-checked where the server sees them by then,
-    then it applies the hit and sends `Combat.Knockback`. Tunables: `CombatConfig.HAZARDS`. A
+    then it applies the hit and sends `Combat.Knockback`. A `Knockback` with `Pull` pulls instead
+    of throwing (`LocalKnockback.Pull`, toward the hazard's `KnockFrom`, stopping `StopShort`
+    short, held upright by an AlignOrientation; the remote carries `stopShort` for it). Tunables: `CombatConfig.HAZARDS`. A
     follow hazard (Spin) is placed at the enemy as drawn on the client and from its trail,
     `INTERPOLATION_DELAY` back, on the server. A hazard kind's `Ticks` only time the attack and
     its cooldown. New boss attacks should use hazards; the older kinds (melee, Lunge, JumpSmash,
@@ -520,12 +734,27 @@ Buying better weapons is the main progression.
   `RollSize`, `GetAreaAnimals`, `RollAnimal(area, rareOdds?)`. Income is
   `AnimalsService.GetAnimalMoneyPerSecond(player, name, size)`.
 
+### New-item popup (`AffordabilityService`, `NewItemPopupController`, `NewItemPopupItems`)
+
+Ported from Throw Food for Animals. A feature registers a key and the list of what it could sell
+the player (`AffordabilityService.Register(key, getCandidates)`, each `{ Id, Cost }`): every
+weapon or trail/aura not owned, or the next base level. The best one the player's Cash covers is
+the `Affordable<key>` Player attribute (the "!" marks read it), and when a Cash gain moves it up to
+something pricier, `Affordability.NewAffordable` slides `Main.Frames.NewItemPopup` down ("New
+Weapon!", "You can now buy", name, price, stat, picture), queued in `NewItemPopupConfig.ORDER`,
+waiting while the HUD is hidden or the intro is on. Its button: the weapon shop on that weapon,
+the base upgrade itself, or the Aura & Trail panel. Not after joining, and not after a purchase.
+
 ### Cages (`CageService`, `CagesController`, `CagesConfig`)
 
 - **Server:** on `EncounterService.Cleared`, every member inside gets `CAGE_COUNT` (3) cages, each
-  a rolled animal and size from that area. They're saved as `PendingCages` until the pick
-  (`Cages.Pick(id, index)`), which grants the animal. A new clear, or joining with cages still
-  saved, opens one of them at random with a toast, so nothing is lost.
+  a rolled animal and size from that stage's biome, with the stage's `CageRareOdds` (the last
+  stage's cages favour the biome's `RARE_ODDS_COUNT` rarest animals). They're saved as `PendingCages` until the pick
+  (`Cages.Pick(id, index)`), which grants the animal. A new clear, the run ending
+  (`AreaRunService.Reset`: the party all back in the safe zone) with them unopened, or joining
+  with cages still saved, opens one of them at random with a toast, so nothing is lost; on the
+  run ending, `Cages.Removed` takes that client's cages down. A cage already picked finishes its
+  own reveal.
 - **Client, all local:** `Cages.Dropped` builds each cage from `Assets.Cage` scaled to fit its
   animal (`FIT_MARGIN`), with the animal inside and the `StatsGui` label over it. It lines them up
   across the middle of the area, facing the player. The server sends the middle of the area's
@@ -535,7 +764,11 @@ Buying better weapons is the main progression.
   follows, then returns. Its distance is measured from the cages (`cameraSpot`): at least
   `CAMERA_MIN_DISTANCE`, further for big cages so it stays `CAMERA_CLEARANCE` in front of the
   nearest one and fits the row and the tallest cage in view (`FRAME_MARGIN`), rising to keep its
-  angle and stopping short of walls. Movement is locked throughout. Each cage's
+  angle and stopping short of walls. Movement is locked throughout. From the start (`CUTSCENE.SKIP_DELAY`, 0),
+  `Main.CageSkip` (a `PressPrompt`, like the weapon reveal's continue) takes any press to skip:
+  the cages land at once and the camera eases back over `SKIP_RETURN_TIME`. With the
+  `CageCutscene` setting off there's no camera or lock: the cages fall `QUICK_DROP_HEIGHT` in front
+  of the player. Each cage's
   `OpenPrompt` (on `Assets.Cage.Bottom.PromptPoint`, authored in Studio) opens it: the others
   shrink away, the picked one builds up to the reveal, pops up bigger and its parts burst on arcs,
   the animal glows its rarity's color, spins and flies into the player, then a toast.
@@ -543,6 +776,9 @@ Buying better weapons is the main progression.
   (`BuildUp` seconds; Common has none). The cage glows its rarity's color (its `Tint`) and shakes
   harder to a quickening, rising beat; from Epic the camera pushes in, from Legendary a beam of
   light rises. The burst plays the rarity's `Sound` and extra shake.
+- **The label** (`AnimalStatsGui`, a 5-stud BillboardGui on the animal's top): `placeLabel` lifts
+  it `LABEL.GAP` clear of the head, or above the roof when it wouldn't fit under it, and drops it
+  back over the head as the cage bursts.
 - The pick is saved at once; the server grants the animal `CagesConfig.GetOpenTime(animal)` later
   (it includes the build-up), as it reaches the player (a picked cage left unopened by leaving is
   granted on rejoin).
@@ -582,21 +818,44 @@ Pieces:
   Players.List.PlayerTemplate, Players.Empty, LeaveFrame.Leave, DisbandFrame.Disband.
 - `Main.Frames.PartyInvite`: cloned from AcceptGift, with `NoBlur` and `KeepHUD` set.
 - `HUD.WorldBoss`: Invite (raised Join), BossBar, Leaderboard, Leave (raised), Result.
-- `Main.Frames.WeaponShop`: Header.Main{Title, X}, Viewport, WeaponName, Stats{StatTemplate},
-  Price, Progress{Fill, Text}, Buy (a two-look button: Ready when affordable), AllOwned.
+- `Main.Frames.WeaponShop`: Header.Main{Icon, Title, X}, List (a ScrollingFrame with a
+  UIListLayout and UIPadding) holding the hidden `WeaponCard` template: Content{WeaponName,
+  Preview, Icon, PowerPill.Power, Buy, EquippedLabel, Stroke, EquippedStroke}. ObjectValues
+  CloseButton and ToggleButton.
+- `Main.Frames.NewItemPopup` (copied from Throw Food): Header.Main{Title, X}, Body{Subtitle,
+  ItemName, Price, StatPill.Stat, IconCard{Icon, Preview}, Buy, Timer.Fill}.
+- `Main.RecommendedWeapon`: a hidden CanvasGroup with a UIScale, Title and Subtitle (a clone of
+  ClearedBanner).
   `Main.WeaponReveal`: hidden CanvasGroup at the top with a UIScale,
   Title and WeaponName. `Main.WeaponRevealContinue`: hidden TextLabel at the bottom, with a UIScale.
 - `Main.ClearFlash`: a full-screen white Frame, hidden. `Main.ClearedBanner`: a CanvasGroup,
   hidden, with a UIScale and Title and Subtitle TextLabels (texts come from `JUICE.CLEAR`).
 - `Main.HurtCorners`: four red corner ImageLabels, hidden, cloned from the user's
   `Main_Backup.DangerCorners`.
+- `Main.CageSkip`: hidden TextLabel at the bottom with a UIScale, cloned from
+  `WeaponRevealContinue`. `HUD.AutoShoot`: a raised two-look TextButton (a clone of the Settings
+  toggle) with a UIAspectRatioConstraint, at the right above the world boss timer.
+- `Main.Frames.Settings.Content`: SFX (slider), HiderPlayerPets, HideOthersPets and CageCutscene
+  (each `ToggleFrame.Toggle`).
+
+## Settings (`SettingsConfig`, `SettingsService`, `SettingsClient`, `SettingsController`)
+
+Every setting is saved in the profile's `Settings` table, only once the player changes it (the
+rest are `SettingsConfig.Items` defaults). The server sends them on join (`Settings.Sync`) and
+saves one per `Settings.Set`, checked by `SettingsConfig.IsValid` and a rate limit. The client
+holds them in `SettingsClient` (Get, Set, Changed, IsChosen), which sends a change
+`SEND_DELAY` after the last one (a slider drag is one save). Keys: `SFXVolume`, `HideOwnPets`,
+`HideOthersPets`, `CageCutscene`, `AutoShoot` (Default nil: the device decides until picked).
+Add one by adding its Items entry and a row in Studio, and listening to `SettingsClient.Changed`.
 
 ## How to add things
 
-- **Area:** add a box part in `Workspace.Functional.Areas` (bottom at ground level, `CanCollide`,
+- **Area (a biome):** build its three stages in the map after the last one, each with a box part
+  in `Workspace.Functional.Areas` named `<Biome>_<n>` (bottom at ground level, `CanCollide`,
   `CanQuery` and `CanTouch` off, transparent, its front (+Z) side at the entrance) and an
-  `AreasConfig.Items` entry with the same name, then add it to `AreasConfig.Order`. An area with no
-  part, no waves, or no place in the order gets a warning at start.
+  `AreaEndAt` marker of the same name at its far edge; add a `Biomes` entry with its three
+  stages, a banner in `Main.Notifications.AreasIndicator` named by the biome, and its animals'
+  `Area`. A stage with no box gets a warning at start.
 - **Enemy or boss:** add a model to `Assets.Enemies` (anchored `PrimaryPart`, the body welded or
   jointed to it, `CanCollide` off; a rig gets an `AnimationController` with an `Animator`, not a
   Humanoid) and an `EnemiesConfig.Items` entry with its `IdleAnimation`/`WalkAnimation` and
@@ -637,29 +896,46 @@ DataModel) and rebuilds `ServerStorage.GunAnimations`. Its header documents the 
 - **Limitation:** the placeholder guns are long next to the arms, so the left hand can't reach
   their front and holds the gun just ahead of the right hand. Real models can do better.
 
-## Enemy animations built in code (`tools/SwampjawAnimations.luau`)
+## Enemy animations built in code (`tools/PoseAnimations.luau`)
 
-The Swampjaw's 7 animations (Idle, Walk, LungeWindup, LungeCharge, LungeSnap, MudThrow, Quake)
-are KeyframeSequences built by an Edit-mode tool from pose data: per Motor6D, degrees about the
-model's axes (X swings a hanging limb forward and tips an upright part back; the jaw opens on
-+X), plus `Pos` for the Hips crouch. Rerun it after changing a pose; it rebuilds
-`ServerStorage.KeyframeSequences.Swampjaw` (save the place).
+The Swampjaw's 7 animations (Idle, Walk, LungeWindup, LungeCharge, LungeSnap, MudThrow, Quake),
+the Pharaoh Mummy's 6 (Idle, Walk, LashThrow, LashReel, EruptionSlam, RainSummon) and the
+Thornstalker's 8 (Idle, Walk, Stomp, RampageWindup, RampageCharge, RampageTurn, RampageStop,
+LogThrow), the Undead Yeti's 5 (Idle, Walk, BoulderThrow, FrostStomp, CrystalSlam), the
+Molten Colossus's 7 (Idle, Walk, QuakeSlam, LanesSlam, CoreBlast, FissureStrike, VolcanoSummon),
+the Sunken Captain's 8 (Idle, Walk, AnchorThrow, AnchorReel, ShipsSummon, WaveSummon,
+WhirlpoolSlam, Enrage) and the Fossil Warden's 7 (Idle, Walk, Roar, PillarStrike, RuinSummon,
+SpokesStomp, TempleSummon) are KeyframeSequences built in Edit mode from pose data: per Motor6D, degrees about the model's
+axes (X swings a hanging limb forward and tips an upright part back; the jaw opens on +X),
+plus `Pos` for a hips crouch. `tools/PoseAnimations.luau` is the builder; each boss's file
+(`SwampjawAnimations.luau`, `PharaohAnimations.luau`, `ThornstalkerAnimations.luau`,
+`YetiAnimations.luau`, `ColossusAnimations.luau`, `CaptainAnimations.luau`,
+`WardenAnimations.luau`) is only its poses. The command bar can't require a file, so run a boss's file with the builder pasted in
+front of it, as one chunk. From the MCP, a quick way is to copy both files joined into a
+temporary ModuleScript under `src/shared/Combat` (Rojo syncs it; nothing requires it), run
+`loadstring(that.Source)()` in the Edit DataModel, then delete the file.
+Rerun it after changing a pose; it rebuilds `ServerStorage.KeyframeSequences.<Boss>` (save the
+place).
 
-- **Published:** all 7 are Animation assets owned by the game's group (423275116; an
+- **Published:** all of them are Animation assets owned by the game's group (423275116; an
   animation only plays in a game its owner owns), and `AnimationsConfig` holds their ids.
 - **Publishing from here:** the Studio MCP can't save files and can't reach localhost, so a
   sequence is serialized (`SerializationService`) inside a `task.spawn` (it times out
-  otherwise), its hex read back through `execute_luau`, decoded to `.rbxm` in
+  otherwise), returned as base64 with its length and a checksum from one `execute_luau`, pulled
+  out of the session transcript by a small Python script, decoded to `.rbxm` in
   `RobloxDev/Art/KillZombies/export/animations`, and uploaded with `open_cloud_invoke`
   (`POST /assets/v1/assets`, `assetType` Animation, `creator.groupId`, `model/x-rbxm`).
   A rebuilt animation needs a new upload and id.
 - **Unpublished preview:** an AnimationsConfig value `"kfs:Swampjaw/<Name>"` makes
   `EnemyAnimations` register that KeyframeSequence from `Shared.Assets.KeyframeSequences`
-  (`KeyframeSequenceProvider`), so it plays in Studio playtests (set the tool's `FOLDER_ROOT`
-  to `Shared.Assets` to build there). A live game warns once and plays nothing for it.
+  (`KeyframeSequenceProvider`), so it plays in Studio playtests (set the tool's `ROOT` to
+  `Shared.Assets` to build there). A live game warns once and plays nothing for it.
 - **Attack animations:** an attack kind plays its animations through
   `Common/AttackAnimations` when its fields are set (Charge: `WindupAnimation`,
-  `ChargeAnimation` looped, `SnapAnimation`; MudBomb: `ThrowAnimation`; Quake: `SlamAnimation`)
+  `ChargeAnimation` looped, `TurnAnimation` between dashes, `SnapAnimation`; MudBomb:
+  `ThrowAnimation`; Quake and Eruption: `SlamAnimation`; Lash: `ThrowAnimation`, then
+  `ReelAnimation` on a catch; DropRain and Volcano: `SummonAnimation`; Spokes:
+  `StompAnimation`; RollingLog: `LiftAnimation`; Blast: `BlastAnimation`)
   and then skips its code pose, but only when the animation actually loaded
   (`AttackAnimations.Available`): unset, or `"kfs:"` in a live game, and the code pose (Lean,
   Arms, Jaw) acts it out. A one-shot is started at the attack's own time and kept in step with
@@ -697,7 +973,8 @@ Plays once the intro hands over. It plays on a tutorial session only: `TutorialC
 new player (profiles from before it existed saved true). Finishing or skipping it fires
 `Tutorial.CutsceneFinished`, and `TutorialService` marks the tutorial done while
 `CutsceneConfig.FinishesTutorial` is on; leaving part way plays it again next time. About 73s. It's set in
-`Workspace.Map.Areas.CherryBlossom`, stars the `Sakura Red Panda`, and the story is cosmetic:
+`Workspace.Map.CutsceneStage.CherryBlossom`, a full-size copy of Cherry Blossom 1200 studs to the
+side of the map, made before the areas shrank (the shots use its whole width); it stars the `Sakura Red Panda`, and the story is cosmetic:
 nothing it shows is granted, and the losing phase explains why the player starts from zero. The
 last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick up.
 
@@ -761,14 +1038,69 @@ last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick
   (`MIN/MAX_INTERVAL` = 5–10s) is set for testing.
 - **Overlap:** the world boss leaderboard overlaps the right-side icons.
 - **Bosses built so far:** Undead Scarecrow (Green Fields, GDD boss 1; Straw Spin up close,
-  Pitchfork Fence further out, Straw Burst at any range) and Swampjaw (Wet Lands; Swamp Quake up
-  close, Gator Lunge mid range, Mud Bomb far out). `Assets.Enemies.Swampjaw` was converted from
+  Pitchfork Fence further out, Straw Burst at any range), Swampjaw (Wet Lands; Swamp Quake up
+  close, Gator Lunge mid range, Mud Bomb far out), Pharaoh Mummy (Sand Lands, GDD boss 3;
+  Sand Eruption up close, Bandage Lash mid range, Sarcophagus Rain at any range),
+  Thornstalker (Wild Woods, GDD boss 4; Bramble Spokes up close, Antler Rampage mid range,
+  Rolling Log far out) and Undead Yeti (Frozen Lands, GDD boss 5; Frost Stomp up close, a Quake
+  in ice; Crystal Lanes mid range, Spokes as a three-lane fan; Ice Boulder far out, a
+  RollingLog). `Assets.Enemies.UndeadYeti` was converted from `Workspace.Bosses.UndeadYeti`
+  like the Thornstalker (same joint names, so `EnemyAttacksConfig.ArmRigs.UpperArms`; its Quake
+  overrides the kind's Swampjaw `ArmRig` with it). Its `IceBoulder`, `IceShard` and
+  `LandedIceObstacle` came from `Workspace.BossAttackAssets.UndeadYeti_Attacks`; the crystal
+  lane segment, the lane-end cluster and two ice chunks are built by
+  `RobloxDev/Art/KillZombies/kz_yeti_ice.py` (headless; `export/<Name>.fbx`, `YetiIce.blend`),
+  on palette v3 (v2 plus four ice colours; texture `rbxassetid://74265773778793`, from a Decal
+  upload: an Open Cloud "Image" asset draws untextured), uploaded as Models owned by the group.
+  Palette meshes' `Color` is set near their main colour, which shows until the texture loads.
+  Molten Colossus (Lava Lands, GDD boss 6): Magma Quake up close (a Quake in lava), Explosive
+  Lanes mid range (Spokes fan, Explode), Core Blast far out (Blast), Magma Fissure at any range
+  (Spokes Targets with BurnTime), and below half health its Volcano phase. 
+  `Assets.Enemies.MoltenColossus` was converted from `Workspace.Bosses.MoltenColossus` like the
+  Thornstalker; its chest `Core` (a Neon part on a Motor6D) is what Core Blast charges. Its
+  `LavaFissureSegment`, `LavaSpikeCluster` and `EruptionRock` came from
+  `Workspace.BossAttackAssets.MoltenColossus_Attacks` (the fissure segment got a `Flames`
+  emitter, off on the template). The volcano, its lava, the lava blob and the splash are built by
+  `RobloxDev/Art/KillZombies/kz_colossus_volcano.py` (`ColossusVolcano.blend`): in
+  `BossAttacks.MoltenColossus`, `Volcano` is the palette-textured body with `Lava` (Neon) on a
+  classic `Weld` (a WeldConstraint doesn't follow when the anchored body's CFrame is set), a
+  `Crater` Attachment with smoke and fire, and a light; `LavaBlob` (Neon, smoke trail) and
+  `LavaSplash` (Neon). `Assets.Enemies.Thornstalker` was converted from the user's Humanoid
+  rig in `Workspace.Bosses` (same joint names as the Pharaoh, so its arms use the same
+  `ArmRig`); its parts came from `Workspace.BossAttackAssets.Thornstalker_Attacks`. The
+  `RollingLog` mesh is built by `RobloxDev/Art/KillZombies/kz_thornstalker_log.py` (run
+  headless; it writes `export/ThornstalkerLog.fbx` and `ThornstalkerLog.blend`), coloured by
+  palette v2 like the area zombies, uploaded as a Model owned by the group.
+  `Assets.Enemies.PharaohMummy` was converted the same way from `Workspace.Bosses.PharaohMummy`,
+  with a placeholder staff (a union, `BossAttacks.PharaohMummy.Staff`) welded to `Hand_R`; the
+  sarcophagus is a placeholder union too. `Assets.Enemies.Swampjaw` was converted from
   the user's Humanoid rig in `Workspace.Bosses` (AnimationController instead, root anchored). Its
   idle, walk and attack animations are built in code (see "Enemy animations built in code"). The Bog Bloater (GDD boss 2) and the Zombie Brute
   (`ZombieBoss`) are in no wave now.
   `Assets.Enemies.BogBloater` is a placeholder: a recolored copy of `ZombieBoss` with a belly,
-  frogs and a `Mouth` Attachment. No area from Sand Lands on has a boss yet (the Pharaoh Mummy
-  is GDD boss 3), so they clear on their last wave.
+  frogs and a `Mouth` Attachment.
+  Sunken Captain (Ocean Depths, GDD boss 7 in Rotfin's place): Whirlpool up close (a Quake that
+  drags players in first, then a water ring to jump), Anchor Hook mid range (a Lash: an iron
+  `AnchorChain`, a recoloured copy of the Pharaoh's bandage strip, with an `Anchor` tip),
+  Pirate Ships (Sweep, three lanes) and Tidal Wave (Sweep, a wall with a gap) at any range,
+  and below half health its Enrage phase (`AttackGap` 2s, `CooldownScale` 0.35).
+  Fossil Warden (Ancient Lands, GDD boss 8): Ancient Roar up close (a push and 1s stun, no
+  damage), Pillar Row mid range (FenceLine with the user's `RisingPillar`, solid for 5s), Ruin
+  Collapse at any range (DropRain with scattered drops: `FallingRuinChunk` shattering into a
+  solid `RubblePile`), Bone Spokes up close (a Spokes wheel), and below half health its
+  Crumbling Temple phase (`Temple`). Both were converted from the user's Humanoid rigs in
+  `Workspace.Bosses` like the Thornstalker (same joint names, so `ArmRigs.UpperArms`), and
+  their attack parts copied from `Workspace.BossAttackAssets.<Boss>_Attacks`. The `PirateShip`
+  (a placeholder galleon), `Anchor`, `BoneSpikeSegment` and `BoneSpikeCluster` are built by
+  `RobloxDev/Art/KillZombies/kz_ocean_ancient.py` (`OceanAncient.blend`) on palette v4 (v3 plus
+  three colours; Decal 93671998020500, texture `rbxassetid://104099059876162`; v3 is kept as
+  `export/KZ_Palette_v3.*`). A mesh over 2048 units at import (20 studs, as these export 100x)
+  is shrunk to fit: the ship came in at 0.79 and its Size was set back by hand.
+  No area from Cosmic Lands on has a boss yet (GDD bosses 9 to 12), so they clear on their
+  last wave.
+- **Missing sound:** `EggExplosion` isn't in `SoundService.SFX` (only `Explosion` is), though
+  `CagesConfig.EXPLODE_SOUND`, `WorldBossConfig.DeathSound`, `WeaponShopConfig.REVEAL_SOUND`
+  and the cutscene's `Blast` name it, so those play nothing.
 - **Undead Scarecrow (GDD boss 1):** `Assets.Enemies.UndeadScarecrow` is modelled
   in the same .blend (collection `UndeadScarecrow`) and merged the same way, but rigged from
   scratch: about 18 studs tall, its shoulder joints at the real shoulders because its arms hang

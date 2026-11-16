@@ -1,4 +1,5 @@
 local AnimationsConfig = require(script.Parent.Animations.AnimationsConfig)
+local EnemyAttacksConfig = require(script.Parent.EnemyAttacksConfig)
 
 local EnemiesConfig = {}
 
@@ -43,11 +44,17 @@ export type Attack = {
 	-- Seconds it stays still after the hit before walking again (default 0).
 	Recovery: number?,
 	-- When more than one attack could start, one is picked at random by
-	-- weight (default 1). 0 turns the attack off, e.g. to test the others.
+	-- weight (default 1). 0 turns the attack off, e.g. to test the others;
+	-- a phase's attack (Phases) has 0, as only its phase starts it.
 	Weight: number?,
+	-- Can't be hurt from the attack's start until it ends (Recovery
+	-- included): a phase's cutscene, when it can't fight back either.
+	Invulnerable: boolean?,
 	-- Knocks the player down on a hit (KnockbackService): pushed away at Force,
-	-- thrown up at Up, unable to move for Stun seconds.
-	Knockback: { Force: number, Up: number, Stun: number }?,
+	-- thrown up at Up, unable to move for Stun seconds. With Pull (hazard
+	-- kinds only), pulled toward the hazard's KnockFrom at Force instead,
+	-- stopping StopShort studs before it, then held Stun seconds (Up unused).
+	Knockback: { Force: number, Up: number, Stun: number, Pull: boolean?, StopShort: number? }?,
 	Range: number?,
 	Animation: string?,
 	Radius: number?,
@@ -93,6 +100,23 @@ export type Enemy = {
 	KnockbackTaken: number?,
 	-- By name. Without any it never hurts anyone.
 	Attacks: { [string]: Attack }?,
+	-- Seconds it walks and chases between one attack ending and the next
+	-- starting (default 0: straight into the next one that's ready). A phase's
+	-- CooldownScale shortens it too, so a boss with a gap visibly speeds up.
+	AttackGap: number?,
+	-- In order: when its health first drops below each one's HealthBelow
+	-- share, it calls off what it's doing and starts that one's Attack.
+	Phases: { Phase }?,
+}
+
+export type Phase = {
+	-- A share of its max health (0 to 1), each lower than the one before.
+	HealthBelow: number,
+	-- One of its Attacks, with Weight 0 so only the phase starts it.
+	Attack: string,
+	-- From then on, every attack's Cooldown and the enemy's AttackGap are
+	-- multiplied by this (below 1: it attacks more often). Default: unchanged.
+	CooldownScale: number?,
 }
 
 -- Walk speeds, in studs a second. Players walk at 25
@@ -415,6 +439,943 @@ EnemiesConfig.Items = {
 			},
 		},
 	},
+	-- Sand Lands' boss (GDD boss 3). Lashes a bandage at players at mid range
+	-- and reels them in, erupts sand spikes in a pattern round itself up
+	-- close, and drops sarcophagi on everyone at any range.
+	PharaohMummy = {
+		Name = "Pharaoh Mummy",
+		Model = "PharaohMummy",
+		IdleAnimation = "PharaohIdle",
+		WalkAnimation = "PharaohWalk",
+		WalkAnimationSpeed = 2.5,
+		MaxHealth = 6000,
+		WalkSpeed = BOSS_WALK_SPEED,
+		StopDistance = 3,
+		Separation = 8,
+		-- About half its width.
+		Radius = 8,
+		KnockbackTaken = 0.1,
+		Attacks = {
+			BandageLash = {
+				Kind = "Lash",
+				-- Pulls back and throws (the bandage leaves at Windup); yanks a
+				-- caught player in.
+				ThrowAnimation = "PharaohLashThrow",
+				ReelAnimation = "PharaohLashReel",
+				-- Its bandage and tip: Shared.Assets.BossAttacks.PharaohMummy.
+				AssetFolder = "PharaohMummy",
+				-- To the one player it catches.
+				Damage = 20,
+				-- Goes for a player between these many studs of its centre; the
+				-- bandage reaches Overshoot studs past them, HitWidth studs across.
+				MinDistance = 12,
+				MaxDistance = 45,
+				Overshoot = 4,
+				HitWidth = 4,
+				-- The bandage leaves this many studs right of and ahead of its
+				-- centre (its right hand), on every side the same.
+				HandSide = 5,
+				HandForward = 1,
+				-- The pull-back, then the bandage flying out to full reach.
+				Windup = 0.8,
+				ExtendTime = 0.18,
+				-- Only time the attack; Recovery covers the reel-in either way, plus
+				-- the clients' drawing delay.
+				Ticks = 2,
+				TickInterval = 0.1,
+				Recovery = 1.6,
+				Cooldown = 5,
+				-- A caught player is pulled in at Force studs a second, landing
+				-- StopShort studs from its centre, held Stun seconds after.
+				Knockback = { Pull = true, Force = 80, StopShort = 11, Up = 0, Stun = 0.4 },
+			},
+			SandEruption = {
+				Kind = "Eruption",
+				-- Fists up, then driven into the ground at Windup.
+				SlamAnimation = "PharaohEruptionSlam",
+				-- Its spikes: Shared.Assets.BossAttacks.PharaohMummy.
+				AssetFolder = "PharaohMummy",
+				-- Once a wave, to a player in an erupting slice.
+				Damage = 25,
+				-- Starts with a player within this many studs of its centre (above
+				-- its Radius + StopDistance, 11, or it would stop walking short).
+				TriggerRange = 20,
+				-- Slices pie slices out to Radius studs, dealt out over Ticks waves
+				-- TickInterval apart (every other slice with 8 and 2).
+				Radius = 20,
+				Slices = 8,
+				SpikesPerSlice = 3,
+				Ticks = 2,
+				TickInterval = 0.9,
+				-- Fists up and the slam (the first wave's warning fits in it).
+				Windup = 1.1,
+				-- Its waves, the held slam, straightening up and the drawing delay.
+				Recovery = 1.9,
+				Cooldown = 6,
+				Knockback = { Force = 25, Up = 55, Stun = 0.7 },
+			},
+			SarcophagusRain = {
+				Kind = "DropRain",
+				-- Arms raised as it calls them down.
+				SummonAnimation = "PharaohRainSummon",
+				-- The sarcophagus: Shared.Assets.BossAttacks.PharaohMummy.
+				AssetFolder = "PharaohMummy",
+				-- Once a wave, to everyone within Radius studs of where one lands.
+				Damage = 22,
+				Radius = 3.5,
+				-- One on each of up to MaxTargets players within MaxDistance studs,
+				-- within AimJitter studs of where each is as its circle shows.
+				MaxDistance = 200,
+				MaxTargets = 4,
+				AimJitter = 1.5,
+				-- Raising its arms and the first fall; it lands at Windup, the
+				-- rest Ticks waves TickInterval apart.
+				Windup = 2,
+				Ticks = 3,
+				TickInterval = 0.8,
+				-- Its waves, lowering its arms and the drawing delay.
+				Recovery = 2.3,
+				Cooldown = 9,
+				Weight = 0.6,
+				Knockback = { Force = 30, Up = 25, Stun = 0.4 },
+			},
+		},
+	},
+	-- Wild Woods' boss (GDD boss 4). Bursts roots along lanes round itself up
+	-- close (stand in a gap), charges down a lane three times at mid range
+	-- (leave the lane), and bowls a log down a lane from further out (sidestep
+	-- or jump it). Its animations are built by tools/ThornstalkerAnimations.luau.
+	Thornstalker = {
+		Name = "Thornstalker",
+		Model = "Thornstalker",
+		IdleAnimation = "ThornstalkerIdle",
+		WalkAnimation = "ThornstalkerWalk",
+		WalkAnimationSpeed = 2.5,
+		MaxHealth = 15000,
+		WalkSpeed = BOSS_WALK_SPEED,
+		StopDistance = 3,
+		Separation = 8,
+		-- About half its width.
+		Radius = 8,
+		KnockbackTaken = 0.1,
+		Attacks = {
+			BrambleSpokes = {
+				Kind = "Spokes",
+				-- Rears up and stomps as each wave erupts.
+				StompAnimation = "ThornstalkerStomp",
+				-- Its roots: Shared.Assets.BossAttacks.Thornstalker.
+				AssetFolder = "Thornstalker",
+				-- Once a wave, to a player on a lane as the roots race past.
+				Damage = 25,
+				-- Starts with a player within this many studs of its centre (above
+				-- its Radius + StopDistance, 11, or it would stop walking short).
+				TriggerRange = 22,
+				-- Spokes lanes from InnerRadius to Length studs out, HitWidth studs
+				-- across (gaps between them are about 4 studs wide where players
+				-- stand, at its edge); the roots race out at RunSpeed studs a second.
+				Spokes = 6,
+				InnerRadius = 5,
+				Length = 34,
+				HitWidth = 4,
+				RunSpeed = 70,
+				-- Two waves TickInterval apart, the second turned half a gap
+				-- (WaveTurn degrees, by default 180 / Spokes).
+				Ticks = 2,
+				TickInterval = 1,
+				-- Rearing up and the stomp (the first wave's warning fits in it).
+				Windup = 1.2,
+				-- The second wave, its run or the held stomp, straightening up and
+				-- the drawing delay.
+				Recovery = 2.2,
+				Cooldown = 6,
+				Knockback = { Force = 30, Up = 50, Stun = 0.6 },
+			},
+			AntlerRampage = {
+				Kind = "Charge",
+				-- Lowers its antlers and paws (through Windup), charges (looped
+				-- through each dash), skids and lowers them again between dashes,
+				-- and skids to a stop at the end.
+				WindupAnimation = "ThornstalkerRampageWindup",
+				ChargeAnimation = "ThornstalkerRampageCharge",
+				TurnAnimation = "ThornstalkerRampageTurn",
+				SnapAnimation = "ThornstalkerRampageStop",
+				-- Once per charge, to each player it runs through.
+				Damage = 22,
+				-- The first charge goes for a player between these many studs of
+				-- its centre; the next ones for whoever is nearest. Each runs
+				-- Overshoot studs past them.
+				MinDistance = 14,
+				MaxDistance = 50,
+				Overshoot = 10,
+				-- Studs across the strip that's dangerous (its body is about 16 wide).
+				HitWidth = 10,
+				-- Three charges of DashTime, turning for TurnTime between them while
+				-- the next strip fills.
+				Windup = 1,
+				Dashes = 3,
+				DashTime = 0.5,
+				TurnTime = 0.8,
+				-- Only time the attack (its hits are hazards through each dash).
+				Ticks = 32,
+				TickInterval = 0.1,
+				-- 3 dashes, 2 turns and straightening up (SettleTime).
+				Recovery = 3.6,
+				Cooldown = 7,
+				-- No jaw to open, and its own dust and skid sound.
+				JawOpen = 0,
+				DustColor = Color3.fromRGB(110, 80, 50),
+				WindupSound = "ZombieGrowl",
+				SkidSound = "Boss Stomp",
+				SnapSound = "GroundSmash",
+				Knockback = { Force = 70, Up = 35, Stun = 0.6 },
+			},
+			RollingLog = {
+				Kind = "RollingLog",
+				-- Rips the log up, holds it overhead and bowls it (landing at Windup).
+				LiftAnimation = "ThornstalkerLogThrow",
+				-- The log and its bark chunks: Shared.Assets.BossAttacks.Thornstalker.
+				AssetFolder = "Thornstalker",
+				-- To a player the log rolls over while they're on the ground.
+				Damage = 28,
+				-- Goes for a player between these many studs of its centre. The log
+				-- lands StartForward studs ahead and rolls at RollSpeed studs a
+				-- second to the edge of the area, at most MaxRoll studs.
+				MinDistance = 16,
+				MaxDistance = 70,
+				StartForward = 10,
+				RollSpeed = 40,
+				MaxRoll = 90,
+				-- The log's length across the lane and its depth along it (the
+				-- model is 12.4 long and about 5.5 thick).
+				HitWidth = 12,
+				HitDepth = 4.5,
+				-- Ripping it up, holding it and bowling it.
+				Windup = 1.6,
+				-- The longest roll (90 / 40 = 2.25s) and the drawing delay.
+				Recovery = 2.5,
+				Cooldown = 7,
+				Knockback = { Force = 55, Up = 40, Stun = 0.6 },
+			},
+		},
+	},
+	-- Frozen Lands' boss (GDD boss 5). Stomps out a frost ring up close (jump
+	-- it), fans three lanes of ice crystals at a player at mid range (step out
+	-- of the fan or into a gap), and bowls an ice boulder down a lane from
+	-- further out (sidestep or jump it). Its animations are built by
+	-- tools/YetiAnimations.luau; its ice by Art/KillZombies/kz_yeti_ice.py.
+	UndeadYeti = {
+		Name = "Undead Yeti",
+		Model = "UndeadYeti",
+		IdleAnimation = "UndeadYetiIdle",
+		WalkAnimation = "UndeadYetiWalk",
+		WalkAnimationSpeed = 2.5,
+		MaxHealth = 37_500,
+		WalkSpeed = BOSS_WALK_SPEED,
+		StopDistance = 3,
+		Separation = 8,
+		-- About half its width.
+		Radius = 8,
+		KnockbackTaken = 0.1,
+		Attacks = {
+			FrostStomp = {
+				Kind = "Quake",
+				-- Rears up on one leg and stomps; the foot lands at Windup.
+				SlamAnimation = "UndeadYetiFrostStomp",
+				-- Its ice chunks: Shared.Assets.BossAttacks.UndeadYeti.
+				AssetFolder = "UndeadYeti",
+				-- Once per player the ring passes while they're on the ground.
+				Damage = 26,
+				-- Starts with a player within this many studs of its centre (above
+				-- its Radius + StopDistance, 11, or it would stop walking short).
+				TriggerRange = 22,
+				-- The ring rolls out from StartRadius to MaxRadius at RingSpeed studs
+				-- a second, RingWidth studs deep.
+				StartRadius = 6,
+				MaxRadius = 48,
+				RingSpeed = 30,
+				RingWidth = 4,
+				-- Rearing up and the stomp.
+				Windup = 1.2,
+				-- Only time the attack: it stands still about its roll
+				-- ((48 - 6) / 30 = 1.4s) after the stomp.
+				Ticks = 15,
+				TickInterval = 0.1,
+				Recovery = 1,
+				Cooldown = 6,
+				Knockback = { Force = 40, Up = 50, Stun = 0.6 },
+				-- Its look (EnemyAttacksConfig.Kinds.Quake): a ring of ice instead
+				-- of mud, ice chunks and snow, no jaw, and its own shoulders for
+				-- the code pose.
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				JawOpen = 0,
+				RingColor = Color3.fromRGB(160, 220, 250),
+				RingMaterial = Enum.Material.Ice,
+				DebrisAssets = { "IceChunkA", "IceChunkB", "IceShard" },
+				DustColor = Color3.fromRGB(235, 245, 255),
+				LandSound = "Boss Stomp",
+			},
+			CrystalLanes = {
+				Kind = "Spokes",
+				-- Hammers both fists into the ground as the crystals burst out.
+				StompAnimation = "UndeadYetiCrystalSlam",
+				-- Its crystals: Shared.Assets.BossAttacks.UndeadYeti.
+				AssetFolder = "UndeadYeti",
+				-- To a player on a lane as the crystals race past.
+				Damage = 26,
+				-- Goes for the nearest player between these many studs of its
+				-- centre: three lanes fan out at them, SpreadAngle degrees apart
+				-- (the middle one on them), each Overshoot studs past where they
+				-- stood but at most Length studs from its centre (and never past
+				-- the area's edge). The gaps between lanes are about 1 stud wide
+				-- at MinDistance and 8 at 30, so close in, leaving the fan is the
+				-- dodge; further out, a gap works too.
+				Spokes = 3,
+				SpreadAngle = 30,
+				MinDistance = 16,
+				MaxDistance = 50,
+				Overshoot = 10,
+				-- Lanes start InnerRadius studs out and are HitWidth studs across
+				-- (the crystals' width at RootScale); the crystals race out at
+				-- RunSpeed studs a second.
+				InnerRadius = 5,
+				Length = 60,
+				HitWidth = 7.5,
+				RunSpeed = 55,
+				-- Fists up and the slam (the lanes' warning fits in it).
+				Windup = 1.2,
+				-- Its longest run ((60 - 5) / 55 = 1s), straightening up and the
+				-- drawing delay.
+				Recovery = 1.8,
+				Cooldown = 5,
+				Knockback = { Force = 30, Up = 50, Stun = 0.6 },
+				-- Its look (EnemyAttacksConfig.Kinds.Spokes): ice crystals instead
+				-- of roots, a crystal cluster at each lane's end, snow and frost.
+				RootAsset = "IceCrystalSegment",
+				-- The segment (8.5 long, 6.2 tall, 4 across) and the cluster (8.4
+				-- by 8.6 by 6.8) at these scales: segments about 11 long, 12.5 tall
+				-- and 7.7 across.
+				RootScale = Vector3.new(1.3, 2, 1.9),
+				TipAsset = "IceCrystalCluster",
+				TipScale = 1.4,
+				RootSink = 0.9,
+				RootHold = 0.9,
+				DustColor = Color3.fromRGB(235, 245, 255),
+				LeafColor = Color3.fromRGB(160, 220, 250),
+				-- A short crack per row of crystals (about 5 rows in a second, so a
+				-- long sound would pile up).
+				RootSound = "PharaohMummy/LashCrack",
+				LandSound = "GroundSmash",
+			},
+			IceBoulder = {
+				Kind = "RollingLog",
+				-- Rips the boulder up, holds it overhead and bowls it (landing at
+				-- Windup).
+				LiftAnimation = "UndeadYetiBoulderThrow",
+				-- The boulder and its chunks: Shared.Assets.BossAttacks.UndeadYeti.
+				AssetFolder = "UndeadYeti",
+				-- To a player the boulder rolls over while they're on the ground.
+				Damage = 30,
+				-- Goes for a player between these many studs of its centre. The
+				-- boulder lands StartForward studs ahead and rolls at RollSpeed
+				-- studs a second to the edge of the area, at most MaxRoll studs.
+				MinDistance = 22,
+				MaxDistance = 75,
+				StartForward = 13,
+				RollSpeed = 42,
+				MaxRoll = 90,
+				-- The boulder's width across the lane and its depth along it (the
+				-- model at LogScale is about 11 by 10.4).
+				HitWidth = 10.5,
+				HitDepth = 9,
+				-- Ripping it up, holding it and bowling it.
+				Windup = 1.6,
+				-- The longest roll (90 / 42 = 2.15s) and the drawing delay.
+				Recovery = 2.4,
+				Cooldown = 7,
+				Knockback = { Force = 55, Up = 40, Stun = 0.6 },
+				-- Its look (EnemyAttacksConfig.Kinds.RollingLog): the ice boulder,
+				-- ice chunks and snow instead of bark and leaves.
+				LogAsset = "IceBoulder",
+				LogScale = 1.3,
+				-- Ripped up clear of its body, and held higher overhead, since it's
+				-- bigger than the Thornstalker's log.
+				RipForward = 9,
+				HoldOffset = Vector3.new(0, 14, -1),
+				ChunkAssets = { "IceChunkA", "IceChunkB", "IceShard" },
+				ChunkScale = 0.8,
+				DustColor = Color3.fromRGB(235, 245, 255),
+				LeafColor = Color3.fromRGB(160, 220, 250),
+				SmashSound = "EggCracking",
+			},
+		},
+	},
+	-- Lava Lands' boss (GDD boss 6). Slams out a ring of lava up close (jump
+	-- it), fans three lanes of explosions at a player at mid range, fires a
+	-- wide blast from its core down a lane from further out (step out of the
+	-- strip), and at any range cracks a burning fissure toward every player
+	-- (sidestep it, then keep off it while it burns). Below half health
+	-- (Phases) it raises a volcano in the middle of the area that rains lava
+	-- on random spots for the rest of the fight. Its animations are built by
+	-- tools/ColossusAnimations.luau; the volcano and lava by
+	-- Art/KillZombies/kz_colossus_volcano.py.
+	MoltenColossus = {
+		Name = "Molten Colossus",
+		Model = "MoltenColossus",
+		IdleAnimation = "ColossusIdle",
+		WalkAnimation = "ColossusWalk",
+		WalkAnimationSpeed = 2.5,
+		MaxHealth = 94_000,
+		WalkSpeed = BOSS_WALK_SPEED,
+		StopDistance = 3,
+		Separation = 8,
+		-- About half its width (the fists reach further).
+		Radius = 8,
+		KnockbackTaken = 0.1,
+		Phases = {
+			{ HealthBelow = 0.5, Attack = "VolcanoRise" },
+		},
+		Attacks = {
+			MagmaQuake = {
+				Kind = "Quake",
+				-- Both fists overhead and slammed down at Windup.
+				SlamAnimation = "ColossusQuakeSlam",
+				-- Its rocks: Shared.Assets.BossAttacks.MoltenColossus.
+				AssetFolder = "MoltenColossus",
+				-- Once per player the ring passes while they're on the ground.
+				Damage = 28,
+				-- Starts with a player within this many studs of its centre (above
+				-- its Radius + StopDistance, 11, or it would stop walking short).
+				TriggerRange = 22,
+				-- The ring rolls out from StartRadius to MaxRadius at RingSpeed studs
+				-- a second, RingWidth studs deep.
+				StartRadius = 6,
+				MaxRadius = 48,
+				RingSpeed = 30,
+				RingWidth = 4,
+				Windup = 1.2,
+				-- Only time the attack: it stands about its roll ((48 - 6) / 30 =
+				-- 1.4s) after the slam.
+				Ticks = 15,
+				TickInterval = 0.1,
+				Recovery = 1,
+				Cooldown = 6,
+				Knockback = { Force = 40, Up = 50, Stun = 0.6 },
+				-- Its look (EnemyAttacksConfig.Kinds.Quake): a ring of molten lava,
+				-- rock chunks, dark dust, its own shoulders for the code pose.
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				JawOpen = 0,
+				RingColor = Color3.fromRGB(255, 110, 20),
+				RingMaterial = Enum.Material.Neon,
+				DebrisAssets = { "EruptionRock" },
+				DebrisScale = 0.3,
+				DustColor = Color3.fromRGB(70, 55, 50),
+				LandSound = "Boss Stomp",
+			},
+			ExplosiveLanes = {
+				Kind = "Spokes",
+				-- Punches the ground as the explosions set off.
+				StompAnimation = "ColossusLanesSlam",
+				AssetFolder = "MoltenColossus",
+				-- To a player on a lane as the explosions reach them.
+				Damage = 26,
+				-- Three lanes fan out at the nearest player between these many
+				-- studs of its centre, SpreadAngle degrees apart, each reaching
+				-- Overshoot studs past them (at most Length, never past the edge).
+				Spokes = 3,
+				SpreadAngle = 25,
+				MinDistance = 12,
+				MaxDistance = 45,
+				Overshoot = 8,
+				-- From InnerRadius out, HitWidth studs across; the explosions go off
+				-- one after another (SegmentSpacing apart) at RunSpeed studs a
+				-- second, slow enough to watch them come.
+				InnerRadius = 6,
+				Length = 55,
+				HitWidth = 7,
+				RunSpeed = 40,
+				SegmentStyle = "Explode",
+				SegmentSpacing = 7,
+				ExplodeRadius = 4.5,
+				Windup = 1.2,
+				-- Its longest run ((55 - 6) / 40 = 1.2s), settling and the drawing
+				-- delay.
+				Recovery = 2,
+				Cooldown = 5,
+				Knockback = { Force = 40, Up = 40, Stun = 0.5 },
+				RootSound = "Explosion",
+				RootPitchStep = 0.04,
+				RootShake = 0.25,
+				LandSound = "GroundSmash",
+				DustColor = Color3.fromRGB(70, 55, 50),
+			},
+			CoreBlast = {
+				Kind = "Blast",
+				-- Braces and charges its core, thrusting forward as it fires.
+				BlastAnimation = "ColossusCoreBlast",
+				-- Once, to everyone the blast tears through.
+				Damage = 32,
+				-- Fires at the nearest player between these many studs of its
+				-- centre: a lane HitWidth wide from InnerRadius out to Overshoot
+				-- studs past them (at most Length, never past the edge), torn down
+				-- at BlastSpeed studs a second.
+				MinDistance = 25,
+				MaxDistance = 80,
+				Overshoot = 15,
+				InnerRadius = 6,
+				Length = 90,
+				HitWidth = 12,
+				BlastSpeed = 120,
+				-- The charge; it fires at Windup.
+				Windup = 1.3,
+				-- The longest blast ((90 - 6) / 120 = 0.7s), BlastHold and FadeTime
+				-- (EnemyAttacksConfig), and the drawing delay.
+				Recovery = 1.5,
+				Cooldown = 6,
+				Knockback = { Force = 60, Up = 30, Stun = 0.6 },
+			},
+			MagmaFissure = {
+				Kind = "Spokes",
+				-- Drives a fist into the ground and the cracks race out.
+				StompAnimation = "ColossusFissureStrike",
+				-- The crack and its end: Shared.Assets.BossAttacks.MoltenColossus.
+				AssetFolder = "MoltenColossus",
+				-- To a player the crack runs over.
+				Damage = 20,
+				-- One crack at each player between these many studs of its centre
+				-- (up to MaxTargets), Overshoot studs past them, at most Length.
+				Layout = "Targets",
+				MinDistance = 8,
+				MaxDistance = 70,
+				MaxTargets = 4,
+				Overshoot = 10,
+				InnerRadius = 5,
+				Length = 80,
+				HitWidth = 5,
+				RunSpeed = 55,
+				-- Each crack keeps burning BurnTime seconds after it's run out,
+				-- hurting BurnDamage every BurnRehit seconds to anyone on it.
+				BurnTime = 3,
+				BurnDamage = 6,
+				BurnRehit = 0.5,
+				Windup = 1,
+				-- Its longest run ((80 - 5) / 55 = 1.4s), settling and the drawing
+				-- delay; the burning outlasts it on its own.
+				Recovery = 2.1,
+				Cooldown = 6,
+				Knockback = { Force = 30, Up = 35, Stun = 0.4 },
+				-- Its look (EnemyAttacksConfig.Kinds.Spokes): the crack segments
+				-- (15 long, 9 wide) narrowed to the lane, standing while it burns,
+				-- with a spike cluster at each end.
+				RootAsset = "LavaFissureSegment",
+				RootScale = Vector3.new(0.7, 1, 0.6),
+				RootSink = 0.4,
+				RootHold = 3,
+				TelegraphTime = 0.8,
+				TipAsset = "LavaSpikeCluster",
+				TipScale = 0.6,
+				DustColor = Color3.fromRGB(70, 55, 50),
+				LeafColor = Color3.fromRGB(255, 110, 20),
+				RootSound = "PharaohMummy/LashCrack",
+				LandSound = "GroundSmash",
+			},
+			-- Phase 2 (Phases): only started below half health.
+			VolcanoRise = {
+				Kind = "Volcano",
+				Weight = 0,
+				Invulnerable = true,
+				-- Slams the ground at Windup and watches the volcano rise.
+				SummonAnimation = "ColossusVolcanoSummon",
+				-- The volcano, lava blob and splash, and the rocks off it.
+				AssetFolder = "MoltenColossus",
+				-- Per blob, to everyone within Radius studs of where it lands.
+				Damage = 22,
+				Radius = 5,
+				-- The volcano's size on the ground (no blob lands within this plus
+				-- Radius of its middle; enemies walk around it).
+				VolcanoRadius = 10,
+				-- A blob every DropInterval seconds, landing FlightTime after it
+				-- leaves the crater; its circle shows WarnTime before it lands.
+				-- Every AimEvery-th lands within AimJitter studs of a player.
+				DropInterval = 0.6,
+				FlightTime = 1.4,
+				WarnTime = 1,
+				AimEvery = 3,
+				AimJitter = 2,
+				-- The slam, then the rise (RiseTime) and the camera easing back
+				-- (CameraEaseTime) with the drawing delay.
+				Windup = 0.9,
+				Recovery = 2.8,
+				Cooldown = 1,
+				Knockback = { Force = 35, Up = 30, Stun = 0.4 },
+			},
+		},
+	},
+	-- Ocean Depths' boss (GDD boss 7, the Rotfin slot). Hurls an anchor on a
+	-- chain to drag a player in at mid range, calls pirate ships across the
+	-- area in three lanes and a tidal wave down it (get to its gap), and up
+	-- close opens a whirlpool that drags players in before a ring of water
+	-- rolls out (jump it). Below half health it looks up and rages: from then
+	-- on it attacks more often (CooldownScale).
+	SunkenCaptain = {
+		Name = "Sunken Captain",
+		Model = "SunkenCaptain",
+		IdleAnimation = "CaptainIdle",
+		WalkAnimation = "CaptainWalk",
+		WalkAnimationSpeed = 2.5,
+		MaxHealth = 235_000,
+		WalkSpeed = BOSS_WALK_SPEED,
+		StopDistance = 3,
+		Separation = 8,
+		-- About half its width.
+		Radius = 8,
+		KnockbackTaken = 0.1,
+		-- Seconds it chases between attacks; about a third of that once it rages.
+		AttackGap = 2,
+		Phases = {
+			-- From then on its AttackGap and cooldowns are CooldownScale as long.
+			{ HealthBelow = 0.5, Attack = "Enrage", CooldownScale = 0.35 },
+		},
+		Attacks = {
+			AnchorHook = {
+				Kind = "Lash",
+				-- Swings the anchor back and hurls it (it leaves at Windup); hauls
+				-- a caught player in.
+				ThrowAnimation = "CaptainAnchorThrow",
+				ReelAnimation = "CaptainAnchorReel",
+				-- The chain and anchor: Shared.Assets.BossAttacks.SunkenCaptain.
+				AssetFolder = "SunkenCaptain",
+				StripAsset = "AnchorChain",
+				TipAsset = "Anchor",
+				TipScale = 0.5,
+				-- To the one player it catches.
+				Damage = 30,
+				-- Goes for a player between these many studs of its centre; the
+				-- chain reaches Overshoot studs past them, HitWidth studs across.
+				-- (MaxDistance + Overshoot + WrapLength + CoilSpare fit the 60-stud
+				-- chain.)
+				MinDistance = 14,
+				MaxDistance = 45,
+				Overshoot = 4,
+				HitWidth = 5,
+				-- The chain leaves from its right hand.
+				HandSide = 5,
+				HandForward = 1,
+				-- Swinging the anchor back, then the throw out to full reach.
+				Windup = 0.9,
+				ExtendTime = 0.22,
+				Ticks = 2,
+				TickInterval = 0.1,
+				Recovery = 1.7,
+				Cooldown = 5,
+				-- A caught player is dragged in at Force studs a second to
+				-- StopShort studs from its centre, held Stun seconds after.
+				Knockback = { Pull = true, Force = 85, StopShort = 11, Up = 0, Stun = 0.5 },
+				-- Its look (EnemyAttacksConfig.Kinds.Lash): iron, not cloth.
+				CrackSound = "Whoosh",
+				CatchSound = "PlayerHit/BlockHitLarge",
+				WindupSound = "Whoosh",
+			},
+			PirateShips = {
+				Kind = "Sweep",
+				-- Raises a hand and the ships come, pointing as the first sets off.
+				SummonAnimation = "CaptainShipsSummon",
+				AssetFolder = "SunkenCaptain",
+				-- Once per ship, to a player it runs into.
+				Damage = 28,
+				-- Three ships crossing the area's width side by side, LaneWidth
+				-- studs wide, LaneGap apart, the band centred on the nearest
+				-- player; each sets off LaneDelay seconds after the one before,
+				-- from a random side, at Speed studs a second, HitDepth deep.
+				Layout = "Lanes",
+				Lanes = 3,
+				LaneWidth = 14,
+				LaneGap = 2,
+				LaneDelay = 0.45,
+				Speed = 60,
+				HitDepth = 26,
+				-- Raising the hand; the first ship sets off at Windup (its lane
+				-- lit TelegraphTime before).
+				Windup = 1.5,
+				-- The last ship setting off, lowering the hand and the drawing
+				-- delay; the ships finish crossing on their own.
+				Recovery = 1.2,
+				Cooldown = 7,
+				Weight = 0.8,
+				-- A short hop along its way: a long throw would carry players out of
+				-- the area (and stepping out resets the fight).
+				Knockback = { Force = 20, Up = 50, Stun = 0.6 },
+			},
+			TidalWave = {
+				Kind = "Sweep",
+				-- Lifts the sea with both arms and pushes it out at Windup.
+				SummonAnimation = "CaptainWaveSummon",
+				AssetFolder = "SunkenCaptain",
+				-- Once, to a player it washes over.
+				Damage = 32,
+				-- One wave as wide as the area sweeping its length from a random
+				-- end at Speed studs a second, HitDepth deep, with a GapWidth gap
+				-- (lit green) somewhere across it.
+				Layout = "Wall",
+				GapWidth = 18,
+				Speed = 45,
+				HitDepth = 9,
+				Windup = 1.8,
+				Recovery = 1,
+				Cooldown = 10,
+				Weight = 0.6,
+				-- A short hop along its way, like the ships'.
+				Knockback = { Force = 20, Up = 55, Stun = 0.7 },
+				-- Its look (EnemyAttacksConfig.Kinds.Sweep): the wave asset,
+				-- rising higher and rolling less than a ship.
+				MoverAsset = "TidalWave",
+				TelegraphTime = 1.6,
+				RiseTime = 0.7,
+				BobHeight = 0.3,
+				RollDegrees = 0,
+				SprayParticles = 10,
+			},
+			Whirlpool = {
+				Kind = "Quake",
+				-- Stirs the water round, then slams it at Windup.
+				SlamAnimation = "CaptainWhirlpoolSlam",
+				-- Its swirl and spray: Shared.Assets.BossAttacks.SunkenCaptain.
+				AssetFolder = "SunkenCaptain",
+				-- Once per player the ring passes while they're on the ground.
+				Damage = 26,
+				-- Starts with a player within this many studs of its centre.
+				TriggerRange = 24,
+				-- From PullFrom seconds in until the slam, players within PullRadius
+				-- studs are dragged toward it at PullSpeed studs a second (walk
+				-- speed is 25, so they can still walk out, slowly).
+				PullRadius = 34,
+				PullSpeed = 12,
+				PullFrom = 0.2,
+				-- Then a ring of water rolls out from StartRadius to MaxRadius at
+				-- RingSpeed studs a second, RingWidth deep: jump it.
+				StartRadius = 6,
+				MaxRadius = 44,
+				RingSpeed = 28,
+				RingWidth = 4,
+				-- The pull, then the slam.
+				Windup = 2,
+				-- Only time the attack: it stands about its roll ((44 - 6) / 28 =
+				-- 1.4s) after the slam.
+				Ticks = 15,
+				TickInterval = 0.1,
+				Recovery = 1,
+				Cooldown = 7,
+				Knockback = { Force = 40, Up = 50, Stun = 0.6 },
+				-- Its look (EnemyAttacksConfig.Kinds.Quake): a ring of foaming
+				-- water and spray, its own shoulders for the code pose.
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				JawOpen = 0,
+				RingColor = Color3.fromRGB(120, 200, 235),
+				RingMaterial = Enum.Material.Glass,
+				DebrisAssets = { "SplashShard_1", "SplashShard_2", "SplashShard_3" },
+				DebrisScale = 0.6,
+				DustColor = Color3.fromRGB(200, 235, 255),
+				-- A splash of the sea track (three minutes long), cut short.
+				LandSound = { Path = "Proximity/Wave", Duration = 2, FadeOut = 0.8 },
+			},
+			-- Phase 2 (Phases): only started below half health.
+			Enrage = {
+				Kind = "Enrage",
+				-- Looks up at the sky, then roars at Windup.
+				RageAnimation = "CaptainEnrage",
+				-- Its haze: Shared.Assets.BossAttacks.SunkenCaptain.EnrageAura.
+				AssetFolder = "SunkenCaptain",
+				Weight = 0,
+				Invulnerable = true,
+				-- It hurts nobody: the rage is in what follows.
+				Damage = 0,
+				Windup = 1.4,
+				-- The roar and the camera easing back, with the drawing delay.
+				Recovery = 1.6,
+				Cooldown = 1,
+			},
+		},
+	},
+	-- Ancient Lands' boss (GDD boss 8). Roars players away up close (a push
+	-- and a stun, no damage), raises a row of pillars toward a player at mid
+	-- range that stand as walls, brings ruins down on players and scattered
+	-- spots (rubble piles block the way), and bursts bones along six lanes
+	-- round itself. Below half health a ring of pillars rises round the area,
+	-- and one topples inward every few seconds for the rest of the fight.
+	FossilWarden = {
+		Name = "Fossil Warden",
+		Model = "FossilWarden",
+		IdleAnimation = "WardenIdle",
+		WalkAnimation = "WardenWalk",
+		WalkAnimationSpeed = 2.5,
+		MaxHealth = 587_500,
+		WalkSpeed = BOSS_WALK_SPEED,
+		StopDistance = 3,
+		Separation = 8,
+		-- About half its width.
+		Radius = 9,
+		KnockbackTaken = 0.1,
+		Phases = {
+			{ HealthBelow = 0.5, Attack = "CrumblingTemple" },
+		},
+		Attacks = {
+			AncientRoar = {
+				Kind = "Roar",
+				-- Rears back and roars at Windup.
+				RoarAnimation = "WardenRoar",
+				-- No damage: it throws players away and stuns them.
+				Damage = 0,
+				-- With a player within TriggerRange studs of its centre (above
+				-- its Radius + StopDistance, 12), everyone within Radius is thrown.
+				TriggerRange = 20,
+				Radius = 22,
+				Windup = 1,
+				Recovery = 1.2,
+				Cooldown = 7,
+				Knockback = { Force = 70, Up = 35, Stun = 1 },
+			},
+			PillarRow = {
+				Kind = "FenceLine",
+				-- Drives its fist into the ground at Windup, held while the row rises.
+				StabAnimation = "WardenPillarStrike",
+				-- The pillars: Shared.Assets.BossAttacks.FossilWarden.
+				AssetFolder = "FossilWarden",
+				-- Once per player per attack, from the pillar that bursts under them.
+				Damage = 28,
+				-- Goes for a player between these many studs of its centre.
+				MinDistance = 14,
+				MaxDistance = 55,
+				-- Studs from its centre to where its fist strikes, where the row
+				-- starts; studs between pillars and the row's width.
+				StabReach = 10,
+				SegmentSpacing = 8.5,
+				HitWidth = 8,
+				-- Raising and slamming its fist; the first pillar bursts up as it
+				-- strikes.
+				Windup = 1.2,
+				-- One pillar per tick: enough for MaxDistance (55 / 8.5, rounded up).
+				Ticks = 7,
+				TickInterval = 0.12,
+				-- Its ticks (0.84s) plus straightening up (SettleTime).
+				Recovery = 1.6,
+				Cooldown = 7,
+				Knockback = { Force = 30, Up = 55, Stun = 0.5 },
+				-- Its look (EnemyAttacksConfig.Kinds.FenceLine): no pitchfork, its
+				-- own shoulders, pillars standing HoldTime seconds as solid walls.
+				ForkAsset = false,
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				FenceAsset = "RisingPillar",
+				FenceCollides = true,
+				FenceYawJitter = 8,
+				FenceSink = 0.5,
+				HoldTime = 5,
+				FenceSound = "GroundSmash",
+				DustColor = Color3.fromRGB(190, 175, 140),
+			},
+			RuinCollapse = {
+				Kind = "DropRain",
+				-- Arms raised as it brings the ruins down, dragged down for each wave.
+				SummonAnimation = "WardenRuinSummon",
+				AssetFolder = "FossilWarden",
+				-- Once a wave, to everyone within Radius studs of where one lands.
+				Damage = 26,
+				Radius = 5,
+				-- One on each of up to MaxTargets players within MaxDistance studs,
+				-- within AimJitter studs of them, and ScatterCount more anywhere in
+				-- the area.
+				MaxDistance = 200,
+				MaxTargets = 4,
+				ScatterCount = 4,
+				AimJitter = 2,
+				Windup = 2,
+				Ticks = 2,
+				TickInterval = 1,
+				Recovery = 2.3,
+				Cooldown = 9,
+				Weight = 0.7,
+				Knockback = { Force = 30, Up = 25, Stun = 0.4 },
+				-- Its look (EnemyAttacksConfig.Kinds.DropRain): a chunk of ruin
+				-- that shatters, leaving a rubble pile standing StandTime seconds.
+				DropAsset = "FallingRuinChunk",
+				LandAsset = "RubblePile",
+				LandScale = 0.75,
+				StandTime = 5,
+				FallSound = "FallWhistle",
+				LandSound = "GroundSmash",
+				CrumbleColor = Color3.fromRGB(190, 175, 140),
+				DustColor = Color3.fromRGB(190, 175, 140),
+			},
+			BoneSpokes = {
+				Kind = "Spokes",
+				-- Stomps as each wave of bones bursts out.
+				StompAnimation = "WardenSpokesStomp",
+				-- Its bones: Shared.Assets.BossAttacks.FossilWarden.
+				AssetFolder = "FossilWarden",
+				Damage = 26,
+				-- Starts with a player within this many studs of its centre.
+				TriggerRange = 26,
+				-- Six lanes from InnerRadius to Length studs out, HitWidth across;
+				-- the bones race out at RunSpeed studs a second.
+				Spokes = 6,
+				InnerRadius = 6,
+				Length = 40,
+				HitWidth = 4.5,
+				RunSpeed = 65,
+				-- Two waves TickInterval apart, the second turned half a gap.
+				Ticks = 2,
+				TickInterval = 1,
+				Windup = 1.2,
+				-- The second wave, its run, straightening up and the drawing delay.
+				Recovery = 2.3,
+				Cooldown = 6,
+				Knockback = { Force = 30, Up = 50, Stun = 0.6 },
+				-- Its look (EnemyAttacksConfig.Kinds.Spokes): bone spikes, a cluster
+				-- at each end, its own shoulders.
+				RootAsset = "BoneSpikeSegment",
+				TipAsset = "BoneSpikeCluster",
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				DustColor = Color3.fromRGB(190, 175, 140),
+				LeafColor = Color3.fromRGB(235, 225, 200),
+			},
+			-- Phase 2 (Phases): only started below half health.
+			CrumblingTemple = {
+				Kind = "Temple",
+				-- Slams the ground at Windup and roars as the ring rises.
+				SummonAnimation = "WardenTempleSummon",
+				Weight = 0,
+				Invulnerable = true,
+				AssetFolder = "FossilWarden",
+				-- Per topple, to everyone on its lane as it lands.
+				Damage = 30,
+				-- PillarCount pillars, EdgeInset studs in from the area's edge,
+				-- PillarRadius x 2 across and PillarHeight tall; a fallen one covers
+				-- a lane that wide and long, and enemies keep PillarRadius off them.
+				PillarCount = 14,
+				EdgeInset = 10,
+				PillarRadius = 4.5,
+				PillarHeight = 30,
+				-- One topples every ToppleInterval seconds: its lane lights WarnTime
+				-- before it lands, and it tips over its last FallTime. Every
+				-- AimEvery-th falls at a player in reach (at most MaxAimAngle off
+				-- straight inward); the rest fall inward, up to InwardJitter off.
+				ToppleInterval = 2.5,
+				WarnTime = 1.4,
+				FallTime = 0.5,
+				AimEvery = 2,
+				MaxAimAngle = 60,
+				InwardJitter = 25,
+				-- It lies LieTime seconds as a wall, crumbles, and RebuildDelay
+				-- later a new one rises in its slot.
+				LieTime = 4,
+				RebuildDelay = 3,
+				-- The slam, then the ring rising (RiseStagger + RiseTime) and the
+				-- camera easing back, with the drawing delay.
+				Windup = 0.9,
+				Recovery = 3,
+				Cooldown = 1,
+				Knockback = { Force = 45, Up = 35, Stun = 0.5 },
+			},
+		},
+	},
 	-- Wet Lands' boss before the Swampjaw (GDD boss 2); no wave uses it now.
 	-- Spits at players who keep away, breathes on those who come close, and
 	-- belly flops on everyone in between.
@@ -499,6 +1460,12 @@ EnemiesConfig.Items = {
 -- Seconds from an attack's first hit to its last (0 for a single hit).
 function EnemiesConfig.HitWindow(attack: Attack): number
 	return ((attack.Ticks or 1) - 1) * (attack.TickInterval or 0)
+end
+
+-- Server time an attack whose first hit lands at `landsAt` ends: its
+-- Recovery, or its last tick if that's later.
+function EnemiesConfig.AttackEnd(attack: Attack, landsAt: number): number
+	return landsAt + math.max(attack.Recovery or 0, EnemiesConfig.HitWindow(attack))
 end
 
 -- A misspelt animation would leave an enemy frozen in place without a word,

@@ -6,7 +6,8 @@
 	- Reports. A player's own client says one of an attack's hazards hit
 	  them (Combat.HazardHit). It's taken if that hazard exists, the timing
 	  fits (EARLY before it starts to LATE after it ends, plus the clients'
-	  drawing delay) and it can hit them again (its Group and Rehit). A
+	  drawing delay), it can hit them again (its Group and Rehit) and it
+	  hasn't hit its Victims cap of other players already (first come). A
 	  player can only report hits on themselves, so there's nothing to gain
 	  by lying; the client already showed the hit and threw the character.
 	- Clear hits. So a client that never reports can't dodge everything,
@@ -105,6 +106,24 @@ local function keyFor(player: Player, hazard: Hazards.Hazard, index: number): st
 	return `{player.UserId}:{Hazards.KeyOf(hazard, index)}`
 end
 
+-- The players a hazard (by its Group) has hit, for its Victims cap: read
+-- from JudgeHits, whose keys are "<UserId>:<hazard key>". Kept flat on
+-- purpose, so a fight copied when a party disbands (a one-level clone of
+-- the attack's tables) never shares it with the original.
+local function victimsOf(attack, hazard, index: number): { [number]: true }
+	local suffix = ":" .. Hazards.KeyOf(hazard, index)
+	local victims = {}
+	for key in attack.JudgeHits or {} do
+		if string.sub(key, -#suffix) == suffix then
+			local userId = tonumber(string.sub(key, 1, -#suffix - 1))
+			if userId then
+				victims[userId] = true
+			end
+		end
+	end
+	return victims
+end
+
 local function record(attack, player: Player, hazard, index: number, now: number)
 	attack.JudgeHits = attack.JudgeHits or {}
 	attack.JudgeHits[keyFor(player, hazard, index)] = now
@@ -114,8 +133,26 @@ local function record(attack, player: Player, hazard, index: number, now: number
 end
 
 local function canHit(attack, player: Player, hazard, index: number, now: number): boolean
+	if hazard.Victims then
+		local victims = victimsOf(attack, hazard, index)
+		if not victims[player.UserId] then
+			local count = 0
+			for _ in victims do
+				count += 1
+			end
+			if count >= hazard.Victims then
+				return false
+			end
+		end
+	end
 	local last = attack.JudgeHits and attack.JudgeHits[keyFor(player, hazard, index)]
 	return Hazards.CanHit(hazard, last and last - REHIT_SLACK, now)
+end
+
+-- The players the attack's hazards have hit so far (UserIds), for a kind
+-- whose Step tells the party who was caught (Lash).
+function Judge.VictimsOf(attack, hazard, index: number): { [number]: true }
+	return victimsOf(attack, hazard, index)
 end
 
 -- A player's own report that hazard `index` of the attack hit them. Taken

@@ -8,7 +8,10 @@
 	it, while the camera looks up and follows them down. The middle, not in
 	front of the player: someone at the edge looking out would get cages
 	behind the area's wall, out of reach. The drop waits CUTSCENE.START_DELAY
-	first, so the clear's slow motion and banner play out. Each cage's
+	first, so the clear's slow motion and banner play out. Main.CageSkip asks
+	for any press to skip the camera's part (the cages land at once); with the
+	CageCutscene setting off there's no camera at all, just a short fall onto
+	the same spots. Each cage's
 	OpenPrompt (authored on Assets.Cage) opens it: the other cages shrink away,
 	the picked one builds up to the reveal for longer the rarer its animal
 	(CagesConfig.REVEAL: it glows the rarity's color and shakes to a quickening
@@ -19,14 +22,14 @@
 	The server already decided what's in every cage; the pick is the only thing
 	sent back, and the server grants the animal once it has reached the player
 	(CagesConfig.GetOpenTime). Everything here is local, so nobody else sees
-	these cages.
+	these cages. If the run ends with them unopened, the server opens one for
+	the player and Cages.Removed takes them down.
 ]]
 
 --//Services
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
@@ -37,7 +40,9 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local AnimalStatsGui = require(ReplicatedStorage.Shared.Packages.AnimalStatsGui)
+local MovementLock = require(ReplicatedStorage.Shared.Packages.MovementLock)
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local ScriptedCamera = require(ReplicatedStorage.Shared.Packages.ScriptedCamera)
 local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Combat
@@ -47,7 +52,10 @@ local Tint = require(ReplicatedStorage.Shared.Combat.Juice.Tint)
 
 --//Controllers
 local NotificationController = require(script.Parent.Parent.UI.NotificationController)
+local PressPrompt = require(script.Parent.Parent.UI.PressPrompt)
+local SettingsClient = require(script.Parent.Parent.Settings.SettingsClient)
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
+local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local localPlayer = Players.LocalPlayer
 
@@ -55,6 +63,8 @@ local CUTSCENE = CagesConfig.CUTSCENE
 local OPEN = CagesConfig.OPEN
 local REVEAL = CagesConfig.REVEAL
 local CAMERA_STEP = "CageCutsceneCamera"
+-- The SettingsConfig key that turns the camera's part of the drop off.
+local CUTSCENE_SETTING = "CageCutscene"
 -- Bounce Out easing first touches down at this point of its curve.
 local FIRST_BOUNCE = 1 / 2.75
 -- How far above and below the area's floor a cage looks for the ground, so it
@@ -88,15 +98,30 @@ type Drop = {
 local CagesController = {}
 
 local session = 0
+-- The id of the cages on show (Cages.Dropped), so Cages.Removed takes down
+-- only those.
+local shownId: string? = nil
 local folder: Folder? = nil
 local drops: { Drop } = {}
 local cameraTarget: CFrame? = nil
-local savedMovement: { Humanoid: Humanoid, WalkSpeed: number, JumpPower: number, JumpHeight: number }? = nil
 
 local fill = TextTemplate.Fill
 
+-- Defined below layOut, which calls it.
+local placeLabel: (drop: Drop, inCage: boolean) -> ()
+
+local skipPrompt = PressPrompt.new({
+	Text = CUTSCENE.SKIP_TEXT,
+	TouchText = CUTSCENE.SKIP_TEXT_TOUCH,
+	FadeTime = CUTSCENE.SKIP_FADE_TIME,
+	PulseSpeed = CUTSCENE.SKIP_PULSE_SPEED,
+	PulseSize = CUTSCENE.SKIP_PULSE_SIZE,
+	Sound = CUTSCENE.SKIP_SOUND,
+})
+
+-- A name or "Folder/Name" path under SoundService.SFX.
 local function playSound(name: string)
-	SoundController.PlayLocalSound(SoundService.SFX:FindFirstChild(name) :: Sound?)
+	SoundController.PlayLocalSound(name)
 end
 
 local function eased(alpha: number, style: Enum.EasingStyle, direction: Enum.EasingDirection?): number
@@ -105,11 +130,11 @@ end
 
 -- Calls step(alpha) every frame for `duration` seconds, alpha 0 to 1, and
 -- returns once it has run with 1. Stops early (returning false) if a newer
--- drop has replaced this one.
-local function animate(mySession: number, duration: number, step: (number) -> ()): boolean
+-- drop has replaced this one, or `stop` says so (a skip).
+local function animate(mySession: number, duration: number, step: (number) -> (), stop: (() -> boolean)?): boolean
 	local start = os.clock()
 	while true do
-		if session ~= mySession then
+		if session ~= mySession or (stop and stop()) then
 			return false
 		end
 		local alpha = if duration > 0 then math.min(1, (os.clock() - start) / duration) else 1
@@ -153,50 +178,24 @@ end
 ------------------------------------------------------------------------
 
 local function lockMovement()
-	local character = localPlayer.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if not humanoid or savedMovement then
-		return
-	end
-	savedMovement = {
-		Humanoid = humanoid,
-		WalkSpeed = humanoid.WalkSpeed,
-		JumpPower = humanoid.JumpPower,
-		JumpHeight = humanoid.JumpHeight,
-	}
-	humanoid.WalkSpeed = 0
-	humanoid.JumpPower = 0
-	humanoid.JumpHeight = 0
+	MovementLock.Lock(CAMERA_STEP)
 end
 
 local function unlockMovement()
-	local saved = savedMovement
-	savedMovement = nil
-	if saved and saved.Humanoid.Parent then
-		saved.Humanoid.WalkSpeed = saved.WalkSpeed
-		saved.Humanoid.JumpPower = saved.JumpPower
-		saved.Humanoid.JumpHeight = saved.JumpHeight
-	end
+	MovementLock.Unlock(CAMERA_STEP)
 end
 
--- The cutscene writes cameraTarget; this puts it on the camera at the
--- camera's own render priority, so JuiceDirector's shake still lands on top.
+-- The cutscene writes cameraTarget; ScriptedCamera puts it on the camera.
 local function takeCamera()
-	local camera = Workspace.CurrentCamera
-	cameraTarget = camera.CFrame
-	camera.CameraType = Enum.CameraType.Scriptable
-	RunService:UnbindFromRenderStep(CAMERA_STEP)
-	RunService:BindToRenderStep(CAMERA_STEP, Enum.RenderPriority.Camera.Value, function()
-		if cameraTarget then
-			Workspace.CurrentCamera.CFrame = cameraTarget
-		end
+	cameraTarget = Workspace.CurrentCamera.CFrame
+	ScriptedCamera.Bind(CAMERA_STEP, function()
+		return cameraTarget
 	end)
 end
 
 local function releaseCamera()
-	RunService:UnbindFromRenderStep(CAMERA_STEP)
+	ScriptedCamera.Unbind(CAMERA_STEP)
 	cameraTarget = nil
-	Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
 end
 
 ------------------------------------------------------------------------
@@ -205,6 +204,7 @@ end
 
 local function clear()
 	session += 1
+	skipPrompt:Hide()
 	if cameraTarget then
 		releaseCamera()
 	end
@@ -313,9 +313,43 @@ local function layOut(root: BasePart, spot: Vector3?): Vector3
 		drop.CageOffset = drop.Rest:ToObjectSpace(drop.Cage:GetPivot())
 		drop.AnimalOffset = drop.Rest:ToObjectSpace(drop.Animal:GetPivot())
 
-		AnimalStatsGui.Attach(drop.Cage, drop.Info.Animal, drop.Info.Size, drop.Animal, floorPart)
+		-- The label rides on the animal through the burst and the spin, until it
+		-- flies to the player; placeLabel puts it above its head, or above the
+		-- roof when it wouldn't fit under it.
+		local animalAnchor = drop.Animal.PrimaryPart or drop.Animal:FindFirstChildWhichIsA("BasePart", true)
+		AnimalStatsGui.Attach(drop.Animal, drop.Info.Animal, drop.Info.Size, drop.Animal, animalAnchor)
+		placeLabel(drop, true)
 	end
 	return forward
+end
+
+-- Lifts the animal's label (its billboard sits on the StatsGuiRoot at the top
+-- of the animal) so the whole label clears the animal's head by LABEL.GAP, and
+-- while `inCage`, the roof too: when the label wouldn't fit between the head
+-- and the roof, it goes LABEL.GAP above the roof instead.
+placeLabel = function(drop: Drop, inCage: boolean)
+	local root = drop.Animal:FindFirstChild("StatsGuiRoot", true)
+	local billboard = root and root:FindFirstChildOfClass("BillboardGui")
+	if not (root and root:IsA("BasePart") and billboard) then
+		return
+	end
+	local half = billboard.Size.Y.Scale / 2
+	local head = root.Position.Y
+	local lift = CagesConfig.LABEL.GAP + half
+	if inCage then
+		local roof = drop.Cage:FindFirstChild("Top")
+		local roofBottom, roofTop
+		if roof and roof:IsA("BasePart") then
+			roofBottom, roofTop = roof.Position.Y - roof.Size.Y / 2, roof.Position.Y + roof.Size.Y / 2
+		else
+			local box, size = drop.Cage:GetBoundingBox()
+			roofBottom, roofTop = box.Y + size.Y / 2, box.Y + size.Y / 2
+		end
+		if head + lift + half + CagesConfig.LABEL.GAP > roofBottom then
+			lift = roofTop - head + CagesConfig.LABEL.GAP + half
+		end
+	end
+	billboard.StudsOffsetWorldSpace = Vector3.new(0, lift, 0)
 end
 
 -- Where the cutscene camera sits: on the player's side of the cages (`forward`
@@ -484,10 +518,6 @@ end
 -- The cage's parts fly out on arcs, land around it and fade away.
 local function explode(mySession: number, drop: Drop, reveal: CagesConfig.Reveal)
 	local cage = drop.Cage
-	local label = cage:FindFirstChild("StatsGuiRoot", true)
-	if label then
-		label:Destroy()
-	end
 	local box, size = cage:GetBoundingBox()
 	local scale = cage:GetScale()
 
@@ -513,6 +543,7 @@ local function explode(mySession: number, drop: Drop, reveal: CagesConfig.Reveal
 	end
 
 	playSound(OPEN.EXPLODE_SOUND)
+	playSound(OPEN.BREAK_SOUND)
 	if reveal.Sound then
 		JuiceDirector.PlaySound(reveal.Sound)
 	end
@@ -557,12 +588,19 @@ local function showcase(mySession: number, drop: Drop, reveal: CagesConfig.Revea
 
 	local box = animal:GetBoundingBox()
 	local offset = box:ToObjectSpace(animal:GetPivot())
+	playSound(OPEN.SPIN_SOUND)
 	local spun = animate(mySession, OPEN.SPIN_TIME, function(alpha)
 		local angle = math.rad(OPEN.SPIN_SPEED * OPEN.SPIN_TIME) * eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 		animal:PivotTo(box * CFrame.Angles(0, angle, 0) * offset)
 	end)
 	if not spun then
 		return
+	end
+
+	-- Its label comes off before it flies, so it doesn't streak across the screen.
+	local label = animal:FindFirstChild("StatsGuiRoot", true)
+	if label then
+		label:Destroy()
 	end
 
 	local root = livingRoot()
@@ -574,6 +612,7 @@ local function showcase(mySession: number, drop: Drop, reveal: CagesConfig.Revea
 	if primary then
 		addTrail(primary, OPEN.TRAIL_LIFETIME)
 	end
+	playSound(OPEN.FLIGHT_SOUND)
 	local flew = animate(mySession, OPEN.FLIGHT_TIME, function(alpha)
 		local inverse = 1 - alpha
 		local position = from.Position * (inverse * inverse) + peak * (2 * inverse * alpha) + target * (alpha * alpha)
@@ -585,6 +624,7 @@ local function showcase(mySession: number, drop: Drop, reveal: CagesConfig.Revea
 	end
 
 	Effects.Burst(target, OPEN.VANISH_COLOR, OPEN.VANISH_PARTICLES)
+	playSound(OPEN.ARRIVE_SOUND)
 	NotificationController.Show(OPEN.GOT_KIND, fill(OPEN.GOT_TEXT, {
 		animal = AnimalsConfig.GetDisplayName(drop.Info.Animal, drop.Info.Size),
 	}))
@@ -605,6 +645,7 @@ local function open(mySession: number, id: string, index: number)
 		end
 	end
 	playSound(OPEN.VANISH_SOUND)
+	playSound(OPEN.PICK_SOUND)
 
 	-- The rarer the animal, the longer the build-up.
 	local reveal = CagesConfig.GetReveal(picked.Info.Animal)
@@ -630,6 +671,8 @@ local function open(mySession: number, id: string, index: number)
 	if beam then
 		TweenService:Create(beam, TweenInfo.new(REVEAL.BEAM_FADE_TIME), { Transparency = 1 }):Play()
 	end
+	-- The roof is about to go, so the label drops back to just over the head.
+	placeLabel(picked, false)
 	task.spawn(explode, mySession, picked, reveal)
 	showcase(mySession, picked, reveal)
 	if session == mySession then
@@ -641,8 +684,149 @@ end
 -- The drop
 ------------------------------------------------------------------------
 
+-- Lets every cage fall `height` studs onto its spot, one after another
+-- (`stagger` apart, `duration` each), bouncing, with a thump, shake and dust
+-- as each lands. onFrame(aimHeight, dt) runs every frame with the average
+-- height of the cages still falling. Returns false if it stopped early (a
+-- newer drop, or `stop` saying so).
+local function fall(
+	mySession: number,
+	height: number,
+	duration: number,
+	stagger: number,
+	stop: (() -> boolean)?,
+	onFrame: ((number, number) -> ())?
+): boolean
+	local total = duration + stagger * (#drops - 1)
+	local last = os.clock()
+	return animate(mySession, total, function(alpha)
+		local now = os.clock()
+		local dt = now - last
+		last = now
+		local elapsed = alpha * total
+		local heights, falling = 0, 0
+		for i, drop in drops do
+			local progress = math.clamp((elapsed - (i - 1) * stagger) / duration, 0, 1)
+			local dropHeight = height * (1 - eased(progress, Enum.EasingStyle.Bounce))
+			placeAt(drop, drop.Rest + Vector3.yAxis * dropHeight)
+			if progress < 1 then
+				heights += dropHeight
+				falling += 1
+			end
+			if not drop.Landed and progress >= FIRST_BOUNCE then
+				drop.Landed = true
+				playSound(CUTSCENE.LAND_SOUND)
+				JuiceDirector.Shake(CUTSCENE.LAND_SHAKE)
+				Effects.Burst(drop.Rest.Position, CUTSCENE.DUST_COLOR, CUTSCENE.DUST_PARTICLES)
+			end
+		end
+		if onFrame then
+			onFrame(if falling > 0 then heights / falling else 0, dt)
+		end
+	end, stop)
+end
+
+-- A skip: every cage on its spot now, the ones still in the air landing
+-- together with one thump.
+local function landAll()
+	local landedNow = false
+	for _, drop in drops do
+		placeAt(drop, drop.Rest)
+		if not drop.Landed then
+			drop.Landed = true
+			landedNow = true
+			Effects.Burst(drop.Rest.Position, CUTSCENE.DUST_COLOR, CUTSCENE.DUST_PARTICLES)
+		end
+	end
+	if landedNow then
+		playSound(CUTSCENE.LAND_SOUND)
+		JuiceDirector.Shake(CUTSCENE.LAND_SHAKE)
+	end
+end
+
+-- The camera's part of the drop: it looks up at the sky over the cages,
+-- follows them down, holds on them, then eases back to the player. A press
+-- on the skip prompt cuts it short: the cages land at once and the camera
+-- comes back quickly. Returns false if a newer drop replaced this one.
+local function playCutscene(mySession: number, centre: Vector3, cameraPosition: Vector3): boolean
+	local skipped = false
+	local function isSkipped(): boolean
+		return skipped
+	end
+	task.delay(CUTSCENE.SKIP_DELAY, function()
+		if session == mySession and not skipped then
+			skipPrompt:Show(function()
+				skipped = true
+			end)
+		end
+	end)
+
+	lockMovement()
+	takeCamera()
+	local startCFrame = cameraTarget :: CFrame
+	local sky = centre + Vector3.yAxis * CUTSCENE.DROP_HEIGHT
+
+	-- 1. Look up at the sky above where they'll land.
+	local ranOn = animate(mySession, CUTSCENE.LOOK_UP_TIME, function(alpha)
+		cameraTarget = startCFrame:Lerp(CFrame.lookAt(cameraPosition, sky), eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+	end, isSkipped)
+
+	-- 2. They fall one after another; the camera's aim follows them down.
+	local aim = sky
+	ranOn = ranOn
+		and fall(mySession, CUTSCENE.DROP_HEIGHT, CUTSCENE.DROP_TIME, CUTSCENE.DROP_STAGGER, isSkipped, function(aimHeight, dt)
+			aim = aim:Lerp(centre + Vector3.yAxis * aimHeight, math.min(1, CUTSCENE.FOLLOW_SPEED * dt))
+			cameraTarget = CFrame.lookAt(cameraPosition, aim)
+		end)
+
+	-- 3. A beat on the cages, then back to the player.
+	ranOn = ranOn and animate(mySession, CUTSCENE.HOLD_TIME, function() end, isSkipped)
+	local fromView = cameraTarget :: CFrame
+	ranOn = ranOn
+		and animate(mySession, CUTSCENE.RETURN_TIME, function(alpha)
+			cameraTarget = fromView:Lerp(startCFrame, eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+		end, isSkipped)
+
+	skipPrompt:Hide()
+	if session ~= mySession then
+		return false
+	end
+	if not ranOn then
+		landAll()
+		local skippedView = cameraTarget :: CFrame
+		if not animate(mySession, CUTSCENE.SKIP_RETURN_TIME, function(alpha)
+			cameraTarget = skippedView:Lerp(startCFrame, eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.Out))
+		end) then
+			return false
+		end
+	end
+	releaseCamera()
+	unlockMovement()
+	return true
+end
+
+local function enablePrompts(mySession: number, id: string)
+	for index, drop in drops do
+		local prompt = drop.Prompt
+		if not prompt then
+			continue
+		end
+		local _, size = drop.Cage:GetBoundingBox()
+		prompt.ActionText = OPEN.PROMPT_TEXT
+		prompt.ObjectText = AnimalsConfig.GetDisplayName(drop.Info.Animal, drop.Info.Size)
+		prompt.MaxActivationDistance = math.max(size.X, size.Z) / 2 + OPEN.PROMPT_RANGE
+		prompt.Enabled = true
+		prompt.Triggered:Connect(function()
+			if session == mySession then
+				open(mySession, id, index)
+			end
+		end)
+	end
+end
+
 local function onDropped(id: string, cages: { Shown }, spot: Vector3?)
 	clear()
+	shownId = id
 	local mySession = session
 
 	-- The clear's slow motion and banner play first.
@@ -683,91 +867,39 @@ local function onDropped(id: string, cages: { Shown }, spot: Vector3?)
 		centre += drop.Rest.Position
 	end
 	centre /= #drops
-	local cameraPosition = cameraSpot(centre, forward)
 
-	-- Start every cage up in the sky.
-	local up = Vector3.yAxis * CUTSCENE.DROP_HEIGHT
-	for _, drop in drops do
-		placeAt(drop, drop.Rest + up)
-	end
-
-	lockMovement()
-	takeCamera()
-	local startCFrame = cameraTarget :: CFrame
-
-	-- 1. Look up at the sky above where they'll land.
-	local sky = centre + up
-	if not animate(mySession, CUTSCENE.LOOK_UP_TIME, function(alpha)
-		cameraTarget = startCFrame:Lerp(CFrame.lookAt(cameraPosition, sky), eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
-	end) then
-		return
-	end
-
-	-- 2. They fall one after another; the camera's aim follows them down.
-	local aim = sky
-	local total = CUTSCENE.DROP_TIME + CUTSCENE.DROP_STAGGER * (#drops - 1)
-	local last = os.clock()
-	if not animate(mySession, total, function(alpha)
-		local now = os.clock()
-		local dt = now - last
-		last = now
-		local elapsed = alpha * total
-		local heights, falling = 0, 0
-		for i, drop in drops do
-			local progress = math.clamp((elapsed - (i - 1) * CUTSCENE.DROP_STAGGER) / CUTSCENE.DROP_TIME, 0, 1)
-			local height = CUTSCENE.DROP_HEIGHT * (1 - eased(progress, Enum.EasingStyle.Bounce))
-			placeAt(drop, drop.Rest + Vector3.yAxis * height)
-			if progress < 1 then
-				heights += height
-				falling += 1
-			end
-			if not drop.Landed and progress >= FIRST_BOUNCE then
-				drop.Landed = true
-				playSound(CUTSCENE.LAND_SOUND)
-				JuiceDirector.Shake(CUTSCENE.LAND_SHAKE)
-				Effects.Burst(drop.Rest.Position, CUTSCENE.DUST_COLOR, CUTSCENE.DUST_PARTICLES)
-			end
+	if SettingsClient.Get(CUTSCENE_SETTING) then
+		local cameraPosition = cameraSpot(centre, forward)
+		for _, drop in drops do
+			placeAt(drop, drop.Rest + Vector3.yAxis * CUTSCENE.DROP_HEIGHT)
 		end
-		local goal = centre + Vector3.yAxis * (if falling > 0 then heights / falling else 0)
-		aim = aim:Lerp(goal, math.min(1, CUTSCENE.FOLLOW_SPEED * dt))
-		cameraTarget = CFrame.lookAt(cameraPosition, aim)
-	end) then
-		return
-	end
-
-	-- 3. A beat on the cages, then back to the player.
-	task.wait(CUTSCENE.HOLD_TIME)
-	if session ~= mySession then
-		return
-	end
-	local landedView = cameraTarget :: CFrame
-	if not animate(mySession, CUTSCENE.RETURN_TIME, function(alpha)
-		cameraTarget = landedView:Lerp(startCFrame, eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
-	end) then
-		return
-	end
-	releaseCamera()
-	unlockMovement()
-
-	for index, drop in drops do
-		local prompt = drop.Prompt
-		if not prompt then
-			continue
+		if not playCutscene(mySession, centre, cameraPosition) then
+			return
 		end
-		local _, size = drop.Cage:GetBoundingBox()
-		prompt.ActionText = OPEN.PROMPT_TEXT
-		prompt.ObjectText = AnimalsConfig.GetDisplayName(drop.Info.Animal, drop.Info.Size)
-		prompt.MaxActivationDistance = math.max(size.X, size.Z) / 2 + OPEN.PROMPT_RANGE
-		prompt.Enabled = true
-		prompt.Triggered:Connect(function()
-			if session == mySession then
-				open(mySession, id, index)
-			end
-		end)
+	else
+		-- Turned off in Settings: a short fall onto the same spots; the player keeps moving.
+		for _, drop in drops do
+			placeAt(drop, drop.Rest + Vector3.yAxis * CUTSCENE.QUICK_DROP_HEIGHT)
+		end
+		if not fall(mySession, CUTSCENE.QUICK_DROP_HEIGHT, CUTSCENE.QUICK_DROP_TIME, CUTSCENE.QUICK_DROP_STAGGER) then
+			return
+		end
 	end
+
+	enablePrompts(mySession, id)
 end
 
 function CagesController.Start()
+	-- The server opened these for the player (the run ended with them
+	-- unopened): they go, unless a newer drop has replaced them.
+	Net:Connect(RemoteConfig.Cages.Removed.Name, function(id: string)
+		if id == shownId then
+			clear()
+		end
+	end)
+	UIRef.OnReady({ "Main", "CageSkip" }, function(label)
+		skipPrompt:Attach(label :: TextLabel)
+	end)
 	Net:Connect(RemoteConfig.Cages.Dropped.Name, function(id: string, cages: { Shown }, spot: Vector3?)
 		if typeof(id) == "string" and typeof(cages) == "table" then
 			onDropped(id, cages, if typeof(spot) == "Vector3" then spot else nil)

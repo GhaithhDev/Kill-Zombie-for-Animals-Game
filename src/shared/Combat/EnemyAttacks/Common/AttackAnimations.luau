@@ -88,6 +88,15 @@ function AttackAnimations.Halt(enemy, state, name: string?, fade: number?)
 	enemy.Animations:Stop(name, fade)
 end
 
+-- Stops `name` and lets the next Play start it from the top: for a move an
+-- attack repeats (each charge of a rampage, each turn between them).
+function AttackAnimations.Restart(enemy, state, name: string?, fade: number?)
+	AttackAnimations.Halt(enemy, state, name, fade)
+	if name and state.Animations then
+		state.Animations[name] = nil
+	end
+end
+
 -- Stops every animation this attack started (it ended or was called off).
 function AttackAnimations.StopAll(enemy, state)
 	if not enemy.Animations or not state.Animations then

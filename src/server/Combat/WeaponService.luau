@@ -195,17 +195,6 @@ local function owns(player: Player, weaponId: string): boolean
 	return weaponId == WeaponsConfig.STARTER or DataManager.Owns(player, OWNED_KEY, weaponId) == true
 end
 
--- [weaponId] = true for every weapon the player owns.
-local function ownedSet(player: Player): { [string]: boolean }
-	local set = {}
-	for _, weaponId in WeaponsConfig.Order do
-		if owns(player, weaponId) then
-			set[weaponId] = true
-		end
-	end
-	return set
-end
-
 local function sendOwned(player: Player, boughtId: string?)
 	local list = {}
 	for _, weaponId in WeaponsConfig.Order do
@@ -225,12 +214,19 @@ local function equipAndSave(player: Player, weaponId: string)
 end
 
 -- The next weapon on sale and its price, for the "you can afford it" cue.
-local function getNextOnSale(player: Player): (string?, number?)
+-- Every weapon not owned yet, with its price: any of them can be bought, and
+-- AffordabilityService picks the best one the player can afford.
+local function getCandidates(player: Player): { AffordabilityService.Candidate }
+	local candidates = {}
 	if not loaded[player] then
-		return nil
+		return candidates
 	end
-	local nextId = WeaponsConfig.GetNext(ownedSet(player))
-	return nextId, nextId and WeaponsConfig.Items[nextId].Price
+	for _, weaponId in WeaponsConfig.Order do
+		if not owns(player, weaponId) then
+			table.insert(candidates, { Id = weaponId, Cost = WeaponsConfig.Items[weaponId].Price })
+		end
+	end
+	return candidates
 end
 
 local function onBuy(player: Player, weaponId: any): (boolean, string?)
@@ -310,7 +306,7 @@ function WeaponService.Start()
 	Net:Connect(RemoteConfig.Combat.CycleWeapon.Name, onCycleWeapon)
 	Net:Handle(RemoteConfig.Weapons.Buy.Name, onBuy)
 	Net:Connect(RemoteConfig.Weapons.Equip.Name, onEquip)
-	AffordabilityService.Register(AFFORD_KEY, TEXT.AFFORDABLE, getNextOnSale)
+	AffordabilityService.Register(AFFORD_KEY, getCandidates)
 
 	for _, player in Players:GetPlayers() do
 		task.spawn(setupPlayer, player)

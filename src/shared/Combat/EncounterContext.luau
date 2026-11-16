@@ -24,8 +24,12 @@
 
 	Enemy attacks on players are the server's (EncounterService); this only
 	shows them. When one starts, its kind (Shared.Combat.EnemyAttacks) draws
-	it every frame, on the same delayed clock as the enemy's movement. Each
-	enemy plays its idle or walk animation as it stands or moves
+	it every frame, on the same delayed clock as the enemy's movement. When it
+	ends, a Persistent kind keeps being drawn (Background, a volcano) until the
+	enemy dies, and one whose hazards outlast it (a strip that keeps burning)
+	is still judged until they're done (Lingering). An attack set
+	Invulnerable keeps the enemy unhittable until it ends, as the server does.
+	Each enemy plays its idle or walk animation as it stands or moves
 	(EnemyAnimations). Movement, reactions and corpses run on JuiceDirector's
 	time scale, so they slow down with slow motion.
 
@@ -65,6 +69,7 @@ local EnemyAnimations = require(script.Parent.EnemyAnimations)
 local EnemyAttacks = require(script.Parent.EnemyAttacks)
 local EnemyBrain = require(script.Parent.EnemyBrain)
 local Effects = require(script.Parent.Juice.Effects)
+local Hazards = require(script.Parent.Hazards)
 local JuiceDirector = require(script.Parent.Juice.JuiceDirector)
 local KillOrbs = require(script.Parent.Juice.KillOrbs)
 local LocalJudge = require(script.Parent.Hazards.LocalJudge)
@@ -186,7 +191,7 @@ function EncounterContext.new()
 
 		-- (encounter): it appeared, or its wave or phase changed.
 		EncounterChanged = Signal.new(),
-		-- (encounter, reason): it's gone ("Cleared", "Abandoned", "Removed").
+		-- (encounter, reason): it's gone ("Cleared", "Reset", "Removed").
 		EncounterEnded = Signal.new(),
 		-- (encounter, enemy): the kill that clears the area, as soon as this
 		-- client sees it (predicted, so ahead of the server's Cleared).
@@ -245,8 +250,37 @@ function EncounterContext:_AddSample(enemy, t: number, x: number, z: number, yaw
 	end
 end
 
--- `data` comes from the server: { Id, Type, X, Z, SpawnAt, Health, MaxHealth,
--- IsBoss, FrozenUntil?, FrozenBy? }.
+-- An attack of `enemy` as drawn here, from what the server sent, or nil if
+-- the enemy has no attack of that name.
+local function newAttack(enemy, name: string, startAt: number, landsAt: number, plan)
+	local config = enemy.Config.Attacks and enemy.Config.Attacks[name]
+	if not config then
+		return nil
+	end
+	return {
+		Name = name,
+		Config = config,
+		Kind = EnemyAttacks[config.Kind],
+		Plan = plan,
+		StartAt = startAt,
+		LandsAt = landsAt,
+		State = {},
+	}
+end
+
+-- What a Persistent attack had already done before this viewer arrived
+-- (its kind's Recap), handed to its Update as if it had come live.
+local function replayRecap(enemy, attack, recap)
+	if typeof(recap) ~= "table" or not attack.Kind.Update then
+		return
+	end
+	for _, update in recap do
+		attack.Kind.Update(enemy, attack, update)
+	end
+end
+
+-- `data` comes from the server: { Id, Type, X, Z, SpawnAt, HittableAt,
+-- Health, MaxHealth, IsBoss, FrozenUntil?, FrozenBy?, Background? }.
 function EncounterContext:_AddEnemy(encounterId: number, data)
 	local existing = self.Enemies[data.Id]
 	if existing then
@@ -254,6 +288,7 @@ function EncounterContext:_AddEnemy(encounterId: number, data)
 		existing.EncounterId = encounterId
 		existing.ServerHealth = data.Health
 		existing.MaxHealth = data.MaxHealth
+		existing.HittableAt = data.HittableAt or existing.HittableAt
 		existing.FrozenUntil = data.FrozenUntil or 0
 		existing.FrozenBy = data.FrozenBy
 		return
@@ -278,7 +313,7 @@ function EncounterContext:_AddEnemy(encounterId: number, data)
 		MaxHealth = data.MaxHealth,
 		PendingDamage = 0,
 		SpawnAt = data.SpawnAt,
-		HittableAt = data.SpawnAt + CombatConfig.HITTABLE_AFTER,
+		HittableAt = data.HittableAt or data.SpawnAt + CombatConfig.HITTABLE_AFTER,
 		Alive = data.Health > 0,
 		Samples = {},
 		RenderPosition = Vector3.new(data.X, 0, data.Z),
@@ -296,6 +331,11 @@ function EncounterContext:_AddEnemy(encounterId: number, data)
 		-- The attack being drawn: Name, Config, Kind, Plan, StartAt, LandsAt
 		-- and State (the kind's own).
 		Attack = nil,
+		-- Ended attacks still going, by StartAt: Persistent kinds still drawn
+		-- (Background), and ones whose hazards outlast them, only judged
+		-- (Lingering, until LingerUntil).
+		Background = {},
+		Lingering = {},
 		Model = nil,
 		Root = nil,
 		-- From the root's centre down to the model's lowest point.
@@ -319,6 +359,23 @@ function EncounterContext:_AddEnemy(encounterId: number, data)
 	}, Enemy)
 	self.Enemies[data.Id] = enemy
 	self:_AddSample(enemy, data.SpawnAt, data.X, data.Z, 0)
+	-- Persistent attacks already running (a late viewer), and one it's still
+	-- in the middle of (drawn as its attack, so it moves on to Background).
+	for _, running in data.Background or {} do
+		local attack = newAttack(enemy, running.Name, running.StartAt, running.LandsAt, running.Plan)
+		if attack then
+			attack.Background = true
+			enemy.Background[attack.StartAt] = attack
+			replayRecap(enemy, attack, running.Recap)
+		end
+	end
+	local current = data.Persistent
+	if current then
+		enemy.Attack = newAttack(enemy, current.Name, current.StartAt, current.LandsAt, current.Plan)
+		if enemy.Attack then
+			replayRecap(enemy, enemy.Attack, current.Recap)
+		end
+	end
 end
 
 function EncounterContext:_BuildModel(enemy)
@@ -348,16 +405,45 @@ function EncounterContext:_BuildModel(enemy)
 	enemy.Animations = EnemyAnimations.new(model, enemy.Config)
 end
 
--- Stops the attack being drawn: it finished, the enemy died or is going.
-function EncounterContext:_EndAttack(enemy)
+-- Stops the attack being drawn: it finished or another started (`gone`
+-- false), or the server called it off, the enemy died or is going (`gone`
+-- true). One that finished keeps going if it can: a Persistent kind moves to
+-- Background, and hazards that outlast it are still judged (Lingering).
+function EncounterContext:_EndAttack(enemy, gone: boolean?)
 	local attack = enemy.Attack
 	if not attack then
 		return
 	end
 	enemy.Attack = nil
+	if not gone and attack.Kind.Persistent then
+		attack.Background = true
+		enemy.Background[attack.StartAt] = attack
+		return
+	end
 	if attack.Kind.Stop then
 		attack.Kind.Stop(enemy, attack)
 	end
+	if not gone and attack.Kind.Hazards then
+		local last = Hazards.LastTo(attack.Kind.Hazards(attack, function()
+			return enemy.RenderPosition
+		end))
+		if last > (self.RenderClock or serverNow()) then
+			attack.LingerUntil = last
+			enemy.Lingering[attack.StartAt] = attack
+		end
+	end
+end
+
+-- Stops everything the enemy still has going (it died or is going): its
+-- Background attacks clean up, its Lingering ones stop being judged.
+function EncounterContext:_EndBackground(enemy)
+	for startAt, attack in enemy.Background do
+		enemy.Background[startAt] = nil
+		if attack.Kind.Stop then
+			attack.Kind.Stop(enemy, attack)
+		end
+	end
+	table.clear(enemy.Lingering)
 end
 
 -- Wraps the enemy in a crystal popping out from its middle, sized to its
@@ -420,6 +506,9 @@ function EncounterContext:_Thaw(enemy, shatter: boolean)
 	end
 end
 
+-- os.clock() of the last death squelch, shared by every fight on this client.
+local lastDeathSoundAt = 0
+
 -- The freezing weapon's Freeze.Sound or MeltSound (`field`), for a local
 -- player near enough to hear it.
 function EncounterContext:_PlayFreezeSound(enemy, field: string)
@@ -429,6 +518,21 @@ function EncounterContext:_PlayFreezeSound(enemy, field: string)
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if sound and root and (root.Position - enemy.RenderPosition).Magnitude <= FREEZE.SOUND_RANGE then
 		JuiceDirector.PlaySound(sound, CombatConfig.SOUND_PITCH_VARIATION)
+	end
+end
+
+-- The squelch of an enemy dying (JUICE.DEATH_SOUNDS), for a local player
+-- near enough to hear it, and not on top of the one before.
+function EncounterContext:_PlayDeathSound(enemy)
+	local now = os.clock()
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root or now - lastDeathSoundAt < JUICE.DEATH_SOUND_GAP then
+		return
+	end
+	if (root.Position - enemy.RenderPosition).Magnitude <= JUICE.DEATH_SOUND_RANGE then
+		lastDeathSoundAt = now
+		JuiceDirector.PlaySound(JUICE.DEATH_SOUNDS, CombatConfig.SOUND_PITCH_VARIATION)
 	end
 end
 
@@ -447,8 +551,11 @@ function EncounterContext:_UpdateIce(enemy, now: number)
 	end
 end
 
+-- Its Background attacks aren't the model's: they go when the enemy does
+-- (_Forget, or the server saying it's dead: _SettleLife), so a predicted
+-- kill the server turns down (_Revive rebuilds the model) keeps them.
 function EncounterContext:_DestroyModel(enemy)
-	self:_EndAttack(enemy)
+	self:_EndAttack(enemy, true)
 	if enemy.Iced then
 		self:_Thaw(enemy, false)
 	end
@@ -468,6 +575,7 @@ end
 -- already dying keeps its model until the death effects finish.
 function EncounterContext:_Forget(enemy)
 	self.Enemies[enemy.Id] = nil
+	self:_EndBackground(enemy)
 	if not enemy.CorpseThread then
 		self:_DestroyModel(enemy)
 	end
@@ -511,7 +619,7 @@ end
 function EncounterContext:_Kill(enemy, effects: boolean, killer: Player?)
 	enemy.Alive = false
 	enemy.KnockVelocity = Vector3.zero
-	self:_EndAttack(enemy)
+	self:_EndAttack(enemy, true)
 	if enemy.Iced then
 		self:_Thaw(enemy, true)
 	end
@@ -525,6 +633,7 @@ function EncounterContext:_Kill(enemy, effects: boolean, killer: Player?)
 	if killer then
 		self:_SpawnOrbs(enemy, killer)
 	end
+	self:_PlayDeathSound(enemy)
 	if effects and enemy.Model then
 		Effects.DeathPop(enemy.Model, enemy.RenderPosition, JUICE.DEATH_COLOR, JUICE.DEATH_PARTICLES)
 	end
@@ -569,6 +678,10 @@ end
 function EncounterContext:_SettleLife(enemy, killEffects: boolean, killer: Player?)
 	if self.Enemies[enemy.Id] ~= enemy then
 		return
+	end
+	-- Dead by the server's word: what it left running (a volcano) goes.
+	if enemy.ServerHealth <= 0 then
+		self:_EndBackground(enemy)
 	end
 	local health = enemy:GetHealth()
 	if health <= 0 and enemy.Alive then
@@ -704,33 +817,35 @@ function EncounterContext:_OnRejected(list)
 	end
 end
 
-function EncounterContext:_OnAttack(encounterId: number, enemyId: number, name: string, startAt: number, landsAt: number, plan)
+-- `cutOff`: the server called off what came before (a phase starting), so
+-- the attack being drawn and what lingers are gone with it.
+function EncounterContext:_OnAttack(encounterId: number, enemyId: number, name: string, startAt: number, landsAt: number, plan, cutOff: boolean?)
 	local enemy = self.Enemies[enemyId]
 	if not enemy or enemy.EncounterId ~= encounterId or not enemy.Alive then
 		return
 	end
-	local config = enemy.Config.Attacks and enemy.Config.Attacks[name]
-	if not config then
+	local attack = newAttack(enemy, name, startAt, landsAt, plan)
+	if not attack then
 		return
 	end
-	self:_EndAttack(enemy)
-	enemy.Attack = {
-		Name = name,
-		Config = config,
-		Kind = EnemyAttacks[config.Kind],
-		Plan = plan,
-		StartAt = startAt,
-		LandsAt = landsAt,
-		State = {},
-	}
+	local config = attack.Config
+	self:_EndAttack(enemy, cutOff == true)
+	if cutOff == true then
+		table.clear(enemy.Lingering)
+	end
+	if config.Invulnerable then
+		enemy.HittableAt = math.max(enemy.HittableAt, EnemiesConfig.AttackEnd(config, landsAt))
+	end
+	enemy.Attack = attack
 end
 
 -- More of a running attack's plan (its kind's Step decided it on the
--- server); dropped if that attack is no longer the one being drawn.
+-- server), for whichever of the enemy's attacks started at `startAt`;
+-- dropped if it's gone.
 function EncounterContext:_OnAttackUpdate(encounterId: number, enemyId: number, startAt: number, update)
 	local enemy = self.Enemies[enemyId]
-	local attack = enemy and enemy.Attack
-	if not attack or enemy.EncounterId ~= encounterId or attack.StartAt ~= startAt then
+	local attack = enemy and Hazards.AttackAt(enemy, startAt)
+	if not attack or enemy.EncounterId ~= encounterId then
 		return
 	end
 	if attack.Kind.Update then
@@ -746,7 +861,7 @@ function EncounterContext:_OnFrozen(encounterId: number, enemyId: number, frozen
 	enemy.FrozenUntil = frozenUntil
 	enemy.FrozenBy = weaponId
 	-- The server called off its attack; the crystal goes on next frame.
-	self:_EndAttack(enemy)
+	self:_EndAttack(enemy, true)
 	enemy.KnockVelocity = Vector3.zero
 	-- Here rather than as the crystal goes on, which also happens when its
 	-- model is rebuilt mid-freeze.
@@ -798,24 +913,32 @@ function EncounterContext:_Listen()
 	self.Trove:Connect(Net:UnreliableRemoteEvent(combat.EnemySnapshot.Name).OnClientEvent, function(packet)
 		self:_OnSnapshot(packet)
 	end)
-	self.Trove:Connect(Net:RemoteEvent(combat.EnemyAttack.Name).OnClientEvent, function(encounterId, enemyId, name, startAt, landsAt, plan)
-		self:_OnAttack(encounterId, enemyId, name, startAt, landsAt, plan)
+	self.Trove:Connect(Net:RemoteEvent(combat.EnemyAttack.Name).OnClientEvent, function(encounterId, enemyId, name, startAt, landsAt, plan, cutOff)
+		self:_OnAttack(encounterId, enemyId, name, startAt, landsAt, plan, cutOff == true)
 	end)
 	self.Trove:Connect(Net:RemoteEvent(combat.EnemyAttackUpdate.Name).OnClientEvent, function(encounterId, enemyId, startAt, update)
 		self:_OnAttackUpdate(encounterId, enemyId, startAt, update)
 	end)
 	-- A hazard hit the server applied itself (no report came): throw.
-	self.Trove:Connect(Net:RemoteEvent(combat.Knockback.Name).OnClientEvent, function(encounterId, enemyId, startAt, fromX, fromZ, force, up, stun)
-		-- Once per attack: not if this client already threw itself for it.
+	-- With `stopShort`, a pull toward that point instead (a Knockback with Pull).
+	-- `knockKey` is the hazard's KnockGroup ("" for the whole attack).
+	self.Trove:Connect(Net:RemoteEvent(combat.Knockback.Name).OnClientEvent, function(encounterId, enemyId, startAt, fromX, fromZ, force, up, stun, stopShort, knockKey)
+		-- Once per KnockGroup: not if this client already threw itself for it.
 		local enemy = self.Enemies[enemyId]
-		local attack = enemy and enemy.EncounterId == encounterId and enemy.Attack
-		if attack and attack.StartAt == startAt then
-			if attack.State.JudgeKnocked then
+		local attack = enemy and enemy.EncounterId == encounterId and Hazards.AttackAt(enemy, startAt)
+		if attack then
+			local key = if typeof(knockKey) == "string" then knockKey else ""
+			attack.State.JudgeKnocked = attack.State.JudgeKnocked or {}
+			if attack.State.JudgeKnocked[key] then
 				return
 			end
-			attack.State.JudgeKnocked = true
+			attack.State.JudgeKnocked[key] = true
 		end
-		LocalKnockback.Apply(Vector3.new(fromX, 0, fromZ), force, up, stun)
+		if typeof(stopShort) == "number" then
+			LocalKnockback.Pull(Vector3.new(fromX, 0, fromZ), force, stopShort, stun)
+		else
+			LocalKnockback.Apply(Vector3.new(fromX, 0, fromZ), force, up, stun)
+		end
 	end)
 	self.Trove:Connect(Net:RemoteEvent(combat.EnemyFrozen.Name).OnClientEvent, function(encounterId, enemyId, frozenUntil, weaponId)
 		self:_OnFrozen(encounterId, enemyId, frozenUntil, weaponId)
@@ -917,6 +1040,16 @@ function EncounterContext:_Draw(enemy, clock: number, now: number, dt: number, f
 		end
 		if done then
 			self:_EndAttack(enemy)
+		end
+	end
+	-- Persistent attacks it moved on from keep drawing what they leave (their
+	-- pose is the new attack's business).
+	for _, background in enemy.Background do
+		background.Kind.Draw(enemy, background, clock, now)
+	end
+	for startAt, lingering in enemy.Lingering do
+		if clock > lingering.LingerUntil + EncounterConfig.INTERPOLATION_DELAY then
+			enemy.Lingering[startAt] = nil
 		end
 	end
 	-- Leaning away from the hit, tipped over its feet.

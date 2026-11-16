@@ -37,12 +37,15 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
 local WeaponShopConfig = require(ReplicatedStorage.Shared.Configs.WeaponShopConfig)
 local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
+
+--//Packages
+local MovementLock = require(ReplicatedStorage.Shared.Packages.MovementLock)
+local ScriptedCamera = require(ReplicatedStorage.Shared.Packages.ScriptedCamera)
 
 --//Combat
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
@@ -51,6 +54,7 @@ local Tint = require(ReplicatedStorage.Shared.Combat.Juice.Tint)
 
 --//Controllers
 local ConfettiController = require(script.Parent.Parent.Confetti.ConfettiController)
+local PressPrompt = require(script.Parent.Parent.UI.PressPrompt)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local localPlayer = Players.LocalPlayer
@@ -63,13 +67,6 @@ local DISPLAY_ROTATION = CFrame.fromMatrix(Vector3.zero, Vector3.zAxis, Vector3.
 local UP = Vector3.new(0, 1, 0)
 -- The camera looks along -Z; things toward it are +Z.
 local TOWARD_CAMERA = Vector3.new(0, 0, 1)
--- Input that counts as "anything" for the continue prompt.
-local CONTINUE_INPUTS = {
-	[Enum.UserInputType.Keyboard] = true,
-	[Enum.UserInputType.MouseButton1] = true,
-	[Enum.UserInputType.MouseButton2] = true,
-	[Enum.UserInputType.Touch] = true,
-}
 
 local WeaponRevealController = {}
 
@@ -77,9 +74,15 @@ local session = 0
 local cameraTarget: CFrame? = nil
 -- Where the camera was before the first reveal took it, to ease back to.
 local restoreView: CFrame? = nil
-local savedMovement: { Humanoid: Humanoid, WalkSpeed: number, JumpPower: number, JumpHeight: number }? = nil
 local banner: CanvasGroup? = nil
-local continueLabel: TextLabel? = nil
+local continuePrompt = PressPrompt.new({
+	Text = REVEAL.CONTINUE_TEXT,
+	TouchText = REVEAL.CONTINUE_TEXT_TOUCH,
+	FadeTime = REVEAL.CONTINUE_FADE_TIME,
+	PulseSpeed = REVEAL.CONTINUE_PULSE_SPEED,
+	PulseSize = REVEAL.CONTINUE_PULSE_SIZE,
+	Sound = REVEAL.CONTINUE_SOUND,
+})
 local flash: Frame? = nil
 
 local function eased(alpha: number, style: Enum.EasingStyle, direction: Enum.EasingDirection?): number
@@ -138,53 +141,28 @@ end
 -- Movement, camera and the weapon in hand
 ------------------------------------------------------------------------
 
-local function lockMovement(humanoid: Humanoid)
-	if savedMovement then
-		return
-	end
-	savedMovement = {
-		Humanoid = humanoid,
-		WalkSpeed = humanoid.WalkSpeed,
-		JumpPower = humanoid.JumpPower,
-		JumpHeight = humanoid.JumpHeight,
-	}
-	humanoid.WalkSpeed = 0
-	humanoid.JumpPower = 0
-	humanoid.JumpHeight = 0
+local function lockMovement(_humanoid: Humanoid)
+	MovementLock.Lock(CAMERA_STEP)
 end
 
 local function unlockMovement()
-	local saved = savedMovement
-	savedMovement = nil
-	if saved and saved.Humanoid.Parent then
-		saved.Humanoid.WalkSpeed = saved.WalkSpeed
-		saved.Humanoid.JumpPower = saved.JumpPower
-		saved.Humanoid.JumpHeight = saved.JumpHeight
-	end
+	MovementLock.Unlock(CAMERA_STEP)
 end
 
--- At the camera's own render priority, so JuiceDirector's shake and push
--- land on top.
+-- The reveal writes cameraTarget; ScriptedCamera puts it on the camera.
 local function takeCamera()
 	local camera = Workspace.CurrentCamera
 	cameraTarget = camera.CFrame
 	restoreView = camera.CFrame
-	camera.CameraType = Enum.CameraType.Scriptable
-	RunService:UnbindFromRenderStep(CAMERA_STEP)
-	RunService:BindToRenderStep(CAMERA_STEP, Enum.RenderPriority.Camera.Value, function()
-		if cameraTarget then
-			Workspace.CurrentCamera.CFrame = cameraTarget
-		end
+	ScriptedCamera.Bind(CAMERA_STEP, function()
+		return cameraTarget
 	end)
 end
 
 local function releaseCamera()
-	RunService:UnbindFromRenderStep(CAMERA_STEP)
+	ScriptedCamera.Unbind(CAMERA_STEP)
 	restoreView = nil
-	if cameraTarget then
-		cameraTarget = nil
-		Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
-	end
+	cameraTarget = nil
 end
 
 -- How far from `from` along `direction` before the world gets in the way
@@ -285,25 +263,6 @@ local function hideBanner(instant: boolean)
 		end
 	end)
 	fade:Play()
-end
-
-local function showContinue()
-	local label = continueLabel
-	if not label then
-		return
-	end
-	label.Text = if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-		then REVEAL.CONTINUE_TEXT_TOUCH
-		else REVEAL.CONTINUE_TEXT
-	label.TextTransparency = 1
-	label.Visible = true
-	TweenService:Create(label, TweenInfo.new(REVEAL.CONTINUE_FADE_TIME), { TextTransparency = 0 }):Play()
-end
-
-local function hideContinue()
-	if continueLabel then
-		continueLabel.Visible = false
-	end
 end
 
 ------------------------------------------------------------------------
@@ -415,7 +374,6 @@ function WeaponRevealController.Play(weaponId: string)
 	local hidingHeld = true
 	local died = false
 	local continued = false
-	local inputConnection: RBXScriptConnection? = nil
 
 	local heldConnection = RunService.Heartbeat:Connect(function()
 		if hidingHeld and character.Parent then
@@ -430,9 +388,6 @@ function WeaponRevealController.Play(weaponId: string)
 	local function finish()
 		heldConnection:Disconnect()
 		diedConnection:Disconnect()
-		if inputConnection then
-			inputConnection:Disconnect()
-		end
 		if character.Parent then
 			setHeldHidden(character, weaponId, false)
 		end
@@ -443,7 +398,7 @@ function WeaponRevealController.Play(weaponId: string)
 			releaseCamera()
 			unlockMovement()
 			hideBanner(died)
-			hideContinue()
+			continuePrompt:Hide()
 		end
 	end
 
@@ -564,11 +519,8 @@ function WeaponRevealController.Play(weaponId: string)
 		if session ~= mySession then
 			return
 		end
-		showContinue()
-		inputConnection = UserInputService.InputBegan:Connect(function(input)
-			if CONTINUE_INPUTS[input.UserInputType] or input.UserInputType.Name:find("^Gamepad") then
-				continued = true
-			end
+		continuePrompt:Show(function()
+			continued = true
 		end)
 	end)
 	local shown = 0
@@ -591,7 +543,7 @@ function WeaponRevealController.Play(weaponId: string)
 
 	-- 4. Finale: it streaks into the hand, where the real one appears.
 	hideBanner(false)
-	hideContinue()
+	continuePrompt:Hide()
 	for _, part in { beam, table.unpack(rays) } do
 		TweenService:Create(part, TweenInfo.new(REVEAL.FADE_TIME), { Transparency = 1 }):Play()
 	end
@@ -649,21 +601,10 @@ function WeaponRevealController.Start()
 		banner.Visible = false
 	end)
 	UIRef.OnReady({ "Main", "WeaponRevealContinue" }, function(resolved)
-		continueLabel = resolved :: TextLabel
-		continueLabel.Visible = false
+		continuePrompt:Attach(resolved :: TextLabel)
 	end)
 	UIRef.OnReady({ "Main", "ClearFlash" }, function(resolved)
 		flash = resolved :: Frame
-	end)
-
-	-- Keeps the continue prompt pulsing (its UIScale) while it's up.
-	RunService.RenderStepped:Connect(function()
-		local label = continueLabel
-		local scale = label and label.Visible and label:FindFirstChildOfClass("UIScale")
-		if scale then
-			local pulse = 0.5 + 0.5 * math.sin(os.clock() * REVEAL.CONTINUE_PULSE_SPEED * math.pi)
-			scale.Scale = 1 + REVEAL.CONTINUE_PULSE_SIZE * pulse
-		end
 	end)
 end
 

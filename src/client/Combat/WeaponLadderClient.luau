@@ -66,8 +66,13 @@ function WeaponLadderClient.Buy(weaponId: string): boolean
 		return false
 	end
 	buying = true
-	local ok = Net:Invoke(RemoteConfig.Weapons.Buy.Name, weaponId)
+	-- Always lets go of `buying`, even if the server's handler errored.
+	local invoked, ok = pcall(Net.Invoke, Net, RemoteConfig.Weapons.Buy.Name, weaponId)
 	buying = false
+	if not invoked then
+		warn(`WeaponLadderClient: buying {weaponId} failed: {ok}`)
+		return false
+	end
 	if ok then
 		owned[weaponId] = true
 		WeaponLadderClient.Changed:Fire()

@@ -10,6 +10,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
@@ -80,6 +81,41 @@ function Effects.Burst(position: Vector3, color: Color3, count: number)
 	task.delay(BURST_LIFETIME / timeScale, function()
 		anchor:Destroy()
 	end)
+end
+
+-- An explosion's fireball at `point`: a neon ball of `color` swelling to
+-- `radius` as it fades over `duration` seconds, lighting what's around it,
+-- with `particles` sparks bursting out. Shared by explosive shells
+-- (Explosives) and enemy attacks that explode (Spokes' Explode style).
+function Effects.Fireball(point: Vector3, radius: number, color: Color3, duration: number, particles: number)
+	local ball = Instance.new("Part")
+	ball.Name = "Fireball"
+	ball.Shape = Enum.PartType.Ball
+	ball.Anchored = true
+	ball.CanCollide = false
+	ball.CanQuery = false
+	ball.CanTouch = false
+	ball.CastShadow = false
+	ball.Material = Enum.Material.Neon
+	ball.Color = color
+	ball.Transparency = 0.2
+	ball.Size = Vector3.one
+	ball.CFrame = CFrame.new(point)
+
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Range = radius * 2
+	light.Brightness = 4
+	light.Parent = ball
+	ball.Parent = WorldFilter.PropsFolder()
+
+	local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(ball, tweenInfo, { Size = Vector3.one * radius * 2, Transparency = 1 }):Play()
+	TweenService:Create(light, tweenInfo, { Brightness = 0 }):Play()
+	task.delay(duration, function()
+		ball:Destroy()
+	end)
+	Effects.Burst(point, color, particles)
 end
 
 -- The model swells, shrinks away and bursts into `count` particles at

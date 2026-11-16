@@ -122,7 +122,7 @@ WorldBossConfig.Boss = {
 	-- Sounds under SoundService.SFX, same rules as an attack's Sound. The intro
 	-- sound plays for participants as the boss rises; the death sound as it dies.
 	IntroSound = "Boss Stomp",
-	DeathSound = "EggExplosion",
+	DeathSound = "Explosion",
 	-- The particle bursts the boss breaks into when it dies.
 	DeathColor = Color3.fromRGB(120, 200, 90),
 	Attacks = {

@@ -5,7 +5,7 @@
 	daily/playtime rewards (DailyRewardsConfig.Resolve) and the Shop's Cash
 	packs (PacksConfig.GetAmount):
 	  IncomePerSecond - Cash/s the player's base animals pay (CurrencyService)
-	  BestArea        - the furthest AreasConfig.Order area they've unlocked
+	  BestArea        - the biome of the furthest AreasConfig.Order stage they've unlocked
 	                    (AreaUnlockService)
 
 	RewardsService computes them fresh for every grant and also publishes each

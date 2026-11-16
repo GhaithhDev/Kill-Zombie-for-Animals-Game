@@ -39,6 +39,20 @@
 	      Checks the attack's own fields when the game loads; errors on a
 	      mistake.
 
+	  Persistent = true              optional
+	      It keeps going after the attack ends and the enemy walks on (a
+	      volcano that rains lava), until the enemy dies: its Step keeps
+	      running on the server, its hazards keep hitting and its Draw keeps
+	      being called on clients, with attack.Background set (its pose is
+	      ignored then).
+	  Obstacles(attack) -> { { Center, Radius } }   optional, server
+	      For a Persistent kind: round things it leaves standing that
+	      enemies walk around (EnemyBrain).
+	  Recap(attack, now) -> { update }   optional, server
+	      For a Persistent kind: the updates a viewer arriving now still
+	      needs (a temple pillar that fell and isn't rebuilt yet), sent with
+	      the enemy and replayed through Update before it's first drawn.
+
 	  `enemy` is EncounterService's enemy (Position, Config). `context` has
 	  Now, Targets ({ Player, Root } for every member standing in the area,
 	  alive) and Bounds (the area, for EnemyBrain.ClampToBounds).
@@ -70,9 +84,37 @@ for _, module in script:GetChildren() do
 	end
 end
 
+-- A broken phase would quietly never start: each needs a HealthBelow lower
+-- than the one before and one of the enemy's attacks, Weight 0 so only the
+-- phase starts it.
+local function checkPhases(enemyId: string, enemy: EnemiesConfig.Enemy)
+	local above = 1
+	for index, phase in enemy.Phases or {} do
+		local where = `EnemiesConfig.{enemyId}.Phases[{index}]`
+		if typeof(phase.HealthBelow) ~= "number" or phase.HealthBelow <= 0 or phase.HealthBelow >= above then
+			error(`{where}: its HealthBelow must be above 0 and below the phase before's ({above})`)
+		end
+		above = phase.HealthBelow
+		local attack = enemy.Attacks and enemy.Attacks[phase.Attack]
+		if not attack then
+			error(`{where}: its Attack "{tostring(phase.Attack)}" isn't one of the enemy's Attacks`)
+		end
+		if attack.Weight ~= 0 then
+			error(`{where}: its attack "{phase.Attack}" needs Weight = 0, so only the phase starts it`)
+		end
+		if phase.CooldownScale ~= nil and (typeof(phase.CooldownScale) ~= "number" or phase.CooldownScale <= 0) then
+			error(`{where}: its CooldownScale must be above 0`)
+		end
+	end
+end
+
 -- A broken attack would quietly never fire, so it stops the game from
 -- loading instead.
 for enemyId, enemy in EnemiesConfig.Items do
+	checkPhases(enemyId, enemy)
+	if enemy.AttackGap ~= nil and (typeof(enemy.AttackGap) ~= "number" or enemy.AttackGap < 0) then
+		error(`EnemiesConfig.{enemyId}: its AttackGap must be a number, at least 0`)
+	end
 	for name, config in enemy.Attacks or {} do
 		local where = `EnemiesConfig.{enemyId}.Attacks.{name}`
 		local kind = Kinds[config.Kind]

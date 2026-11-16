@@ -1,202 +1,279 @@
 --[[
 	WeaponShopController
 
-	Main.Frames.WeaponShop: the next weapon on the ladder, the player's goal.
-	It shows that weapon spinning, how its stats compare with the one in hand,
-	its price and how close the player's Cash is, and buys it (only the next
-	one in Order is offered here; the pads sell any of them;
-	WeaponLadderClient.Buy plays the reveal). Once every weapon is owned it
-	says so.
+	Main.Frames.WeaponShop: every weapon on the ladder as a tall card in a
+	sideways-scrolling strip, in WeaponsConfig.Order (weakest first). Built
+	from Throw Food for Animals' Food Shop frame and controller. Opening it
+	scrolls to the next weapon to buy (or the one in hand once everything is
+	owned), or, through ShowWeapon (the "New Weapon!" popup's button), to that
+	weapon.
 
-	It opens from the HUD icon (HUD.LeftIcons.Weapons),
-	or by walking into the stand at the weapon pads: PopupController opens a
-	Main.Frames frame while the player stands in the Workspace.Functional.
-	OpenFrames part of the same name (WeaponShop).
+	It opens from the HUD icon (the frame's ToggleButton ObjectValue points at
+	HUD.LeftIcons.Weapons; CloseButton at its Header X, both wired by
+	PopupController), or by walking into the stand at the weapon pads
+	(Workspace.Functional.OpenFrames.WeaponShop).
 
-	  Main.Frames.WeaponShop (authored in Studio)
-	    Header.Main { Title, X }
-	    Viewport              a ViewportFrame
-	    WeaponName
-	    Stats { StatTemplate }  a list; StatTemplate is a hidden TextLabel
-	    Price
-	    Progress { Fill, Text }
-	    Buy                   a raised button: Main { TextLabel, ReadyColor,
-	                          NotReadyColor }, ReadyShade, NotReadyShade
-	    AllOwned              shown once everything is owned
+	A card is a clone of the hidden List.WeaponCard template. What it shows
+	sits in its Content frame (the List's UIListLayout owns the card's own
+	layout):
+	  WeaponName       TextLabel
+	  Preview          ViewportFrame: the weapon, spinning while the shop is open
+	  Icon             ImageLabel, unused (weapons have no image), kept hidden
+	  PowerPill.Power  its damage per second (WeaponStats.DamagePerSecond)
+	  Buy              the raised two-look Cash button (RaisedButton): the price
+	                   while not owned (green when affordable), EQUIP once owned;
+	                   hidden on the one in hand
+	  EquippedLabel    shown in Buy's place on the one in hand
+	  Stroke,          the card's outline, swapped for the gold EquippedStroke
+	  EquippedStroke   on the one in hand
+
+	Buying goes through WeaponLadderClient.Buy, which plays the reveal, so the
+	shop closes first; equipping goes through WeaponLadderClient.Equip.
 ]]
 
 --//Services
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 
 --//Configs
 local WeaponShopConfig = require(ReplicatedStorage.Shared.Configs.WeaponShopConfig)
 local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 
 --//Packages
+local GuiScrollUtils = require(ReplicatedStorage.Shared.Packages.GuiScrollUtils)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
+local ViewportPreview = require(ReplicatedStorage.Shared.Packages.ViewportPreview)
 
 --//Combat
 local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
 
 --//Controllers
 local PopupController = require(script.Parent.Parent.UI.PopupController)
+local RaisedButton = require(script.Parent.Parent.UI.RaisedButton)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
 local WeaponLadderClient = require(script.Parent.WeaponLadderClient)
 
-local FRAME = WeaponShopConfig.FRAME
+local LocalPlayer = Players.LocalPlayer
+
+local CARD = WeaponShopConfig.CARD
 
 local WeaponShopController = {}
 
-local fill = TextTemplate.Fill
+local frame: Frame? = nil
+local list: ScrollingFrame
+local layout: UIListLayout
+local padding: UIPadding
+local cards: { [string]: GuiObject } = {}
+-- The cards' weapon models, and the stops for their spins while the shop is open.
+local previewModels: { Model } = {}
+local stopSpins: { () -> () } = {}
+local busy = false
+-- The weapon ShowWeapon asked the next opening to scroll to.
+local focusWeapon: string? = nil
 
-local function formatStat(value: number): string
-	if math.abs(value - math.round(value)) < 0.05 then
-		return tostring(math.round(value))
+local function Content(card: Instance): Instance
+	return card:FindFirstChild("Content") or card
+end
+
+local function SetText(card: Instance, name: string, text: string)
+	local label = Content(card):FindFirstChild(name, true)
+	if label and label:IsA("TextLabel") then
+		label.Text = text
 	end
-	return string.format("%.1f", value)
+end
+
+local function GetBuyButton(card: Instance?): GuiButton?
+	local button = card and Content(card):FindFirstChild("Buy")
+	return if button and button:IsA("GuiButton") then button else nil
+end
+
+-- The gold outline and the "Equipped" label on the one in hand; the plain
+-- outline and the button everywhere else.
+local function SetEquippedLook(card: Instance, button: GuiButton, equipped: boolean)
+	local plain = Content(card):FindFirstChild("Stroke")
+	local gold = Content(card):FindFirstChild("EquippedStroke")
+	if plain and plain:IsA("UIStroke") and gold and gold:IsA("UIStroke") then
+		plain.Enabled = not equipped
+		gold.Enabled = equipped
+	end
+	button.Visible = not equipped
+	local label = Content(card):FindFirstChild("EquippedLabel")
+	if label and label:IsA("GuiObject") then
+		label.Visible = equipped
+	end
+end
+
+local function RefreshCard(weaponId: string, card: GuiObject)
+	local button = GetBuyButton(card)
+	if not button then
+		return
+	end
+	local equipped = weaponId == WeaponLadderClient.GetEquipped()
+	SetEquippedLook(card, button, equipped)
+	if equipped then
+		return
+	elseif WeaponLadderClient.Owns(weaponId) then
+		RaisedButton.SetText(button, CARD.EQUIP_TEXT)
+		RaisedButton.SetReady(button, true)
+	else
+		local price = WeaponsConfig.Items[weaponId].Price
+		RaisedButton.SetText(button, if busy then CARD.BUYING_TEXT else TextTemplate.Fill(CARD.PRICE_TEXT, {
+			price = NumberFormat.Format(price),
+		}))
+		RaisedButton.SetReady(button, RaisedButton.CanAfford(price))
+	end
+end
+
+local function Refresh()
+	for weaponId, card in cards do
+		RefreshCard(weaponId, card)
+	end
+end
+
+local function OnCardClicked(weaponId: string)
+	if busy or weaponId == WeaponLadderClient.GetEquipped() then
+		return
+	end
+	if WeaponLadderClient.Owns(weaponId) then
+		WeaponLadderClient.Equip(weaponId)
+		return
+	end
+	busy = true
+	Refresh()
+	-- The reveal takes the screen, so the shop gets out of its way first.
+	if RaisedButton.CanAfford(WeaponsConfig.Items[weaponId].Price) and frame then
+		PopupController.Close(frame)
+	end
+	-- A server error rethrown here mustn't leave every card stuck on "...".
+	local ok, err = pcall(WeaponLadderClient.Buy, weaponId)
+	busy = false
+	Refresh()
+	if not ok then
+		warn(`WeaponShopController: buying {weaponId} failed: {err}`)
+	end
+end
+
+-- Sizes the strip to its cards: gaps in pixels from the visible width, and the
+-- canvas set to what the layout takes (AutomaticCanvasSize ignores the cards'
+-- aspect-ratio width).
+local function FitStrip()
+	local window = list.AbsoluteWindowSize.X
+	local edge = math.floor(window * CARD.STRIP_EDGE)
+	layout.Padding = UDim.new(0, math.floor(window * CARD.CARD_GAP))
+	padding.PaddingLeft = UDim.new(0, edge)
+	padding.PaddingRight = UDim.new(0, edge)
+	list.CanvasSize = UDim2.fromOffset(layout.AbsoluteContentSize.X + edge * 2, 0)
+end
+
+-- The weapon ShowWeapon asked for, else the next one to buy, else the one in hand.
+local function WeaponToShow(): string
+	local focused = focusWeapon
+	focusWeapon = nil
+	return focused or WeaponLadderClient.GetNext() or WeaponLadderClient.GetEquipped()
+end
+
+local function ScrollToShown()
+	local card = cards[WeaponToShow()]
+	if card then
+		GuiScrollUtils.ScrollTo(list, card)
+	end
+end
+
+-- Only while the shop is open: a hidden viewport still re-renders every model
+-- that moves.
+local function SetSpinning(spinning: boolean)
+	for _, stop in stopSpins do
+		stop()
+	end
+	table.clear(stopSpins)
+	if spinning then
+		for _, model in previewModels do
+			table.insert(stopSpins, ViewportPreview.Spin(model, CARD.SPIN_SPEED))
+		end
+	end
+end
+
+local function FillCard(card: GuiObject, weaponId: string)
+	local config = WeaponsConfig.Items[weaponId]
+	SetText(card, "WeaponName", config.Name)
+	SetText(card, "Power", TextTemplate.Fill(CARD.POWER_TEXT, {
+		dps = NumberFormat.Format(math.floor(WeaponStats.DamagePerSecond(config))),
+	}))
+	local icon = Content(card):FindFirstChild("Icon")
+	if icon and icon:IsA("GuiObject") then
+		icon.Visible = false
+	end
+	local preview = Content(card):FindFirstChild("Preview")
+	local template = ReplicatedStorage.Shared.Assets.Weapons:FindFirstChild(config.Model)
+	if preview and preview:IsA("ViewportFrame") and template and template:IsA("Model") then
+		table.insert(previewModels, ViewportPreview.Show(preview, template, CARD.MODEL_ROTATION))
+	end
+end
+
+-- The template sits hidden in the List itself (a hidden child takes no room in
+-- the UIListLayout), so each copy is shown.
+local function BuildCards()
+	local template = list:WaitForChild("WeaponCard") :: GuiObject
+	template.Visible = false
+	for index, weaponId in WeaponsConfig.Order do
+		local card = template:Clone()
+		card.Name = weaponId
+		card.LayoutOrder = index
+		card.Visible = true
+		FillCard(card, weaponId)
+		local button = GetBuyButton(card)
+		if button then
+			button.Activated:Connect(function()
+				OnCardClicked(weaponId)
+			end)
+		end
+		card.Parent = list
+		cards[weaponId] = card
+	end
+end
+
+-- Opens the shop scrolled to `weaponId` (the "New Weapon!" popup's button).
+function WeaponShopController.ShowWeapon(weaponId: string)
+	if not frame then
+		return
+	end
+	focusWeapon = weaponId
+	if frame.Visible then
+		ScrollToShown()
+	else
+		PopupController.Open(frame)
+	end
 end
 
 function WeaponShopController.Start()
-	local frame = UIRef.Await({ "Main", "Frames", "WeaponShop" }) :: GuiObject
-	local icon = UIRef.Await({ "HUD", "LeftIcons", "Weapons" }) :: GuiButton
-	local closeButton = frame:WaitForChild("Header"):WaitForChild("Main"):WaitForChild("X") :: GuiButton
-	local viewport = frame:WaitForChild("Viewport") :: ViewportFrame
-	local nameLabel = frame:WaitForChild("WeaponName") :: TextLabel
-	local stats = frame:WaitForChild("Stats")
-	local statTemplate = stats:WaitForChild("StatTemplate") :: TextLabel
-	local priceLabel = frame:WaitForChild("Price") :: TextLabel
-	local progress = frame:WaitForChild("Progress")
-	local progressFill = progress:WaitForChild("Fill") :: Frame
-	local progressText = progress:WaitForChild("Text") :: TextLabel
-	local buyButton = frame:WaitForChild("Buy") :: TextButton
-	local buyMain = buyButton:WaitForChild("Main")
-	local buyLabel = buyMain:WaitForChild("TextLabel") :: TextLabel
-	local allOwned = frame:WaitForChild("AllOwned") :: TextLabel
+	UIRef.OnReady({ "Main", "Frames", "WeaponShop" }, function(resolved)
+		local shopFrame = resolved :: Frame
+		frame = shopFrame
+		list = shopFrame:WaitForChild("List") :: ScrollingFrame
+		layout = list:WaitForChild("UIListLayout") :: UIListLayout
+		padding = list:WaitForChild("UIPadding") :: UIPadding
+		BuildCards()
+		list:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(FitStrip)
+		layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(FitStrip)
+		FitStrip()
 
-	PopupController.Register(frame, closeButton, icon)
-	statTemplate.Visible = false
-
-	local viewCamera = Instance.new("Camera")
-	viewCamera.Parent = viewport
-	viewport.CurrentCamera = viewCamera
-	local shownId: string? = nil
-	local shownModel: Model? = nil
-	local centering = CFrame.identity
-	local spin = 0
-	local busy = false
-
-	-- The next weapon in the viewport, filling it.
-	local function showModel(weaponId: string?)
-		if shownId == weaponId then
-			return
-		end
-		shownId = weaponId
-		if shownModel then
-			shownModel:Destroy()
-			shownModel = nil
-		end
-		local config = weaponId and WeaponsConfig.Items[weaponId]
-		local template = config and ReplicatedStorage.Shared.Assets.Weapons:FindFirstChild(config.Model)
-		if not template then
-			return
-		end
-		local model = template:Clone() :: Model
-		model:PivotTo(CFrame.new())
-		model.Parent = viewport
-		shownModel = model
-		local box, size = model:GetBoundingBox()
-		-- Spun about its middle, not its handle.
-		centering = box:Inverse()
-		local distance = math.max(size.X, size.Y, size.Z) * FRAME.VIEW_DISTANCE
-		viewCamera.CFrame = CFrame.lookAt(Vector3.new(0, distance * 0.25, distance), Vector3.zero)
-	end
-
-	local function refresh()
-		local nextId = WeaponLadderClient.GetNext()
-		allOwned.Text = FRAME.ALL_OWNED_TEXT
-		allOwned.Visible = nextId == nil
-		for _, item in { viewport, nameLabel, stats, priceLabel, progress, buyButton } do
-			(item :: GuiObject).Visible = nextId ~= nil
-		end
-		showModel(nextId)
-		if not nextId then
-			return
-		end
-
-		local config = WeaponsConfig.Items[nextId]
-		local held = WeaponsConfig.Items[WeaponLadderClient.GetEquipped()] or config
-		nameLabel.Text = config.Name
-		priceLabel.Text = fill(FRAME.PRICE_TEXT, { price = NumberFormat.Format(config.Price) })
-
-		for _, child in stats:GetChildren() do
-			if child:IsA("TextLabel") and child ~= statTemplate then
-				child:Destroy()
+		shopFrame:GetPropertyChangedSignal("Visible"):Connect(function()
+			SetSpinning(shopFrame.Visible)
+			if shopFrame.Visible then
+				Refresh()
+				ScrollToShown()
 			end
-		end
-		local newStats = WeaponStats.Summary(config)
-		local oldStats = WeaponStats.Summary(held)
-		for index, entry in WeaponShopConfig.STATS do
-			local row = statTemplate:Clone()
-			row.Name = entry.Stat
-			row.LayoutOrder = index
-			row.Text = `{entry.Label}: ` .. fill(FRAME.STAT_TEXT, {
-				old = formatStat(oldStats[entry.Stat]),
-				new = formatStat(newStats[entry.Stat]),
-			})
-			row.Visible = true
-			row.Parent = stats
-		end
-
-		local cash = WeaponLadderClient.GetCash()
-		local fraction = if config.Price > 0 then math.clamp(cash / config.Price, 0, 1) else 1
-		TweenService:Create(progressFill, TweenInfo.new(FRAME.PROGRESS_FILL_TIME), {
-			Size = UDim2.fromScale(fraction, 1),
-		}):Play()
-		progressText.Text = fill(FRAME.PROGRESS_TEXT, {
-			cash = NumberFormat.Format(math.min(cash, config.Price)),
-			price = NumberFormat.Format(config.Price),
-		})
-		local affordable = fraction >= 1
-		buyLabel.Text = if busy then FRAME.BUYING_TEXT else FRAME.BUY_TEXT
-		-- Both looks are authored on the button; exactly one of each is on.
-		buyMain.ReadyColor.Enabled = affordable
-		buyMain.NotReadyColor.Enabled = not affordable
-		buyButton.ReadyShade.Visible = affordable
-		buyButton.NotReadyShade.Visible = not affordable
-	end
-
-	buyButton.Activated:Connect(function()
-		local nextId = WeaponLadderClient.GetNext()
-		if busy or not nextId then
-			return
-		end
-		busy = true
-		refresh()
-		local bought = WeaponLadderClient.Buy(nextId)
-		busy = false
-		if bought then
-			PopupController.Close(frame)
-		end
-		refresh()
+		end)
+		SetSpinning(shopFrame.Visible)
+		Refresh()
 	end)
 
-	WeaponLadderClient.Changed:Connect(refresh)
-	local player = game:GetService("Players").LocalPlayer
-	player:GetAttributeChangedSignal("CashMantissa"):Connect(refresh)
-	player:GetAttributeChangedSignal("CashExponent"):Connect(refresh)
-
-	RunService.RenderStepped:Connect(function(dt)
-		if shownModel and frame.Visible then
-			spin += math.rad(FRAME.SPIN_SPEED) * dt
-			-- Barrel (Handle +Y) across the view, spinning about the vertical.
-			shownModel:PivotTo(CFrame.Angles(0, spin, 0) * CFrame.Angles(0, 0, math.pi / 2) * centering)
-		end
-	end)
-
-	refresh()
+	WeaponLadderClient.Changed:Connect(Refresh)
+	LocalPlayer:GetAttributeChangedSignal("EquippedWeapon"):Connect(Refresh)
+	-- Cash changing only moves the can-afford colour.
+	LocalPlayer:GetAttributeChangedSignal("CashMantissa"):Connect(Refresh)
+	LocalPlayer:GetAttributeChangedSignal("CashExponent"):Connect(Refresh)
 end
 
 return WeaponShopController

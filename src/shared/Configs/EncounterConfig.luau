@@ -1,10 +1,12 @@
 local EncounterConfig = {}
 
 -- A player counts as inside an area while they stand in it and for this many
--- seconds after they step out, so walking along the border doesn't end the
--- fight. Dying counts as stepping out.
+-- seconds after they step out, so walking along the border doesn't flicker
+-- the enemies' health scaling or cost them the reward. Dying counts as
+-- stepping out.
 EncounterConfig.PRESENCE_GRACE = 3
--- How often the server checks which area each player is standing in.
+-- How often the server checks which area each player is standing in, and
+-- whether a party is all back in the safe zone (AreaRunService).
 EncounterConfig.PRESENCE_INTERVAL = 0.2
 
 -- Every party member inside the area past the first adds this much of an
@@ -33,6 +35,11 @@ EncounterConfig.RANGE_TOLERANCE = 6
 -- Seconds from walking in to the first wave, between waves, and from a wave's
 -- last enemy dying to its boss appearing.
 EncounterConfig.START_DELAY = 1
+
+-- Every living party member standing in the area is healed to full health as
+-- a fight starts there by walking in, so a fight never begins half dead from
+-- the last one. (A fight restarted by a party change doesn't heal.)
+EncounterConfig.FULL_HEAL_ON_START = true
 EncounterConfig.WAVE_DELAY = 2.5
 EncounterConfig.BOSS_DELAY = 1.5
 -- Enemies of one group rise out of the ground this many seconds apart.
@@ -64,17 +71,6 @@ EncounterConfig.HUD_TEXT = {
 -- How long "Area cleared!" stays up after the last wave.
 EncounterConfig.HUD_CLEARED_TIME = 3
 
--- Toasts for the party member who last stepped out of a fight while nobody
--- else is left in its area: one as they step out and one every second after
--- (COUNTDOWN), then one when the fight resets (RESET). Walking back in stops
--- them. {area} and {seconds} are filled in; KIND is a Notify kind.
-EncounterConfig.LEAVE_WARNING = {
-	COUNTDOWN_TEXT = "Fight resets in {seconds}s! Go back to {area}",
-	COUNTDOWN_KIND = "count",
-	RESET_TEXT = "The {area} fight was reset",
-	RESET_KIND = "error",
-}
-
 -- The fight's juice, all local to each client.
 EncounterConfig.JUICE = {
 	-- A party member's hit on an enemy flashes it like your own hits do.
@@ -83,6 +79,13 @@ EncounterConfig.JUICE = {
 	-- An enemy a party member kills bursts like one you kill.
 	DEATH_COLOR = Color3.fromRGB(120, 200, 90),
 	DEATH_PARTICLES = 24,
+	-- Every enemy that dies within DEATH_SOUND_RANGE studs of the local player
+	-- squelches: one of these at random (sounds under SoundService.SFX), no
+	-- more often than every DEATH_SOUND_GAP seconds, so a blast through a
+	-- crowd isn't a wall of noise.
+	DEATH_SOUNDS = { "Combat/ZombieDeath1", "Combat/ZombieDeath2" },
+	DEATH_SOUND_GAP = 0.08,
+	DEATH_SOUND_RANGE = 90,
 	-- The HUD's status line pops when it changes.
 	STATUS_POP_SCALE = 1.3,
 	STATUS_POP_TIME = 0.3,
@@ -171,7 +174,7 @@ EncounterConfig.JUICE = {
 		-- The chime (a sound under SoundService.SFX) and its pitch: it starts at
 		-- PITCH_START, rises PITCH_STEP per orb, tops out at PITCH_MAX, and starts
 		-- over after CHAIN_RESET seconds without one.
-		SOUND = "Hover",
+		SOUND = "Combat/OrbChime",
 		PITCH_START = 1,
 		PITCH_STEP = 0.06,
 		PITCH_MAX = 2,

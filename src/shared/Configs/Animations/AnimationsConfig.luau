@@ -127,6 +127,70 @@ return {
 	SwampjawMudThrow = "rbxassetid://74814376185231",
 	SwampjawQuake = "rbxassetid://94102109421311",
 
+	-- The Pharaoh Mummy's, built by tools/PharaohAnimations.luau (sources in
+	-- ServerStorage.KeyframeSequences.Pharaoh) and published to the game's
+	-- group. After rebuilding one, re-upload it and update its id.
+	PharaohIdle = "rbxassetid://103277358221314",
+	PharaohWalk = "rbxassetid://115185508469190",
+	PharaohLashThrow = "rbxassetid://93978125962472",
+	PharaohLashReel = "rbxassetid://110025005439655",
+	PharaohEruptionSlam = "rbxassetid://111631852566405",
+	PharaohRainSummon = "rbxassetid://102703311009882",
+
+	-- The Thornstalker's, built by tools/ThornstalkerAnimations.luau (sources
+	-- in ServerStorage.KeyframeSequences.Thornstalker) and published to the
+	-- game's group. After rebuilding one, re-upload it and update its id.
+	ThornstalkerIdle = "rbxassetid://90454938239681",
+	ThornstalkerWalk = "rbxassetid://128636248309940",
+	ThornstalkerStomp = "rbxassetid://108229293516950",
+	ThornstalkerRampageWindup = "rbxassetid://76409319323733",
+	ThornstalkerRampageCharge = "rbxassetid://131997315743854",
+	ThornstalkerRampageTurn = "rbxassetid://116750414647992",
+	ThornstalkerRampageStop = "rbxassetid://94816260684938",
+	ThornstalkerLogThrow = "rbxassetid://119614255874284",
+
+	-- The Undead Yeti's, built by tools/YetiAnimations.luau (sources in
+	-- ServerStorage.KeyframeSequences.UndeadYeti) and published to the game's
+	-- group. After rebuilding one, re-upload it and update its id.
+	UndeadYetiIdle = "rbxassetid://121038788761939",
+	UndeadYetiWalk = "rbxassetid://80204109379765",
+	UndeadYetiBoulderThrow = "rbxassetid://98934207899770",
+	UndeadYetiFrostStomp = "rbxassetid://72768798232599",
+	UndeadYetiCrystalSlam = "rbxassetid://122304933784421",
+
+	-- The Molten Colossus's, built by tools/ColossusAnimations.luau (sources
+	-- in ServerStorage.KeyframeSequences.MoltenColossus) and published to the
+	-- game's group. After rebuilding one, re-upload it and update its id.
+	ColossusIdle = "rbxassetid://110871250933588",
+	ColossusWalk = "rbxassetid://126809193999044",
+	ColossusQuakeSlam = "rbxassetid://95266836136661",
+	ColossusLanesSlam = "rbxassetid://128838224298743",
+	ColossusCoreBlast = "rbxassetid://139465769530598",
+	ColossusFissureStrike = "rbxassetid://118190229466624",
+	ColossusVolcanoSummon = "rbxassetid://123067107603646",
+
+	-- The Sunken Captain's, built by tools/CaptainAnimations.luau (sources in
+	-- ServerStorage.KeyframeSequences.SunkenCaptain) and published to the
+	-- game's group. After rebuilding one, re-upload it and update its id.
+	CaptainIdle = "rbxassetid://116263801896773",
+	CaptainWalk = "rbxassetid://112653825324581",
+	CaptainAnchorThrow = "rbxassetid://129348074682255",
+	CaptainAnchorReel = "rbxassetid://109066202239118",
+	CaptainShipsSummon = "rbxassetid://121948165172765",
+	CaptainWaveSummon = "rbxassetid://71286497167806",
+	CaptainWhirlpoolSlam = "rbxassetid://96697371281173",
+	CaptainEnrage = "rbxassetid://99528645576265",
+
+	-- The Fossil Warden's, built by tools/WardenAnimations.luau (sources in
+	-- ServerStorage.KeyframeSequences.FossilWarden), published the same way.
+	WardenIdle = "rbxassetid://77204310266317",
+	WardenWalk = "rbxassetid://74332739498179",
+	WardenRoar = "rbxassetid://102959292677068",
+	WardenPillarStrike = "rbxassetid://119574517267709",
+	WardenRuinSummon = "rbxassetid://131048331312658",
+	WardenSpokesStomp = "rbxassetid://87635665636758",
+	WardenTempleSummon = "rbxassetid://96007860084913",
+
 	--Weapons
 	["MiniGunHold"] = "rbxassetid://87988501605008",
 	["MiniGunShoot"] = "rbxassetid://94300658291644",

@@ -28,7 +28,6 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
@@ -247,34 +246,7 @@ end
 -- The burst: a fireball swelling to the blast's size as it fades, sparks and
 -- its sound.
 local function burst(point: Vector3, radius: number)
-	local ball = Instance.new("Part")
-	ball.Shape = Enum.PartType.Ball
-	ball.Anchored = true
-	ball.CanCollide = false
-	ball.CanQuery = false
-	ball.CanTouch = false
-	ball.CastShadow = false
-	ball.Material = Enum.Material.Neon
-	ball.Color = EXPLOSIVE.BLAST_COLOR
-	ball.Transparency = 0.2
-	ball.Size = Vector3.one
-	ball.CFrame = CFrame.new(point)
-
-	local light = Instance.new("PointLight")
-	light.Color = EXPLOSIVE.BLAST_COLOR
-	light.Range = radius * 2
-	light.Brightness = 4
-	light.Parent = ball
-	ball.Parent = getFolder()
-
-	local tweenInfo = TweenInfo.new(EXPLOSIVE.BLAST_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	TweenService:Create(ball, tweenInfo, { Size = Vector3.one * radius * 2, Transparency = 1 }):Play()
-	TweenService:Create(light, tweenInfo, { Brightness = 0 }):Play()
-	task.delay(EXPLOSIVE.BLAST_TIME, function()
-		ball:Destroy()
-	end)
-
-	Effects.Burst(point, EXPLOSIVE.BLAST_COLOR, BURST_PARTICLES)
+	Effects.Fireball(point, radius, EXPLOSIVE.BLAST_COLOR, EXPLOSIVE.BLAST_TIME, BURST_PARTICLES)
 	if os.clock() - lastSoundAt >= EXPLOSIVE.BLAST_SOUND_GAP then
 		lastSoundAt = os.clock()
 		JuiceDirector.PlaySound(EXPLOSIVE.BLAST_SOUND)

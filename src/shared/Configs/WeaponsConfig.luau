@@ -3,6 +3,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local AnimationsConfig = require(ReplicatedStorage.Shared.Configs.Animations.AnimationsConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 
+--//Combat
+local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
+
 local WeaponsConfig = {}
 
 -- A gun's own values for CombatConfig.PROJECTILE; each one left out uses it.
@@ -178,8 +181,17 @@ export type Weapon = {
 }
 
 -- The ladder, each weapon for its Price (the first is everyone's from the
--- start). The shop frame offers the next one in this order; the pads sell any
--- of them. Lists every weapon exactly once.
+-- start), in the order the shop lists them; any can be bought. Lists every
+-- weapon exactly once.
+--
+-- Balance rule (checked below): every weapon beats the one before it on one
+-- target over time (WeaponStats.DamagePerSecond: a fast gun with small hits can
+-- beat a slow one with big hits), and its Price is higher. Crowd weapons
+-- (cleaves, blasts, cones, chains, piercing) also out-damage the one before
+-- them against a group. Damage climbs about x2.5 per area, like zombie health
+-- (EnemiesConfig), so each area's recommended weapon (AreasConfig.Biomes'
+-- Weapons) kills its zombies in a few seconds. Prices are roughly 10-20
+-- minutes of a full base's income from the area before (AnimalsConfig).
 WeaponsConfig.Order = {
 	"Sword",
 	"Katana",
@@ -200,6 +212,12 @@ WeaponsConfig.Order = {
 	"ApocalypseMinigun",
 }
 
+-- Sounds several weapons share (SoundService.SFX.Weapons): a blade or a
+-- bullet going into a zombie. Each is a set of random variants.
+local FLESH_HITS = { "Weapons/FleshHit1", "Weapons/FleshHit2", "Weapons/FleshHit3" }
+local BULLET_IMPACTS =
+	{ "Weapons/BulletImpact1", "Weapons/BulletImpact2", "Weapons/BulletImpact3", "Weapons/BulletImpact4" }
+
 WeaponsConfig.Items = {
 	Sword = {
 		Name = "Sword",
@@ -214,8 +232,8 @@ WeaponsConfig.Items = {
 		HitboxOffset = 4,
 		MaxTargets = 3,
 		SwingAnimations = "BatSwing",
-		SwingSounds = "Slide",
-		ImpactSounds = { "EggCracking", "FlashRed" },
+		SwingSounds = { "Weapons/SwordSwing1", "Weapons/SwordSwing2", "Weapons/SwordSwing3" },
+		ImpactSounds = FLESH_HITS,
 		EquipAnimation = nil,
 		Juice = {
 			{ Component = "SwingTrail", Color = Color3.fromRGB(200, 230, 255), Lifetime = 0.15 },
@@ -235,7 +253,7 @@ WeaponsConfig.Items = {
 		Model = "Katana",
 		FireMode = "Melee",
 		ChainAttack = true,
-		Damage = { 25, 35 },
+		Damage = { 35, 49 },
 		Cooldown = { 0.45, 0.7 },
 		HitTime = { 0.1, 0.15},
 		Range = { 8.5, 9.5 },
@@ -260,7 +278,7 @@ WeaponsConfig.Items = {
 
 	Greatsword = {
 		Name = "Greatsword",
-		Price = 25_000,
+		Price = 150_000,
 		Model = "Greatsword",
 		FireMode = "Melee",
 		ChainAttack = true,
@@ -276,8 +294,9 @@ WeaponsConfig.Items = {
 			{ Name = "GreatSwordSwing2", Speed = 2 },
 			{ Name = "GreatSwordSwing3", Speed = 2 },
 		},
-		SwingSounds = "Slide",
-		ImpactSounds = "GroundSmash",
+		-- One entry for every chain step, itself a pair of variants.
+		SwingSounds = { { "Weapons/HeavySwing1", "Weapons/HeavySwing2" } },
+		ImpactSounds = { { "Weapons/HeavyHit1", "Weapons/HeavyHit2" } },
 		EquipAnimation = "GreatSwordHold",
 		Juice = {
 			{ Component = "SwingTrail", Color = Color3.fromRGB(255, 170, 60), Lifetime = 0.22 },
@@ -291,13 +310,13 @@ WeaponsConfig.Items = {
 		},
 	},
 
-	-- Guns. Sounds and models are placeholders.
+	-- Guns. Models are placeholders.
 	Pistol = {
 		Name = "Pistol",
-		Price = 100_000,
+		Price = 300_000,
 		Model = "Pistol",
 		FireMode = "Projectile",
-		Damage = 14,
+		Damage = 80,
 		Cooldown = 0.3,
 		HitTime = 0,
 		Range = 40,
@@ -310,8 +329,8 @@ WeaponsConfig.Items = {
 		-- AnimationsConfig keys: the hold pose, and the animation on every shot.
 		EquipAnimation = "PistolHold",
 		SwingAnimations = "PistolShoot",
-		SwingSounds = "SlashHit1",
-		ImpactSounds = "FlashRed",
+		SwingSounds = { "Weapons/PistolShot1", "Weapons/PistolShot2" },
+		ImpactSounds = BULLET_IMPACTS,
 		Juice = {
 			{ Component = "MuzzleFlash", Size = 1.2 },
 			{ Component = "Recoil", Distance = 0.25, Angle = 10, Time = 0.12 },
@@ -333,12 +352,12 @@ WeaponsConfig.Items = {
 	-- shot).
 	SubmachineGun = {
 		Name = "Submachine Gun",
-		Price = 200_000,
+		Price = 450_000,
 		Model = "SubmachineGun",
 		FireMode = "Projectile",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- 50 a second.
-		Damage = 6,
+		Damage = 46,
 		Cooldown = 0.12,
 		HitTime = 0,
 		Range = 35,
@@ -347,8 +366,8 @@ WeaponsConfig.Items = {
 		Spread = 3,
 		Projectile = { Width = 0.15, Length = 1.8 },
 		EquipAnimation = "RifleHold",
-		SwingSounds = "Firearms/Minigun/MinigunShoot",
-		ImpactSounds = "FlashRed",
+		SwingSounds = { "Weapons/SmgShot1", "Weapons/SmgShot2", "Weapons/SmgShot3" },
+		ImpactSounds = BULLET_IMPACTS,
 		Juice = {
 			{ Component = "MuzzleFlash", Size = 1 },
 			{ Component = "Recoil", Distance = 0.1, Angle = 3, Time = 0.07 },
@@ -364,10 +383,10 @@ WeaponsConfig.Items = {
 
 	Rifle = {
 		Name = "Rifle",
-		Price = 350_000,
+		Price = 900_000,
 		Model = "Rifle",
 		FireMode = "Projectile",
-		Damage = 33,
+		Damage = 315,
 		Cooldown = 0.6,
 		HitTime = 0,
 		Range = 70,
@@ -379,8 +398,8 @@ WeaponsConfig.Items = {
 		Projectile = { Length = 4 },
 		EquipAnimation = "RifleHold",
 		SwingAnimations = "RifleShoot",
-		SwingSounds = "SlashHit3",
-		ImpactSounds = "FlashRed",
+		SwingSounds = { "Weapons/RifleShot1", "Weapons/RifleShot2" },
+		ImpactSounds = BULLET_IMPACTS,
 		Juice = {
 			{ Component = "MuzzleFlash", Size = 1.8 },
 			{ Component = "Recoil", Distance = 0.45, Angle = 14, Time = 0.18 },
@@ -397,12 +416,12 @@ WeaponsConfig.Items = {
 
 	Shotgun = {
 		Name = "Shotgun",
-		Price = 1_000_000,
+		Price = 3_000_000,
 		Model = "Shotgun",
 		FireMode = "Projectile",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- Per pellet.
-		Damage = 7,
+		Damage = 100,
 		Cooldown = 0.85,
 		HitTime = 0,
 		Range = 24,
@@ -413,8 +432,8 @@ WeaponsConfig.Items = {
 		Projectile = { Length = 1.5 },
 		EquipAnimation = "ShotgunHold",
 		SwingAnimations = "ShotgunShoot",
-		SwingSounds = "GroundSmash",
-		ImpactSounds = "EggCracking",
+		SwingSounds = { "Weapons/ShotgunShot1", "Weapons/ShotgunShot2" },
+		ImpactSounds = BULLET_IMPACTS,
 		Juice = {
 			{ Component = "MuzzleFlash", Size = 2.4 },
 			{ Component = "Recoil", Distance = 0.6, Angle = 20, Time = 0.25 },
@@ -432,11 +451,11 @@ WeaponsConfig.Items = {
 
 	Minigun = {
 		Name = "Minigun",
-		Price = 3_000_000,
+		Price = 12_000_000,
 		Model = "Minigun",
 		FireMode = "Projectile",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
-		Damage = 5,
+		Damage = 190,
 		Cooldown = 0.08,
 		HitTime = 0,
 		Range = 45,
@@ -448,7 +467,7 @@ WeaponsConfig.Items = {
 		EquipAnimation = "MiniGunHold",
 		SwingAnimations = "MiniGunShoot",
 		SwingSounds = "Firearms/Minigun/MinigunShoot",
-		ImpactSounds = "",
+		-- No ImpactSounds: at this rate of fire they would only be noise.
 		Juice = {
 			{ Component = "MuzzleFlash", Size = 1 },
 			{ Component = "Recoil", Distance = 0.12, Angle = 3, Time = 0.06 },
@@ -470,12 +489,12 @@ WeaponsConfig.Items = {
 	-- every tick, and no sound yet. Placeholder hold animation (the Rifle's).
 	FreezeGun = {
 		Name = "Freeze Gun",
-		Price = 60_000_000,
+		Price = 25_000_000,
 		Model = "FreezeGun",
 		FireMode = "Stream",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- Per tick, to each enemy in the snow: 60 a second.
-		Damage = 6,
+		Damage = 270,
 		Cooldown = 0.1,
 		HitTime = 0,
 		Range = 18,
@@ -486,10 +505,10 @@ WeaponsConfig.Items = {
 		-- under half a second of snow on a 100-health Zombie, about 10 s on a
 		-- 2500-health boss. Placeholder sounds for the crystal forming and
 		-- melting.
-		Freeze = { Share = 0.25, Duration = 3, Sound = "Sparkle", MeltSound = "Hover" },
+		Freeze = { Share = 0.25, Duration = 3, Sound = "Weapons/IceFreeze", MeltSound = "Weapons/IceShatter" },
 		EquipAnimation = "RifleHold",
 		Juice = {
-			{ Component = "FlameStream", Style = "Snow" },
+			{ Component = "FlameStream", Style = "Snow", Sound = "Weapons/FrostLoop" },
 			-- A rumble rather than a kick: settled before the next tick.
 			{ Component = "Recoil", Distance = 0.03, Angle = 1.5, Time = 0.08 },
 			{ Component = "ImpactBurst", Color = Color3.fromRGB(200, 240, 255), Count = 2 },
@@ -508,13 +527,13 @@ WeaponsConfig.Items = {
 	-- and shoot animations (the Rifle's).
 	GrenadeLauncher = {
 		Name = "Grenade Launcher",
-		Price = 125_000_000,
+		Price = 90_000_000,
 		Model = "GrenadeLauncher",
 		FireMode = "Explosive",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- At the middle of the blast; EXPLOSIVE's falloff takes it to half at
 		-- the edge.
-		Damage = 80,
+		Damage = 3_400,
 		Cooldown = 0.9,
 		HitTime = 0,
 		Range = 55,
@@ -528,7 +547,7 @@ WeaponsConfig.Items = {
 		Projectile = { Part = "Grenade" },
 		EquipAnimation = "RifleHold",
 		SwingAnimations = "RifleShoot",
-		SwingSounds = "GroundSmash",
+		SwingSounds = "Weapons/GrenadeLaunch",
 		-- No ImpactSounds: the burst plays EXPLOSIVE.BLAST_SOUND, hit or miss.
 		Juice = {
 			{ Component = "DrumTurn" },
@@ -553,12 +572,12 @@ WeaponsConfig.Items = {
 	-- Rifle's).
 	Flamethrower = {
 		Name = "Flamethrower",
-		Price = 300_000_000,
+		Price = 175_000_000,
 		Model = "Flamethrower",
 		FireMode = "Stream",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- Per tick, to each enemy in the flames: 100 a second.
-		Damage = 10,
+		Damage = 860,
 		Cooldown = 0.1,
 		HitTime = 0,
 		Range = 20,
@@ -567,7 +586,7 @@ WeaponsConfig.Items = {
 		MaxTargets = 8,
 		EquipAnimation = "RifleHold",
 		Juice = {
-			{ Component = "FlameStream" },
+			{ Component = "FlameStream", Sound = "Weapons/FlameLoop" },
 			-- A rumble rather than a kick: settled before the next tick.
 			{ Component = "Recoil", Distance = 0.03, Angle = 1.5, Time = 0.08 },
 			{ Component = "ImpactBurst", Color = Color3.fromRGB(255, 150, 60), Count = 2 },
@@ -586,11 +605,11 @@ WeaponsConfig.Items = {
 	-- reel. Placeholder hold and shoot animations (the Rifle's) and sounds.
 	HarpoonGun = {
 		Name = "Harpoon Gun",
-		Price = 2_000_000_000,
+		Price = 350_000_000,
 		Model = "HarpoonGun",
 		FireMode = "Projectile",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
-		Damage = 120,
+		Damage = 9_500,
 		Cooldown = 1.2,
 		HitTime = 0,
 		Range = 60,
@@ -603,8 +622,8 @@ WeaponsConfig.Items = {
 		Projectile = { Part = "Harpoon", ReturnSpeed = 140 },
 		EquipAnimation = "RifleHold",
 		SwingAnimations = "RifleShoot",
-		SwingSounds = "Slide",
-		ImpactSounds = "SlashHit2",
+		SwingSounds = "Weapons/HarpoonShot",
+		ImpactSounds = { "Weapons/HarpoonHit1", "Weapons/HarpoonHit2" },
 		Juice = {
 			{ Component = "HarpoonReel" },
 			{ Component = "Recoil", Distance = 0.5, Angle = 12, Time = 0.2 },
@@ -626,13 +645,13 @@ WeaponsConfig.Items = {
 	-- animations (the Rifle's) and sounds.
 	RocketLauncher = {
 		Name = "Rocket Launcher",
-		Price = 5_000_000_000,
+		Price = 700_000_000,
 		Model = "RocketLauncher",
 		FireMode = "Explosive",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- At the middle of the blast; EXPLOSIVE's falloff takes it to half at
 		-- the edge.
-		Damage = 200,
+		Damage = 32_000,
 		Cooldown = 1.6,
 		HitTime = 0,
 		Range = 70,
@@ -645,7 +664,7 @@ WeaponsConfig.Items = {
 		Projectile = { Part = "Rocket" },
 		EquipAnimation = "RifleHold",
 		SwingAnimations = "RifleShoot",
-		SwingSounds = "Boss Stomp",
+		SwingSounds = "Weapons/RocketLaunch",
 		-- No ImpactSounds: the burst plays EXPLOSIVE.BLAST_SOUND, hit or miss.
 		Juice = {
 			{ Component = "ReloadPart" },
@@ -676,13 +695,13 @@ WeaponsConfig.Items = {
 	-- Barrels like the Minigun, and uses its hold and shoot animations.
 	ApocalypseMinigun = {
 		Name = "Apocalypse Minigun",
-		Price = 500_000_000_000,
+		Price = 6_000_000_000,
 		Model = "ApocalypseMinigun",
 		FireMode = "Explosive",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- At the middle of each round's blast; EXPLOSIVE's falloff takes it to
 		-- half at the edge.
-		Damage = 20,
+		Damage = 115_000,
 		Cooldown = 0.1,
 		HitTime = 0,
 		Range = 50,
@@ -724,12 +743,12 @@ WeaponsConfig.Items = {
 	-- (the Minigun's); no beam sound yet.
 	LaserRifle = {
 		Name = "Laser Rifle",
-		Price = 12_000_000_000,
+		Price = 2_000_000_000,
 		Model = "LaserRifle",
 		FireMode = "Beam",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- Per tick, to each enemy in the beam: 150 a second.
-		Damage = 15,
+		Damage = 9_300,
 		Cooldown = 0.1,
 		HitTime = 0,
 		Range = 60,
@@ -743,10 +762,10 @@ WeaponsConfig.Items = {
 				Component = "BarrelSpin",
 				Part = "Prongs",
 				Speed = 30,
-				Sound = "MinigunSpinUp",
-				EndSound = "MinigunSpindown",
+				Sound = "Weapons/EnergySpinUp",
+				EndSound = "Weapons/PowerDown",
 			},
-			{ Component = "LaserBeam" },
+			{ Component = "LaserBeam", Sound = "Weapons/LaserLoop" },
 			-- A rumble rather than a kick: settled before the next tick.
 			{ Component = "Recoil", Distance = 0.03, Angle = 1, Time = 0.08 },
 			{ Component = "ImpactBurst", Color = Color3.fromRGB(255, 80, 100), Count = 2 },
@@ -765,13 +784,13 @@ WeaponsConfig.Items = {
 	-- shoot animations (the Rifle's) and sounds.
 	TeslaGun = {
 		Name = "Tesla Gun",
-		Price = 30_000_000_000,
+		Price = 3_000_000_000,
 		Model = "TeslaGun",
 		FireMode = "Chain",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- To its first target; each jump does JumpFalloff of the one before:
 		-- 90, 68, 51, 38, 28.
-		Damage = 9000000,
+		Damage = 70_000,
 		Cooldown = 0.5,
 		HitTime = 0,
 		Range = 45,
@@ -782,15 +801,15 @@ WeaponsConfig.Items = {
 		SpinUpTime = 0.5,
 		EquipAnimation = "RifleHold",
 		SwingAnimations = "RifleShoot",
-		SwingSounds = "SlashHit3",
-		ImpactSounds = "FlashRed",
+		SwingSounds = { "Weapons/TeslaZap1", "Weapons/TeslaZap2" },
+		ImpactSounds = "Weapons/TeslaHit",
 		Juice = {
 			{
 				Component = "BarrelSpin",
 				Part = "Electrodes",
 				Speed = 25,
-				Sound = "MinigunSpinUp",
-				EndSound = "MinigunSpindown",
+				Sound = "Weapons/EnergySpinUp",
+				EndSound = "Weapons/PowerDown",
 			},
 			{ Component = "MuzzleFlash", Size = 1.6, Color = Color3.fromRGB(190, 140, 255), Duration = 0.08 },
 			{ Component = "Recoil", Distance = 0.25, Angle = 6, Time = 0.15 },
@@ -812,14 +831,13 @@ WeaponsConfig.Items = {
 	-- and sounds; the charge-up whirr plays as SwingSounds.
 	PlasmaCannon = {
 		Name = "Plasma Cannon",
-		Price = 75_000_000_000,
+		Price = 4_000_000_000,
 		Model = "PlasmaCannon",
 		FireMode = "Explosive",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- At the middle of the blast; EXPLOSIVE's falloff takes it to half at
 		-- the edge.
-		Damage = 45000,
-		-- From the trigger: 1.5 s of charge, then the shot, then 0.7 s more.
+		Damage = 600_000, -- From the trigger: 1.5 s of charge, then the shot, then 0.7 s more.
 		HitTime = 1.5,
 		Cooldown = 2.2,
 		Range = 75,
@@ -831,10 +849,12 @@ WeaponsConfig.Items = {
 		-- A plasma ball 1.8 studs across (3 x Width), as forgiving to hit with.
 		Projectile = { Color = Color3.fromRGB(80, 220, 255), Width = 0.6, HitRadius = 0.9 },
 		EquipAnimation = "RifleHold",
-		SwingSounds = "MinigunSpinUp",
+		SwingSounds = "Weapons/PlasmaCharge",
 		-- No ImpactSounds: the burst plays EXPLOSIVE.BLAST_SOUND, hit or miss.
 		Juice = {
 			{ Component = "ChargeGlow" },
+			-- The shot itself, as the charge lets go.
+			{ Component = "Sound", On = "Fired", Sound = "Weapons/PlasmaFire" },
 			{ Component = "MuzzleFlash", Size = 2.6, Color = Color3.fromRGB(120, 230, 255), Duration = 0.12 },
 			{ Component = "Recoil", Distance = 0.7, Angle = 14, Time = 0.35 },
 			{ Component = "ImpactBurst", Count = 16 },
@@ -1011,6 +1031,17 @@ for index, id in WeaponsConfig.Order do
 	end
 	if table.find(WeaponsConfig.Order, id) ~= index then
 		error(`WeaponsConfig.Order: {id} is listed twice`)
+	end
+end
+
+for index = 2, #WeaponsConfig.Order do
+	local previous = WeaponsConfig.Items[WeaponsConfig.Order[index - 1]]
+	local weapon = WeaponsConfig.Items[WeaponsConfig.Order[index]]
+	if WeaponStats.DamagePerSecond(weapon) <= WeaponStats.DamagePerSecond(previous) then
+		warn(`WeaponsConfig.Order: {weapon.Name} does less damage per second than {previous.Name}, the weapon before it`)
+	end
+	if weapon.Price <= previous.Price then
+		warn(`WeaponsConfig.Order: {weapon.Name} costs no more than {previous.Name}, the weapon before it`)
 	end
 end
 

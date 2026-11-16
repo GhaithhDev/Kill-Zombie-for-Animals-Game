@@ -1,12 +1,13 @@
 --[[
 	WalkInAreaController
 
-	Shows the matching Main.Notifications.AreasIndicator.<AreaName> banner
-	whenever the local player crosses into a new farming area. Area spans are
-	Z-bands: each area's own workspace.Functional.AreaEndAt marker and the
-	previous area's marker (in AreasConfig.Order) bound its zone, with
+	Shows the matching Main.Notifications.AreasIndicator.<Biome> banner
+	whenever the local player crosses into a new biome (AreasConfig.Biomes);
+	walking from one of its stages to the next shows nothing. Stage spans are
+	Z-bands: each stage's own workspace.Functional.AreaEndAt marker and the
+	previous stage's marker (in AreasConfig.Order) bound its zone, with
 	workspace.Functional.ZoneBorders.AnimalsBasesAreas standing in as the
-	"previous marker" for the first area (GreenFields).
+	"previous marker" for the first stage.
 ]]
 
 --//Services
@@ -145,9 +146,9 @@ function WalkInAreaController.Start()
 	local frames: { [string]: Frame } = {}
 	local allFrameData: { [Frame]: FrameData } = {}
 
-	for _, areaName in AreasConfig.Order do
-		local frame = areasIndicatorFolder:WaitForChild(areaName) :: Frame
-		frames[areaName] = frame
+	for _, biome in AreasConfig.Biomes do
+		local frame = areasIndicatorFolder:WaitForChild(biome.Name) :: Frame
+		frames[biome.Name] = frame
 		allFrameData[frame] = { restPosition = frame.Position, fadableProps = GuiFadeUtils.CollectFadableProperties(frame) }
 		frame.Visible = false
 	end
@@ -161,7 +162,8 @@ function WalkInAreaController.Start()
 			local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 
 			if rootPart then
-				local newArea = GetAreaAtPosition(areaEndAtFolder, animalsBasesBorder, rootPart.Position.Z)
+				local stage = GetAreaAtPosition(areaEndAtFolder, animalsBasesBorder, rootPart.Position.Z)
+				local newArea = stage and AreasConfig.BiomeOf(stage)
 
 				if not hasResolvedInitialArea then
 					currentArea = newArea

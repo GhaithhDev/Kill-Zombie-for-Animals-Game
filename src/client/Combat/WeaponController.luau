@@ -2,7 +2,9 @@
 	WeaponController
 
 	Runs the local player's attack cycle. Two drivers feed it:
-	  - auto: whenever the Targeter finds an enemy in range, swing at it
+	  - auto: whenever the Targeter finds an enemy in range, swing at it, while
+	    auto-shoot is on (AutoShoot; the HUD's ON/OFF button). Off, the nearest
+	    enemy only aims a press
 	  - manual: while the attack input is held (left mouse, R2, or the mobile
 	    Attack button), swing even with nothing in range
 	Both share one cooldown, so manual input never adds damage; it only lets
@@ -14,6 +16,14 @@
 	button shoot where the character faces. A gun with SpinUpTime spins that
 	long before its first shot (the Spin event) and keeps spinning while it
 	keeps firing.
+
+	A shot is aimed when it leaves the gun, not when the trigger is pulled:
+	the aim taken at the press only turns the character, and after HitTime
+	(the Plasma Cannon's charge) it's read again: where the mouse or the
+	crosshair is by then, or a target that's still alive (finalAim).
+
+	In first person (FirstPersonView) the camera turns the character, so
+	nothing here does, and every press of a gun aims at the crosshair.
 
 	One attack, in order:
 	  hooks allow it -> pick the chain step -> face the target
@@ -50,6 +60,7 @@ local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 --//Combat
 local Combat = ReplicatedStorage.Shared.Combat
 local IntroGate = require(script.Parent.Parent.UI.IntroGate)
+local CombatCutscene = require(Combat.CombatCutscene)
 local ContextRouter = require(Combat.ContextRouter)
 local JuiceDirector = require(Combat.Juice.JuiceDirector)
 local Targeter = require(Combat.Targeter)
@@ -58,12 +69,14 @@ local WeaponStats = require(Combat.WeaponStats)
 
 --//Controllers
 local AnimationController = require(script.Parent.Parent.Animation.AnimationController)
+local AutoShoot = require(script.Parent.AutoShoot)
+local FirstPersonView = require(script.Parent.FirstPersonView)
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
 
 local localPlayer = Players.LocalPlayer
 
 local WEAPON_ID_ATTRIBUTE = "WeaponId"
-local ATTACK_ACTION = "WeaponAttack"
+local ATTACK_ACTION = CombatConfig.ATTACK_ACTION
 -- How far a click or tap looks into the world for the point it aims at.
 local AIM_RAY_LENGTH = 1000
 
@@ -101,6 +114,10 @@ local tapUntil = 0
 local facingTarget = nil
 local facingPoint: Vector3? = nil
 local facingUntil = 0
+
+-- How a shot was aimed by hand: at the mouse, at the middle of the screen
+-- (first person) or at the last tap. Read again when the shot leaves the gun.
+type AimSource = "Mouse" | "Crosshair" | "Tap"
 
 -- A gun with SpinUpTime: whether it's spinning, when it may first shoot, and
 -- when it last wanted to.
@@ -162,6 +179,80 @@ local function muzzleOf(attackWeapon): Vector3
 	return (rootPart :: BasePart).Position
 end
 
+-- The world point under a ray from the camera, or far along it.
+local function worldPointAlong(ray: Ray): Vector3
+	aimParams.FilterDescendantsInstances = { character :: Model }
+	local result = Workspace:Raycast(ray.Origin, ray.Direction * AIM_RAY_LENGTH, aimParams)
+	return if result then result.Position else ray.Origin + ray.Direction * AIM_RAY_LENGTH
+end
+
+-- The point a hand-aimed shot points at right now.
+local function aimFrom(source: AimSource): Vector3?
+	local camera = Workspace.CurrentCamera
+	if source == "Tap" or not camera then
+		return tapPoint
+	end
+	if source == "Crosshair" then
+		local size = camera.ViewportSize
+		return worldPointAlong(camera:ViewportPointToRay(size.X / 2, size.Y / 2))
+	end
+	local location = UserInputService:GetMouseLocation()
+	return worldPointAlong(camera:ViewportPointToRay(location.X, location.Y))
+end
+
+-- Where a gun is aimed by hand right now, if it is, and how.
+local function getAimPoint(now: number): (Vector3?, AimSource?)
+	if not FireModes[weapon.Config.FireMode].AimsAtClick then
+		return nil, nil
+	end
+	if mouseHeld then
+		return aimFrom("Mouse"), "Mouse"
+	end
+	-- R2 and the Attack button shoot where the character faces; in first
+	-- person that's the crosshair.
+	if manualHeld and FirstPersonView.IsActive() then
+		return aimFrom("Crosshair"), "Crosshair"
+	end
+	if tapPoint and now < tapUntil then
+		return tapPoint, "Tap"
+	end
+	return nil, nil
+end
+
+-- Turns the character toward a target or a point until `untilTime`
+-- (updateFacing does the turning). Not in first person, where the camera
+-- turns it.
+local function face(target, point: Vector3?, untilTime: number)
+	if FirstPersonView.IsActive() or not humanoid then
+		return
+	end
+	facingTarget = target
+	facingPoint = point
+	facingUntil = math.max(facingUntil, untilTime)
+	humanoid.AutoRotate = false
+end
+
+-- What the shot is aimed at as it leaves the gun. A hand-aimed one reads its
+-- aim again (the mouse may have moved through a charge); an auto-aimed one
+-- keeps its target, or takes the one auto-target is on now if that one died.
+-- The character turns to it for the follow-through.
+local function finalAim(attack): (any, Vector3?)
+	local untilTime = os.clock() + CombatConfig.SWING_FOLLOW_THROUGH
+	if attack.AimSource then
+		local aimPoint = aimFrom(attack.AimSource) or attack.AimPoint
+		face(nil, aimPoint, untilTime)
+		return nil, aimPoint
+	end
+	local target = attack.Target
+	if target and not target.Alive then
+		target = if currentTarget and currentTarget.Alive then currentTarget else nil
+		if target then
+			face(target, nil, untilTime)
+		end
+	end
+	return target, nil
+end
+
 local function resolveAttack(attackWeapon, attack)
 	-- The weapon was swapped or the character died during the wind-up.
 	if weapon ~= attackWeapon or not rootPart then
@@ -169,7 +260,7 @@ local function resolveAttack(attackWeapon, attack)
 	end
 
 	local config = attackWeapon.Config
-	local target = if attack.Target and attack.Target.Alive then attack.Target else nil
+	local target, aimPoint = finalAim(attack)
 	local intent = {
 		Seq = attack.Seq,
 		WeaponId = attackWeapon.Id,
@@ -187,16 +278,16 @@ local function resolveAttack(attackWeapon, attack)
 		Root = rootPart.CFrame,
 		Muzzle = muzzleOf(attackWeapon),
 		Target = target,
-		AimPoint = attack.AimPoint,
+		AimPoint = aimPoint,
 		Report = function(contacts)
 			deliver(attackWeapon, attack, intent, ContextRouter.ApplyHits(intent, contacts))
 		end,
 	})
 end
 
-local function tryFire(target, aimPoint: Vector3?)
+local function tryFire(target, aimPoint: Vector3?, aimSource: AimSource?)
 	local now = os.clock()
-	if now < nextFireAt or IntroGate.IsActive() or not weapon:CanFire() then
+	if now < nextFireAt or IntroGate.IsActive() or CombatCutscene.IsActive() or not weapon:CanFire() then
 		return
 	end
 
@@ -206,15 +297,12 @@ local function tryFire(target, aimPoint: Vector3?)
 	nextFireAt = now + WeaponStats.Get(config, "Cooldown", step)
 	seq += 1
 
-	local attack = { Seq = seq, Target = target, AimPoint = aimPoint, ChainStep = step }
+	local attack = { Seq = seq, Target = target, AimPoint = aimPoint, AimSource = aimSource, ChainStep = step }
 	local attackWeapon = weapon
 
-	if target then
-		facingTarget = target
-		facingPoint = nil
-		facingUntil = now + hitTime + CombatConfig.SWING_FOLLOW_THROUGH
-		humanoid.AutoRotate = false
-	end
+	-- Faces what it was aimed at through the wind-up (a charge), even with the
+	-- button let go; finalAim then turns it to where the shot really goes.
+	face(target, if target then nil else aimPoint, now + hitTime + CombatConfig.SWING_FOLLOW_THROUGH)
 
 	attackWeapon.Events.Swing:Fire(attack)
 	local animation, speed =
@@ -242,7 +330,7 @@ local function updateFacing(dt: number)
 		return
 	end
 	local goal = nil
-	if os.clock() < facingUntil then
+	if os.clock() < facingUntil and not FirstPersonView.IsActive() then
 		if facingPoint then
 			goal = facingPoint
 		elseif facingTarget and facingTarget.Alive then
@@ -255,6 +343,7 @@ local function updateFacing(dt: number)
 		end
 		facingTarget = nil
 		facingPoint = nil
+		facingUntil = 0
 		return
 	end
 
@@ -265,29 +354,6 @@ local function updateFacing(dt: number)
 	end
 	local lookAt = CFrame.lookAt(position, position + flat)
 	rootPart.CFrame = rootPart.CFrame:Lerp(lookAt, math.min(1, dt * CombatConfig.FACE_TURN_RATE))
-end
-
--- The world point under a ray from the camera, or far along it.
-local function worldPointAlong(ray: Ray): Vector3
-	aimParams.FilterDescendantsInstances = { character :: Model }
-	local result = Workspace:Raycast(ray.Origin, ray.Direction * AIM_RAY_LENGTH, aimParams)
-	return if result then result.Position else ray.Origin + ray.Direction * AIM_RAY_LENGTH
-end
-
--- Where a gun is aimed by hand right now, if it is.
-local function getAimPoint(now: number): Vector3?
-	if not FireModes[weapon.Config.FireMode].AimsAtClick then
-		return nil
-	end
-	local camera = Workspace.CurrentCamera
-	if mouseHeld and camera then
-		local location = UserInputService:GetMouseLocation()
-		return worldPointAlong(camera:ViewportPointToRay(location.X, location.Y))
-	end
-	if tapPoint and now < tapUntil then
-		return tapPoint
-	end
-	return nil
 end
 
 -- Spins a gun with SpinUpTime up while it wants to fire, and down once it
@@ -338,19 +404,18 @@ local function onHeartbeat(dt: number)
 
 	-- Aiming by hand beats auto-target, and keeps the character turned to the
 	-- point between shots.
-	local aimPoint = getAimPoint(now)
+	local aimPoint, aimSource = getAimPoint(now)
 	if aimPoint then
-		facingTarget = nil
-		facingPoint = aimPoint
-		facingUntil = math.max(facingUntil, now + CombatConfig.SWING_FOLLOW_THROUGH)
-		humanoid.AutoRotate = false
+		face(nil, aimPoint, now + CombatConfig.SWING_FOLLOW_THROUGH)
 	end
 	local target = if aimPoint then nil else currentTarget
 
-	local wants = aimPoint ~= nil or target ~= nil or manualHeld or mouseHeld
+	-- With auto-shoot off a target only aims a press; it doesn't fire on its own.
+	local pressed = manualHeld or mouseHeld
+	local wants = aimPoint ~= nil or pressed or (target ~= nil and AutoShoot.IsOn())
 	local ready = updateSpin(wants, now)
 	if wants and ready then
-		tryFire(target, aimPoint)
+		tryFire(target, aimPoint, aimSource)
 	end
 end
 
@@ -481,6 +546,19 @@ local function bindInput()
 	ContextActionService:BindAction(ATTACK_ACTION, onAttackAction, true, Enum.KeyCode.ButtonR2)
 	ContextActionService:SetTitle(ATTACK_ACTION, "Attack")
 	ContextActionService:SetPosition(ATTACK_ACTION, UDim2.new(1, -170, 1, -170))
+end
+
+-- The enemy auto-attack is locked on to, while the weapon can be used (nil
+-- with a Tool in hand, knocked down, or nothing in range). The target
+-- reticle follows it.
+function WeaponController.GetAutoTarget(): any?
+	return if canUseWeapon() then currentTarget else nil
+end
+
+-- Whether the weapon in hand is a gun that aims at clicks (its fire mode's
+-- AimsAtClick, so not melee) and can be used right now.
+function WeaponController.HoldsAimingGun(): boolean
+	return canUseWeapon() and FireModes[weapon.Config.FireMode].AimsAtClick == true
 end
 
 function WeaponController.Start()

@@ -11,25 +11,50 @@ local WeaponShopConfig = {}
 -- Toasts.
 WeaponShopConfig.TEXT = {
 	NOT_ENOUGH = "Not enough Cash!",
-	-- When Cash first reaches the next weapon's price (AffordabilityService).
-	AFFORDABLE = "You can buy your next weapon!",
 }
 
--- Main.Frames.WeaponShop: the next weapon on the ladder.
-WeaponShopConfig.FRAME = {
+-- Main.Frames.WeaponShop: every weapon as a card in a sideways-scrolling list
+-- (WeaponShopController), built from Throw Food for Animals' Food Shop.
+WeaponShopConfig.CARD = {
+	-- The card's pill. {dps} is the weapon's damage per second on one target.
+	POWER_TEXT = "{dps} DPS",
+	-- The raised button: the price while not owned ({price} filled in), then
+	-- EQUIP; hidden on the one in hand, where the "Equipped" label shows.
 	PRICE_TEXT = "${price}",
-	PROGRESS_TEXT = "${cash} / ${price}",
-	BUY_TEXT = "BUY",
+	EQUIP_TEXT = "EQUIP",
 	BUYING_TEXT = "...",
-	ALL_OWNED_TEXT = "You own every weapon!",
-	-- Stat lines comparing the next weapon with the one in hand. {old} and
-	-- {new} are filled in.
-	STAT_TEXT = "{old}  ->  {new}",
-	PROGRESS_FILL_TIME = 0.25,
-	-- The weapon in the frame's ViewportFrame: degrees per second, and how far
-	-- the camera sits from it, in its own size.
-	SPIN_SPEED = 60,
-	VIEW_DISTANCE = 0.95,
+	-- The weapon in each card's ViewportFrame: turned so its barrel (the
+	-- Handle's +Y) lies across the view, spinning while the shop is open.
+	MODEL_ROTATION = CFrame.Angles(0, 0, math.pi / 2),
+	SPIN_SPEED = 60, -- degrees per second
+	-- Gap between cards and at the strip's ends, as a share of the strip's
+	-- visible width.
+	CARD_GAP = 0.017,
+	STRIP_EDGE = 0.011,
+}
+
+-- Main.RecommendedWeapon: as a fight starts in the area the player stands in,
+-- the weapon that stage is balanced for (AreasConfig, RecommendedWeapon)
+-- pops in under the fight's HUD, then fades (RecommendedWeaponController).
+-- {weapon} is its name. The line under it says where the player stands.
+WeaponShopConfig.RECOMMEND = {
+	TITLE = "{weapon} recommended",
+	-- The weapon in hand is at least as strong (as far up WeaponsConfig.Order).
+	READY_TEXT = "You're ready!",
+	-- It's owned but something weaker is in hand.
+	OWNED_TEXT = "Equip it at the weapon pads",
+	-- It isn't owned.
+	BUY_TEXT = "Buy it at the weapon shop",
+	READY_COLOR = Color3.fromRGB(120, 255, 140),
+	WARN_COLOR = Color3.fromRGB(255, 170, 70),
+	-- Pops in from POP_FROM of its size over POP_TIME, stays HOLD_TIME, fades
+	-- over FADE_TIME (seconds).
+	POP_FROM = 0.5,
+	POP_TIME = 0.35,
+	HOLD_TIME = 3,
+	FADE_TIME = 0.4,
+	-- Played as it pops in, only when the player isn't ready.
+	WARN_SOUND = "Alert",
 }
 
 -- The weapon pads (Workspace.Functional.WeaponPads, a part per weapon named by
@@ -127,7 +152,7 @@ WeaponShopConfig.REVEAL = {
 	POP_TIME = 0.3,
 	FLASH_TRANSPARENCY = 0,
 	FLASH_FADE = 0.6,
-	REVEAL_SOUND = "EggExplosion",
+	REVEAL_SOUND = "Explosion",
 	REVEAL_STING = "Levelup",
 	REVEAL_SHAKE = 0.95,
 	-- The world flashes this bright, then settles back.
@@ -169,6 +194,8 @@ WeaponShopConfig.REVEAL = {
 	CONTINUE_FADE_TIME = 0.3,
 	CONTINUE_PULSE_SPEED = 1.2,
 	CONTINUE_PULSE_SIZE = 0.06,
+	-- Played on the press that continues (an SFX name).
+	CONTINUE_SOUND = "Click",
 
 	-- 4. Finale.
 	FLY_TIME = 0.22,
@@ -183,12 +210,5 @@ WeaponShopConfig.REVEAL = {
 	CONFETTI = true,
 }
 
--- The stats shown when comparing weapons: a label and how to read it from a
--- weapon (WeaponStats at its first chain step).
-WeaponShopConfig.STATS = {
-	{ Label = "Damage", Stat = "Damage" },
-	{ Label = "Attacks/s", Stat = "AttacksPerSecond" },
-	{ Label = "Range", Stat = "Range" },
-}
 
 return WeaponShopConfig

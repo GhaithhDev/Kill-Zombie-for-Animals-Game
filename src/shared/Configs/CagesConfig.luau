@@ -19,6 +19,14 @@ CagesConfig.CAGE_COUNT = 3
 CagesConfig.FIT_MARGIN = 1.3
 CagesConfig.MIN_SCALE = 0.75
 
+-- The animal's name / rarity / income label in its cage (CagesController's
+-- placeLabel): it sits this many studs above the animal's head, or this far
+-- above the cage's roof when it wouldn't fit under it, so it's never cut by
+-- the roof.
+CagesConfig.LABEL = {
+	GAP = 0.3,
+}
+
 -- Where they land: side by side across the middle of the area, facing the
 -- player, with this many studs between them.
 CagesConfig.SPACING = 4
@@ -52,10 +60,29 @@ CagesConfig.CUTSCENE = {
 	HOLD_TIME = 0.6,
 	RETURN_TIME = 0.7,
 	-- On each landing.
-	LAND_SOUND = "GroundSmash",
+	LAND_SOUND = "Cage/Land",
 	LAND_SHAKE = 0.45,
 	DUST_COLOR = Color3.fromRGB(196, 178, 140),
 	DUST_PARTICLES = 18,
+
+	-- Skipping: Main.CageSkip shows SKIP_DELAY seconds into the drop (0: as it
+	-- starts, the user's call); a press lands every cage at once and the
+	-- camera eases back over SKIP_RETURN_TIME. SKIP_SOUND plays on the press.
+	SKIP_DELAY = 0,
+	SKIP_SOUND = "Click",
+	SKIP_TEXT = "Press anything to skip",
+	SKIP_TEXT_TOUCH = "Tap anywhere to skip",
+	SKIP_FADE_TIME = 0.2,
+	SKIP_PULSE_SPEED = 1.2,
+	SKIP_PULSE_SIZE = 0.06,
+	SKIP_RETURN_TIME = 0.35,
+
+	-- With the cutscene turned off in Settings (CageCutscene): no camera and no
+	-- movement lock; the cages fall onto their spots from QUICK_DROP_HEIGHT studs, QUICK_DROP_TIME
+	-- each, QUICK_DROP_STAGGER apart.
+	QUICK_DROP_HEIGHT = 14,
+	QUICK_DROP_TIME = 0.45,
+	QUICK_DROP_STAGGER = 0.12,
 }
 
 -- Opening one. The cage's OpenPrompt (authored on Assets.Cage) uses
@@ -68,6 +95,8 @@ CagesConfig.OPEN = {
 	VANISH_COLOR = Color3.fromRGB(255, 255, 255),
 	VANISH_PARTICLES = 12,
 	VANISH_SOUND = "PopupClose",
+	-- The picked cage's lock coming undone, as its prompt is pressed.
+	PICK_SOUND = "Cage/Unlock",
 	-- The picked cage pops up to POP_SCALE times its size over POP_TIME, holds
 	-- there for POP_HOLD, then bursts.
 	POP_SCALE = 1.2,
@@ -75,7 +104,9 @@ CagesConfig.OPEN = {
 	POP_HOLD = 0.15,
 	-- Its parts fly out on arcs and land around it, then fade. Distances and
 	-- height grow with the cage's size.
-	EXPLODE_SOUND = "EggExplosion",
+	-- The burst plays both: the pop, and the bars breaking apart.
+	EXPLODE_SOUND = "Cage/Burst",
+	BREAK_SOUND = "Cage/Break",
 	EXPLODE_SHAKE = 0.5,
 	EXPLODE_MIN_DISTANCE = 4,
 	EXPLODE_MAX_DISTANCE = 16,
@@ -87,6 +118,10 @@ CagesConfig.OPEN = {
 	HIGHLIGHT_FILL_TRANSPARENCY = 0.5,
 	SPIN_TIME = 2.4,
 	SPIN_SPEED = 220, -- degrees per second
+	-- A shimmer while it spins, a whoosh as it flies, a ding as it arrives.
+	SPIN_SOUND = "Cage/Shimmer",
+	FLIGHT_SOUND = "Cage/Fly",
+	ARRIVE_SOUND = "Cage/Arrive",
 	FLIGHT_TIME = 0.6,
 	FLIGHT_PEAK_HEIGHT = 5,
 	-- Where it flies to, from the player's root.
@@ -101,12 +136,13 @@ CagesConfig.OPEN = {
 -- harder and harder (Jitter, studs) to a quickening beat, each beat shaking
 -- the camera (Shake) and playing BEAT_SOUND a little higher. Push moves the
 -- camera in (studs) through it; Beam raises a pillar of light from the cage.
--- At the burst it plays Sound (or OPEN.EXPLODE_SOUND) and shakes BurstShake.
+-- At the burst it plays Sound on top of OPEN.EXPLODE_SOUND and shakes
+-- BurstShake. Sounds are names or "Folder/Name" paths under SoundService.SFX.
 -- The animal then glows the rarity's Color as it spins. A rarity with no
 -- BuildUp opens at once.
 CagesConfig.REVEAL = {
 	GLOW_TRANSPARENCY = 0.25,
-	BEAT_SOUND = "ShakeTrophy",
+	BEAT_SOUND = "Cage/Rattle",
 	-- Seconds between beats at the start and at the end of the build-up.
 	BEAT_START_INTERVAL = 0.32,
 	BEAT_END_INTERVAL = 0.07,

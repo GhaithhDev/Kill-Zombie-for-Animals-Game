@@ -10,8 +10,8 @@
 	as it bursts up, once per attack (its hazards, Shared.Combat.Hazards: a
 	box per fence). Then the fences stand for HoldTime as a
 	wall and fade away. With FenceCollides they're solid to players: each
-	turns solid once it has risen and the local player isn't inside it, so it
-	never wedges or flings anyone. Shots, shells and enemy footing skip them
+	turns solid once it has risen and the local player isn't inside it
+	(Common/SolidWhenClear), so it never wedges or flings anyone. Shots, shells and enemy footing skip them
 	(they live in WorldFilter's props folder).
 
 	A red strip on the ground (Common/GroundStrip) shows the whole line,
@@ -20,38 +20,41 @@
 	the ticks past them hit nothing.
 
 	The pitchfork is a part welded to the right arm, placed so its tines meet
-	the ground at the stab pose (ForkOffset). The fences outlive the attack:
+	the ground at the stab pose (ForkOffset); an attack with ForkAsset false
+	strikes bare-handed (the Fossil Warden's Pillar Row, whose "fences" are
+	pillars). ArmRig names the shoulders for a rig that isn't R6 (Common/Arms).
+	With a StabAnimation set (Common/AttackAnimations, built so the strike
+	lands at Windup) it plays that instead of the code pose, and holds no
+	pitchfork, whose weld assumes the code pose. The fences outlive the attack:
 	they fade on their own timer, even if the enemy dies. Its look is in
 	EnemyAttacksConfig.Kinds.FenceLine; the parts come from
 	Shared.Assets.BossAttacks.<AssetFolder> (Common/AttackAssets).
 ]]
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local Workspace = game:GetService("Workspace")
 
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local EnemiesConfig = require(ReplicatedStorage.Shared.Configs.EnemiesConfig)
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
 local Arms = require(script.Parent.Common.Arms)
+local AttackAnimations = require(script.Parent.Common.AttackAnimations)
 local AttackAssets = require(script.Parent.Common.AttackAssets)
 local ease = require(script.Parent.Common.Ease)
 local Effects = require(script.Parent.Parent.Juice.Effects)
 local EnemyBrain = require(script.Parent.Parent.EnemyBrain)
 local GroundStrip = require(script.Parent.Common.GroundStrip)
+local HoldStill = require(script.Parent.Common.HoldStill)
 local Impact = require(script.Parent.Common.Impact)
 local JuiceDirector = require(script.Parent.Parent.Juice.JuiceDirector)
 local Lean = require(script.Parent.Common.Lean)
+local SolidWhenClear = require(script.Parent.Common.SolidWhenClear)
 local WindupGlow = require(script.Parent.Common.WindupGlow)
 local WorldFilter = require(script.Parent.Parent.WorldFilter)
 
 local FLAT = Vector3.new(1, 0, 1)
 local UP = Vector3.yAxis
--- Seconds between checks of whether a risen fence is clear of the local
--- player yet, before it turns solid.
-local SOLID_RETRY = 0.2
 
 local get = EnemyAttacksConfig.Get
 
@@ -84,7 +87,10 @@ function FenceLine.Validate(config, where: string)
 	if (config.Recovery or 0) < EnemiesConfig.HitWindow(config) + get(config, "SettleTime") then
 		error(`{where}: its Recovery must cover its ticks plus its SettleTime, or it walks off still stabbing`)
 	end
-	AttackAssets.Check(config.AssetFolder, get(config, "ForkAsset"), where)
+	if get(config, "ForkAsset") then
+		AttackAssets.Check(config.AssetFolder, get(config, "ForkAsset"), where)
+	end
+	AttackAnimations.Check(config, { "StabAnimation" }, where)
 	AttackAssets.Check(config.AssetFolder, get(config, "FenceAsset"), where)
 end
 
@@ -118,8 +124,7 @@ end
 -- Stands still facing the line for the whole attack.
 function FenceLine.Step(enemy, attack)
 	local plan = attack.Plan
-	enemy.Facing = Vector3.new(plan.DirX, 0, plan.DirZ)
-	enemy.Position = Vector3.new(plan.X, enemy.Position.Y, plan.Z)
+	HoldStill(enemy, plan, plan.DirX, plan.DirZ)
 end
 
 -- The middle of fence `index` (1 is at the stab), on the ground plane.
@@ -190,26 +195,6 @@ local function holdFork(enemy, config, state): BasePart?
 	return fork
 end
 
--- Turns a risen fence solid once the local player isn't inside it (its
--- own copy only, so only its own character can be wedged). Gives up once
--- it starts fading.
-local function solidWhenClear(fence: BasePart)
-	local character = Players.LocalPlayer.Character
-	if not fence.Parent or fence:GetAttribute("Fading") then
-		return
-	end
-	if character then
-		local params = OverlapParams.new()
-		params.FilterType = Enum.RaycastFilterType.Include
-		params.FilterDescendantsInstances = { character }
-		if #Workspace:GetPartsInPart(fence, params) > 0 then
-			task.delay(SOLID_RETRY, solidWhenClear, fence)
-			return
-		end
-	end
-	fence.CanCollide = true
-end
-
 -- Fades the fences out and removes them, HoldTime after `from` (os.clock).
 local function fadeLater(config, fences: { BasePart }, from: number)
 	local wait = math.max(0, from + get(config, "HoldTime") - os.clock())
@@ -218,8 +203,7 @@ local function fadeLater(config, fences: { BasePart }, from: number)
 		local info = TweenInfo.new(fadeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		for _, fence in fences do
 			if fence.Parent then
-				fence:SetAttribute("Fading", true)
-				fence.CanCollide = false
+				SolidWhenClear.Release(fence)
 				local sunk = fence.CFrame - UP * (fence.Size.Y * get(config, "FadeSink"))
 				TweenService:Create(fence, info, { Transparency = 1, CFrame = sunk }):Play()
 			end
@@ -256,7 +240,7 @@ local function raiseFence(enemy, attack, index: number)
 	})
 	rise:Play()
 	if get(config, "FenceCollides") then
-		task.delay(get(config, "RiseTime"), solidWhenClear, fence)
+		task.delay(get(config, "RiseTime"), SolidWhenClear.Turn, fence)
 	end
 
 	local ground = Vector3.new(center.X, groundY, center.Z)
@@ -352,20 +336,28 @@ function FenceLine.Draw(enemy, attack, clock: number, now: number): (CFrame?, bo
 	if clock < attack.StartAt then
 		return nil, false
 	end
+	local finished = clock >= attack.LandsAt + window + get(config, "SettleTime")
+	if state.Animated == nil then
+		state.Animated = AttackAnimations.Available(enemy, config.StabAnimation)
+	end
+	if state.Animated then
+		AttackAnimations.Play(enemy, state, config.StabAnimation, clock - attack.StartAt)
+		return nil, finished and not glowing
+	end
 	-- Only once the body starts acting it out: the weld assumes the arms are
 	-- posed, and before this they still hang.
+	local rig = get(config, "ArmRig")
 	if not state.Arms then
-		state.Arms = Arms.Pose(enemy.Model, nil, 0, 0, 0)
-		state.Fork = holdFork(enemy, config, state)
+		state.Arms = Arms.Pose(enemy.Model, nil, 0, 0, 0, rig)
+		state.Fork = if get(config, "ForkAsset") then holdFork(enemy, config, state) else nil
 	end
 	local forward, side, hold, lean = stance(config, attack, clock)
-	local finished = clock >= attack.LandsAt + window + get(config, "SettleTime")
 	if finished then
 		Arms.Lower(state.Arms)
 		removeFork(state)
 		return nil, not glowing
 	end
-	state.Arms = Arms.Pose(enemy.Model, state.Arms, forward, side, hold)
+	state.Arms = Arms.Pose(enemy.Model, state.Arms, forward, side, hold, rig)
 	return Lean.Pose(enemy, 0, lean), false
 end
 
@@ -374,6 +366,7 @@ function FenceLine.Stop(enemy, attack)
 	removeTelegraph(state)
 	removeFork(state)
 	Arms.Lower(state.Arms)
+	AttackAnimations.StopAll(enemy, state)
 	WindupGlow.Stop(enemy)
 	-- Called off part way (it died, froze, the fight ended): what's up still
 	-- stands its HoldTime, then fades.

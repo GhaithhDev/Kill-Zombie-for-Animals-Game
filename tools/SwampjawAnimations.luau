@@ -1,29 +1,18 @@
 --[[
 	SwampjawAnimations
 
-	Builds the Swampjaw's animations as KeyframeSequences in
-	ServerStorage.KeyframeSequences.Swampjaw (Idle, Walk, LungeWindup,
-	LungeCharge, LungeSnap, MudThrow, Quake). Not synced by Rojo: run it in
-	Edit mode (Studio's command bar, or an MCP execute_luau in the Edit
-	DataModel), then save the place. Rerun it after changing a pose.
+	The Swampjaw's animations as pose data (Idle, Walk, LungeWindup,
+	LungeCharge, LungeSnap, MudThrow, Quake), built into
+	ServerStorage.KeyframeSequences.Swampjaw. Not synced by Rojo: run it in
+	Edit mode with tools/PoseAnimations.luau pasted in front of it (one
+	chunk; its header explains how poses are written), then save the place.
+	Rerun it after changing a pose.
 
 	They're published to the game's group and AnimationsConfig holds their
-	"rbxassetid://..." ids, so a rebuilt one must be uploaded again (Save to
-	Roblox, or Open Cloud) and its id updated. To preview a change first,
-	point its AnimationsConfig value at "kfs:Swampjaw/<Name>" and set
-	FOLDER_PATH's root to Shared.Assets, where EnemyAnimations looks.
-
-	How a pose is written: per joint (the Motor6D names of
-	Assets.Enemies.Swampjaw), degrees about the model's own axes, which is
-	how every one of its joint frames sits at rest:
-	  X   a hanging limb swings forward, an upright part (spine, head) tips
-	      back, the jaw (its upper snout) opens, the tail (pointing back)
-	      swings down
-	  Y   turns to its left (counter-clockwise from above)
-	  Z   rolls (a right arm out to the side is negative)
-	  Pos studs the joint moves (Hips: the whole body, for a crouch)
-	A keyframe lists only the joints it moves; every other joint is at rest
-	in it. The root is never keyed: the server moves the boss.
+	"rbxassetid://..." ids, so a rebuilt one must be uploaded again (Open
+	Cloud, see the global CLAUDE.md) and its id updated. To preview a change
+	first, point its AnimationsConfig value at "kfs:Swampjaw/<Name>" and set
+	ROOT to Shared.Assets, where EnemyAnimations looks.
 
 	The timings match the attacks' config (EnemiesConfig.Swampjaw and
 	EnemyAttacksConfig.Kinds): the lunge's crouch fills its Windup (1s), the
@@ -31,20 +20,13 @@
 	hands at LaunchTime (0.7s); the quake's slam lands at its Windup (1.2s).
 ]]
 
-local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local RIG = ReplicatedStorage.Shared.Assets.Enemies.Swampjaw
--- Where the sequences go: FOLDER_ROOT, then each folder in FOLDER_PATH.
-local FOLDER_ROOT: Instance = ServerStorage
-local FOLDER_PATH = { "KeyframeSequences", "Swampjaw" }
-
-local CUBIC = Enum.PoseEasingStyle.Cubic
-local LINEAR = Enum.PoseEasingStyle.Linear
-local IN = Enum.PoseEasingDirection.In
-local OUT = Enum.PoseEasingDirection.Out
-local IN_OUT = Enum.PoseEasingDirection.InOut
+-- Where the sequences go: ROOT, then each folder in PATH.
+local ROOT: Instance = ServerStorage
+local PATH = { "KeyframeSequences", "Swampjaw" }
 
 ------------------------------------------------------------------------
 -- Poses
@@ -62,14 +44,6 @@ local CHARGE_BODY = {
 	Shoulder_L = { X = -35 },
 	Tail = { X = -15 },
 }
-
-local function with(base, extra)
-	local merged = table.clone(base)
-	for joint, turn in extra do
-		merged[joint] = turn
-	end
-	return merged
-end
 
 -- Each animation: Loop, and keyframes { Time, Pose, Easing?, Direction? }.
 -- A keyframe's easing shapes the move to the next one.
@@ -347,98 +321,4 @@ local ANIMATIONS = {
 	},
 }
 
-------------------------------------------------------------------------
--- Building
-------------------------------------------------------------------------
-
--- The rig's joints: each Motor6D by the part it moves, and which parts hang
--- off each part.
-local function readRig()
-	local jointOf, children = {}, {}
-	for _, joint in RIG:GetDescendants() do
-		if joint:IsA("Motor6D") and joint.Part0 and joint.Part1 then
-			jointOf[joint.Part1.Name] = joint
-			children[joint.Part0.Name] = children[joint.Part0.Name] or {}
-			table.insert(children[joint.Part0.Name], joint.Part1.Name)
-		end
-	end
-	return jointOf, children
-end
-
--- The rig's root's rotation, to turn model-axis turns into each joint's frame.
-local function jointFrame(joint: Motor6D): CFrame
-	local root = RIG.PrimaryPart :: BasePart
-	return (root.CFrame:Inverse() * joint.Part0.CFrame * joint.C0).Rotation
-end
-
-local function transformFor(joint: Motor6D, turn): CFrame
-	local frame = jointFrame(joint)
-	local model = CFrame.new(turn.Pos or Vector3.zero)
-		* CFrame.Angles(math.rad(turn.X or 0), math.rad(turn.Y or 0), math.rad(turn.Z or 0))
-	return frame:Inverse() * model * frame
-end
-
--- The Pose tree for one keyframe: every joint present (at rest unless the
--- pose turns it), so each child applies.
-local function buildPose(partName: string, pose, jointOf, children, easing, direction): Pose
-	local node = Instance.new("Pose")
-	node.Name = partName
-	node.EasingStyle = easing
-	node.EasingDirection = direction
-	local joint = jointOf[partName]
-	if joint then
-		node.CFrame = transformFor(joint, pose[joint.Name] or {})
-		node.Weight = 1
-	else
-		-- The root: never keyed.
-		node.Weight = 0
-	end
-	for _, child in children[partName] or {} do
-		buildPose(child, pose, jointOf, children, easing, direction).Parent = node
-	end
-	return node
-end
-
-local function build(name: string, spec, jointOf, children): KeyframeSequence
-	local sequence = Instance.new("KeyframeSequence")
-	sequence.Name = name
-	sequence.Loop = spec.Loop
-	sequence.Priority = if name == "Idle" then Enum.AnimationPriority.Idle
-		elseif name == "Walk" then Enum.AnimationPriority.Movement
-		else Enum.AnimationPriority.Action
-	for _, key in spec.Keyframes do
-		local keyframe = Instance.new("Keyframe")
-		keyframe.Time = key.Time
-		buildPose((RIG.PrimaryPart :: BasePart).Name, key.Pose, jointOf, children, key.Easing or CUBIC, key.Direction or IN_OUT).Parent = keyframe
-		keyframe.Parent = sequence
-	end
-	return sequence
-end
-
-local recording = ChangeHistoryService:TryBeginRecording("Build Swampjaw animations")
-local parent: Instance = FOLDER_ROOT
-for _, step in FOLDER_PATH do
-	local folder = parent:FindFirstChild(step)
-	if not folder then
-		folder = Instance.new("Folder")
-		folder.Name = step
-		folder.Parent = parent
-	end
-	parent = folder
-end
-local jointOf, children = readRig()
-local built = {}
-for name, spec in ANIMATIONS do
-	local old = parent:FindFirstChild(name)
-	if old then
-		old:Destroy()
-	end
-	build(name, spec, jointOf, children).Parent = parent
-	table.insert(built, name)
-end
-if recording then
-	ChangeHistoryService:FinishRecording(recording, Enum.FinishRecordingOperation.Commit)
-end
-table.sort(built)
-print(`SwampjawAnimations: built {table.concat(built, ", ")} in {parent:GetFullName()}`)
-return `built {#built}: {table.concat(built, ", ")}`
+return buildPoseAnimations({ Rig = RIG, Root = ROOT, Path = PATH, Animations = ANIMATIONS, Label = "Swampjaw" })

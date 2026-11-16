@@ -23,15 +23,21 @@ function WeaponStats.Get(weaponConfig, stat: string, step: number): any
 	return value
 end
 
--- What the shop compares weapons by, at the first chain step: Damage (per
--- attack, all of a gun's pellets together), AttacksPerSecond and Range.
-function WeaponStats.Summary(weaponConfig): { [string]: number }
-	local cooldown = WeaponStats.Get(weaponConfig, "Cooldown", 1)
-	return {
-		Damage = WeaponStats.Get(weaponConfig, "Damage", 1) * (weaponConfig.Pellets or 1),
-		AttacksPerSecond = if cooldown > 0 then 1 / cooldown else 0,
-		Range = WeaponStats.Get(weaponConfig, "Range", 1),
-	}
+-- How hard a weapon hits one target over time: every step of its chain, all
+-- of a gun's pellets, and a tethered projectile's way back (it strikes the
+-- same enemy out and back), over the time the chain takes. What the shop and
+-- the new-item popup show, and what "more powerful" means on the ladder.
+function WeaponStats.DamagePerSecond(weaponConfig): number
+	local damage, time = 0, 0
+	for step = 1, WeaponStats.ChainLength(weaponConfig) do
+		damage += WeaponStats.Get(weaponConfig, "Damage", step) * (weaponConfig.Pellets or 1)
+		time += WeaponStats.Get(weaponConfig, "Cooldown", step)
+	end
+	local projectile = weaponConfig.Projectile
+	if projectile and projectile.ReturnSpeed then
+		damage *= 2
+	end
+	return if time > 0 then damage / time else 0
 end
 
 -- Picks one entry from a Variants value: a string (or an animation's

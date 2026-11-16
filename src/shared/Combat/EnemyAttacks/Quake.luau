@@ -18,22 +18,32 @@
 	With a SlamAnimation set on the attack (Common/AttackAnimations, built so
 	the fists land at Windup) it plays that from the start instead of its
 	code pose (arms, jaw, lean, drop).
+
+	With a PullRadius it's a whirlpool first (the Sunken Captain's): from
+	PullFrom seconds into the wind-up until the slam, each player's own
+	client drags them toward it at PullSpeed while they're within PullRadius
+	(Common/PullZone), and a swirl of SwirlAsset pieces turns round it,
+	tightening. Walking away (faster than the pull) still escapes; the ring
+	then catches whoever it pulled in and didn't jump.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
 local Arms = require(script.Parent.Common.Arms)
 local AttackAnimations = require(script.Parent.Common.AttackAnimations)
 local AttackAssets = require(script.Parent.Common.AttackAssets)
+local Debris = require(script.Parent.Common.Debris)
 local ease = require(script.Parent.Common.Ease)
 local GroundCircle = require(script.Parent.Common.GroundCircle)
+local HoldStill = require(script.Parent.Common.HoldStill)
 local Impact = require(script.Parent.Common.Impact)
+local InArea = require(script.Parent.Common.InArea)
 local Jaw = require(script.Parent.Common.Jaw)
 local JuiceDirector = require(script.Parent.Parent.Juice.JuiceDirector)
 local Lean = require(script.Parent.Common.Lean)
+local PullZone = require(script.Parent.Common.PullZone)
 local WindupGlow = require(script.Parent.Common.WindupGlow)
 local WorldFilter = require(script.Parent.Parent.WorldFilter)
 
@@ -70,6 +80,17 @@ function Quake.Validate(config, where: string)
 	for _, name in get(config, "DebrisAssets") do
 		AttackAssets.Check(config.AssetFolder, name, where)
 	end
+	if config.PullRadius ~= nil then
+		for _, field in { "PullRadius", "PullSpeed" } do
+			if typeof(config[field]) ~= "number" or config[field] <= 0 then
+				error(`{where}: a whirlpool Quake needs a {field}, above 0`)
+			end
+		end
+		if typeof(config.PullFrom) ~= "number" or config.PullFrom < 0 or config.PullFrom >= config.Windup then
+			error(`{where}: its PullFrom must be at least 0 and before its Windup`)
+		end
+		AttackAssets.Check(config.AssetFolder, get(config, "SwirlAsset"), where)
+	end
 end
 
 function Quake.Plan(enemy, config, context)
@@ -84,8 +105,7 @@ end
 -- Stands still through the whole quake.
 function Quake.Step(enemy, attack)
 	local plan = attack.Plan
-	enemy.Facing = Vector3.new(plan.DirX, 0, plan.DirZ)
-	enemy.Position = Vector3.new(plan.X, enemy.Position.Y, plan.Z)
+	HoldStill(enemy, plan, plan.DirX, plan.DirZ)
 end
 
 -- The ring's radius at time `t` (server or render clock).
@@ -167,26 +187,16 @@ local function placeRing(config, ring: { BasePart }, center: Vector3, radius: nu
 	end
 end
 
--- A few chunks of debris thrown up from the ring at `radius`; real physics
--- carries them, and they fade and go on their own.
+-- A few chunks of debris thrown up from the ring at `radius` (Common/Debris).
 local function throwDebris(config, center: Vector3, radius: number, count: number)
-	local assets = get(config, "DebrisAssets")
-	local life = get(config, "DebrisLife")
-	for _ = 1, count do
-		local angle = math.random() * math.pi * 2
-		local outward = Vector3.new(math.cos(angle), 0, math.sin(angle))
-		local chunk = AttackAssets.Clone(config.AssetFolder, assets[math.random(#assets)])
-		chunk.Anchored = false
-		chunk.CanCollide = false
-		chunk.CFrame = CFrame.new(center + outward * radius + UP) * CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6)
-		chunk.Parent = WorldFilter.PropsFolder()
-		chunk.AssemblyLinearVelocity = UP * get(config, "DebrisSpeed") * (0.7 + math.random() * 0.6) + outward * get(config, "DebrisSpread")
-		chunk.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 20
-		TweenService:Create(chunk, TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
-		task.delay(life, function()
-			chunk:Destroy()
-		end)
-	end
+	Debris.Throw({
+		Folder = config.AssetFolder,
+		Names = get(config, "DebrisAssets"),
+		Speed = get(config, "DebrisSpeed"),
+		Spread = get(config, "DebrisSpread"),
+		Life = get(config, "DebrisLife"),
+		Scale = get(config, "DebrisScale"),
+	}, center, radius, count)
 end
 
 -- The slam: dust, big chunks at its feet, a boom and a hard shake.
@@ -196,6 +206,55 @@ local function slam(enemy, config, ground: Vector3)
 	local distance = Impact.DistanceTo(ground)
 	if distance < get(config, "ImpactRange") then
 		JuiceDirector.Push(get(config, "SlamPush"), 0.05, 0.05, 0.3)
+	end
+end
+
+local function removeSwirl(state)
+	for _, piece in state.Swirl or {} do
+		piece:Destroy()
+	end
+	state.Swirl = nil
+end
+
+-- The whirlpool through its pull (render clock): SwirlSegments pieces round
+-- it, turning SwirlSpin radians a second and tightening from PullRadius to
+-- SwirlEndShare of it by the slam; and the local player dragged in.
+local function whirl(enemy, attack, clock: number, ground: Vector3)
+	local config, state = attack.Config, attack.State
+	local pullFrom = attack.StartAt + config.PullFrom
+	if clock < pullFrom or clock >= attack.LandsAt then
+		removeSwirl(state)
+		state.PullClock = nil
+		return
+	end
+	if not state.Swirl then
+		state.Swirl = {}
+		for _ = 1, get(config, "SwirlSegments") do
+			local piece = AttackAssets.Clone(config.AssetFolder, get(config, "SwirlAsset"))
+			piece.Parent = WorldFilter.PropsFolder()
+			table.insert(state.Swirl, piece)
+		end
+		if Impact.DistanceTo(ground) < get(config, "ImpactRange") then
+			JuiceDirector.PlaySound(get(config, "SwirlSound"), 0.05)
+		end
+	end
+	local alpha = (clock - pullFrom) / (attack.LandsAt - pullFrom)
+	local radius = config.PullRadius * (1 - (1 - get(config, "SwirlEndShare")) * alpha)
+	local turn = (clock - pullFrom) * get(config, "SwirlSpin")
+	local count = #state.Swirl
+	for index, piece in state.Swirl do
+		local angle = turn + index / count * math.pi * 2
+		local at = ground + Vector3.new(math.cos(angle) * radius, get(config, "SwirlLift"), math.sin(angle) * radius)
+		-- Long side (X) along the circle, so the pieces read as a current.
+		local along = Vector3.new(-math.sin(angle), 0, math.cos(angle))
+		piece.CFrame = CFrame.fromMatrix(at, along, Vector3.yAxis)
+	end
+	-- Only players fighting in this area: a party member next door isn't
+	-- dragged across.
+	local last = state.PullClock or clock
+	state.PullClock = clock
+	if InArea.LocalPlayerIn(enemy) then
+		PullZone.Step(ground, config.PullRadius, config.PullSpeed, get(config, "PullStopShort"), clock - last)
 	end
 end
 
@@ -242,6 +301,10 @@ function Quake.Draw(enemy, attack, clock: number, now: number): (CFrame?, boolea
 		else
 			state.Circle:SetProgress((now - attack.StartAt) / math.max(attack.LandsAt - attack.StartAt, 0.01))
 		end
+	end
+
+	if config.PullRadius then
+		whirl(enemy, attack, clock, ground)
 	end
 
 	-- The slam and the ring go by the clock the body is drawn at.
@@ -292,6 +355,7 @@ function Quake.Stop(enemy, attack)
 	local state = attack.State
 	removeTelegraph(state)
 	removeRing(state)
+	removeSwirl(state)
 	AttackAnimations.StopAll(enemy, state)
 	Arms.Lower(state.Arms)
 	Jaw.Close(state)

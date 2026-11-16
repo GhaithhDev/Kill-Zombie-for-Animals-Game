@@ -35,6 +35,7 @@ local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacks
 local AttackAssets = require(script.Parent.Common.AttackAssets)
 local EnemyBrain = require(script.Parent.Parent.EnemyBrain)
 local GroundCircle = require(script.Parent.Common.GroundCircle)
+local HoldStill = require(script.Parent.Common.HoldStill)
 local Impact = require(script.Parent.Common.Impact)
 local JuiceDirector = require(script.Parent.Parent.Juice.JuiceDirector)
 local Whirl = require(script.Parent.Common.Whirl)
@@ -128,8 +129,7 @@ end
 -- { Index = the first one's number, Points = { x, z, x, z... } }.
 function StrawBurst.Step(enemy, attack, now: number, context)
 	local plan, config = attack.Plan, attack.Config
-	enemy.Facing = Vector3.new(plan.DirX, 0, plan.DirZ)
-	enemy.Position = Vector3.new(plan.X, enemy.Position.Y, plan.Z)
+	HoldStill(enemy, plan, plan.DirX, plan.DirZ)
 
 	local spots = attack.Spots or {}
 	attack.Spots = spots

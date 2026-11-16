@@ -33,6 +33,7 @@ local AttackAssets = require(script.Parent.Common.AttackAssets)
 local ease = require(script.Parent.Common.Ease)
 local EnemyBrain = require(script.Parent.Parent.EnemyBrain)
 local GroundCircle = require(script.Parent.Common.GroundCircle)
+local HoldStill = require(script.Parent.Common.HoldStill)
 local Impact = require(script.Parent.Common.Impact)
 local JuiceDirector = require(script.Parent.Parent.Juice.JuiceDirector)
 local Lean = require(script.Parent.Common.Lean)
@@ -101,8 +102,7 @@ end
 -- Stands still facing its first target.
 function MudBomb.Step(enemy, attack)
 	local plan = attack.Plan
-	enemy.Facing = Vector3.new(plan.DirX, 0, plan.DirZ)
-	enemy.Position = Vector3.new(plan.X, enemy.Position.Y, plan.Z)
+	HoldStill(enemy, plan, plan.DirX, plan.DirZ)
 end
 
 ------------------------------------------------------------------------

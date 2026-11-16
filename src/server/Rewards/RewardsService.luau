@@ -18,6 +18,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 --//Configs
 local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
+local AreasConfig = require(ReplicatedStorage.Shared.Configs.AreasConfig)
 local DailyRewardsConfig = require(ReplicatedStorage.Shared.Configs.DailyRewardsConfig)
 
 --//Modules
@@ -48,7 +49,9 @@ local lastBestArea: { [Player]: string } = {}
 function RewardsService.GetProgress(player: Player): PlayerProgress.Progress
 	return {
 		IncomePerSecond = CurrencyService.GetBaseIncomePerSecond(player),
-		BestArea = AreaUnlockService.GetBestArea(player),
+		-- The biome, not the stage: rewards roll its animals and re-roll only
+		-- when the player reaches a new one.
+		BestArea = AreasConfig.BiomeOf(AreaUnlockService.GetBestArea(player)),
 	}
 end
 

@@ -3,7 +3,8 @@
 
 	Moves a group of enemies one step: each walks toward the nearest target
 	until StopDistance, spreads out from the others, rides out any knockback,
-	stays inside its bounds and faces where it's going. One that's Rooted (it's
+	stays inside its bounds and out of their Obstacles, and faces where it's
+	going. One that's Rooted (it's
 	attacking) doesn't walk, but still turns to face its target and can be
 	pushed. One that's Frozen (a weapon's Freeze) doesn't move or turn at all,
 	though the others still keep their distance from it.
@@ -21,6 +22,8 @@ local EnemyBrain = {}
 
 local KNOCKBACK_DECAY = 8 -- per second, exponential
 local FLAT = Vector3.new(1, 0, 1)
+-- Studs of floating-point slack when telling whether a point is past the edge.
+local EDGE_TOLERANCE = 1e-3
 
 EnemyBrain.KNOCKBACK_DECAY = KNOCKBACK_DECAY
 
@@ -29,7 +32,49 @@ export type Bounds = {
 	Size: Vector3,
 	-- Studs kept between enemies and the edge.
 	Margin: number,
+	-- Round things standing in the area (a boss's volcano) that enemies are
+	-- kept out of: flat Center and Radius in studs.
+	Obstacles: { { Center: Vector3, Radius: number } }?,
 }
+
+-- Moves `position` out of any obstacle it's in, to its edge plus the
+-- enemy's own `radius`.
+local function outsideObstacles(position: Vector3, radius: number, bounds: Bounds): Vector3
+	for _, obstacle in bounds.Obstacles or {} do
+		local away = (position - obstacle.Center) * FLAT
+		local reach = obstacle.Radius + radius
+		if away.Magnitude < reach then
+			local direction = if away.Magnitude > 0.01 then away.Unit else Vector3.xAxis
+			position = Vector3.new(obstacle.Center.X, position.Y, obstacle.Center.Z) + direction * reach
+		end
+	end
+	return position
+end
+
+-- Studs from `position` (inside the bounds) along the flat `direction` to
+-- their edge, minus the margin: how far something can travel in a straight
+-- line before it would leave the area (a rolling log). 0 if already outside.
+function EnemyBrain.DistanceToEdge(position: Vector3, direction: Vector3, bounds: Bounds): number
+	local from = bounds.CFrame:PointToObjectSpace(position)
+	local along = bounds.CFrame:VectorToObjectSpace(direction)
+	local halves = {
+		X = math.max(0, bounds.Size.X / 2 - bounds.Margin),
+		Z = math.max(0, bounds.Size.Z / 2 - bounds.Margin),
+	}
+	local nearest = math.huge
+	for axis, half in halves do
+		local start, speed = from[axis], along[axis]
+		-- A point clamped onto the edge can come back a hair outside it.
+		if math.abs(start) > half + EDGE_TOLERANCE then
+			return 0
+		end
+		start = math.clamp(start, -half, half)
+		if math.abs(speed) > 1e-6 then
+			nearest = math.min(nearest, ((if speed > 0 then half else -half) - start) / speed)
+		end
+	end
+	return math.max(nearest, 0)
+end
 
 -- The nearest point to `position` inside the bounds (minus the margin).
 function EnemyBrain.ClampToBounds(position: Vector3, bounds: Bounds): Vector3
@@ -45,6 +90,15 @@ function EnemyBrain.ClampToBounds(position: Vector3, bounds: Bounds): Vector3
 		return position
 	end
 	return bounds.CFrame:PointToWorldSpace(clamped)
+end
+
+-- A random point inside the bounds (minus the margin), on the ground plane:
+-- where a boss drops something anywhere in its area.
+function EnemyBrain.RandomPoint(bounds: Bounds): Vector3
+	local halfX = math.max(0, bounds.Size.X / 2 - bounds.Margin)
+	local halfZ = math.max(0, bounds.Size.Z / 2 - bounds.Margin)
+	local localSpot = Vector3.new((math.random() * 2 - 1) * halfX, 0, (math.random() * 2 - 1) * halfZ)
+	return bounds.CFrame:PointToWorldSpace(localSpot) * FLAT
 end
 
 -- Each enemy needs: Alive, Position (Vector3), Config (EnemiesConfig entry),
@@ -98,7 +152,7 @@ function EnemyBrain.Step(enemies: { any }, targets: { Vector3 }, dt: number, bou
 
 		local nextPosition = position + velocity * dt
 		if bounds then
-			nextPosition = EnemyBrain.ClampToBounds(nextPosition, bounds)
+			nextPosition = EnemyBrain.ClampToBounds(outsideObstacles(nextPosition, config.Radius or 0, bounds), bounds)
 		end
 		enemy.Position = nextPosition
 

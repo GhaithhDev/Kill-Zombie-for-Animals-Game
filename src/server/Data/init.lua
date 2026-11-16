@@ -5,9 +5,10 @@ local ReplicatedStorage = game.ReplicatedStorage
 local ProfileStore = require(ReplicatedStorage.Shared.Packages.ProfileStore)
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 local PROFILE_TEMPLATE = require(ServerScriptService.Server.Data.Template)
+local Migrations = require(ServerScriptService.Server.Data.Migrations)
 
 local Players = game:GetService("Players")
-local Key = RunService:IsStudio() and "Studio_Store_46" or "Test_Store_6"
+local Key = RunService:IsStudio() and "Studio_Store_49" or "Test_Store_6"
 
 local PlayerStore = ProfileStore.New(Key, PROFILE_TEMPLATE)
 
@@ -27,6 +28,8 @@ local function PlayerAdded(player)
 	if profile ~= nil then
 		profile:AddUserId(player.UserId) -- GDPR compliance
 		profile:Reconcile() -- Fill in missing variables from PROFILE_TEMPLATE (optional)
+		-- Before any service sees the data.
+		Migrations.Apply(profile.Data)
 
 		profile.OnSessionEnd:Connect(function()
 			DataManager.Profiles[player] = nil

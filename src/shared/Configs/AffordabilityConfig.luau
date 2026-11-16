@@ -1,11 +1,12 @@
 --[[
 	AffordabilityConfig
 
-	The "you can now afford X" cue: an info toast when a player's Cash first
-	reaches the cost of the next thing a feature can sell them, plus the
+	The "you can now afford X" cue: the new-item popup when a player's Cash
+	first reaches the cost of something better a feature can sell them
+	(NewItemPopupController, ported from Throw Food for Animals), plus the
 	Shared/Assets/BillBoards/NoticeGui "!" over that feature's sign while it's
-	affordable. Server half is AffordabilityService (edge-triggering + the
-	toast), client half is AffordNoticeController (the "!").
+	affordable (AffordNoticeController). Server half is AffordabilityService
+	(edge-triggering + firing the popup).
 
 	The two halves meet on one Player attribute per feature key,
 	AttributeName(key): its value is the id of the affordable target (a trail/aura
@@ -13,8 +14,8 @@
 	rather than a boolean so the client can re-pop the mark when the target
 	moves on after a purchase without the attribute ever going nil in between.
 
-	Keys in use: "BaseUpgrade" (PlotUpgradeService), "Trail", "Aura"
-	(TrailsAndAurasService).
+	Keys in use: "Weapon" (WeaponService), "BaseUpgrade" (PlotUpgradeService),
+	"Trail", "Aura" (TrailsAndAurasService).
 ]]
 
 local AffordabilityConfig = {}

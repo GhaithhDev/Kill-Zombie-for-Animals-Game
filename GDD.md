@@ -34,11 +34,11 @@ There are 10 areas, unlocked in order: the 8 already in AreasConfig.Order plus 2
 | 1 | Green Fields (GreenFields) | Classic zombies | Zombie Brute | Sword, Katana | Common – Rare |
 | 2 | Wet Lands (WetLands) | Bog and bloated zombies | Bog Bloater | Greatsword, Pistol, Submachine Gun | Rare – Legendary |
 | 3 | Sand Lands (SandLands) | Mummies | Pharaoh Mummy | Rifle, Shotgun | Epic – Cosmic |
-| 4 | Wild Woods (WildWoods) | Feral, vine-covered zombies | Zombie Bigfoot | Minigun, Sniper Rifle | Mythic – Secret |
+| 4 | Wild Woods (WildWoods) | Feral, vine-covered zombies | Thornstalker | Minigun, Sniper Rifle | Mythic – Secret |
 | 5 | Frozen Lands (FrozenLands) | Frozen walkers | Undead Yeti | War Hammer, Dual Pistols, Freeze Gun | Mythic – Secret |
 | 6 | Lava Lands (LavaLands) | Magma ghouls | Molten Colossus | Grenade Launcher, Flamethrower | Mythic – Secret |
-| 7 | Ocean Depths (OceanDepths) | Drowned sailors | Rotfin, the Zombie Shark | Scythe, Harpoon Gun | Mythic – Eternal |
-| 8 | Ancient Lands (AncientLands) | Skeletons | Bone Rex | Rocket Launcher, Laser Rifle | Mythic – Eternal |
+| 7 | Ocean Depths (OceanDepths) | Drowned sailors | Sunken Captain (replaced Rotfin) | Scythe, Harpoon Gun | Mythic – Eternal |
+| 8 | Ancient Lands (AncientLands) | Skeletons | Fossil Warden (replaced Bone Rex) | Rocket Launcher, Laser Rifle | Mythic – Eternal |
 | 9 | Toxic Wastes (new) | Radioactive mutants | Toxic Abomination | Tesla Gun, Plasma Cannon | No animals yet |
 | 10 | Necropolis (new, final) | The Zombie King's court | The Zombie King | Soul Reaper, Apocalypse Minigun | No animals yet |
 
@@ -78,49 +78,55 @@ A swollen, green, dripping zombie with frogs stuck to it. This boss teaches rang
 
 A tall, bandaged mummy-king with a gold mask and a staff. This boss teaches movement under pressure.
 
-- **Bandage Lash:** a long, thin line shoots out of its arm. Sidestep.
-- **Sandstorm Vortex:** sand swirls and pulls every player toward it for 2 s, then a small slam. Walk against the pull.
-- **Sarcophagus Rain:** a coffin drops on every player's position at once. Keep moving.
+- **Bandage Lash:** a long, thin line shoots out of its arm; the first player it reaches is wrapped and yanked in close. Sidestep.
+- **Sand Eruption** (replaced Sandstorm Vortex): it slams its fists down and sand spikes burst up in a pattern of pie slices round it, in two waves. Stand in a slice that isn't about to go, then step into one that just did.
+- **Sarcophagus Rain:** a coffin drops on every player, three waves in a row; each stands as an obstacle for a few seconds, then crumbles. Keep moving.
 
-### 4. Zombie Bigfoot (Wild Woods)
+### 4. Thornstalker (Wild Woods)
 
-A huge, moss-covered undead Bigfoot. This boss teaches reading lanes and distances.
+A hulking, antlered forest creature in bark armour, wrapped in leafy vines (replaced the Zombie Bigfoot). This boss teaches reading lanes and distances.
 
-- **Rampage Charge:** a lane lights up, then it charges through and knocks players flying. Leave the lane.
-- **Boulder Throw:** rips up a boulder and lobs it slowly onto a big circle with heavy knockback.
-- **Tree Slam:** slams a log into the ground around itself (shared with Ground Pound).
+- **Bramble Spokes** (replaced Tree Slam), up close: it stomps and thorny roots burst along six lanes running out from it like spokes, then a second wave turned half a gap. Step into a gap, then into where the first lanes were.
+- **Antler Rampage** (the Rampage Charge), mid range: it lowers its antlers, a lane lights up and it charges down it, knocking players flying; it skids, re-aims at the nearest player and charges twice more. Leave each lane.
+- **Rolling Log** (replaced Boulder Throw), far out: it rips a log out of the ground, holds it overhead and bowls it down a lane to the edge of the area. Sidestep the lane or jump the log.
 
 ### 5. Undead Yeti (Frozen Lands)
 
-A frost-bitten, half-skeletal yeti with icicles for claws. This boss adds a status effect, Slow.
+**Built:** `EnemiesConfig.UndeadYeti` (kinds Quake, Spokes in its fan layout and RollingLog). A hulking white yeti with ice crystals on its back (replaced Frost Nova, Icicle Rain and Freezing Breath). This boss teaches reading lanes at every range.
 
-- **Frost Nova:** an ice ring expands out from it. Hug the boss or stay past the ring's reach.
-- **Icicle Rain:** many small circles scattered across the area. Thread between them.
-- **Freezing Breath:** a cone that hits and slows by 40% for 3 s. Get out of the front.
+- **Frost Stomp** (the Swamp Quake in ice), up close: it rears up on one leg and stomps; a ring of ice rolls out with ice chunks flying. Jump it as it reaches you.
+- **Crystal Lanes**, mid range: it hammers its fists into the ground and three lanes of ice crystals race out in a fan at a player. Step out of the fan or into a gap between lanes.
+- **Ice Boulder** (the Rolling Log with a boulder), far out: it rips an ice boulder out of the ground, holds it overhead and bowls it down a lane to the edge of the area. Sidestep the lane or jump the boulder.
 
 ### 6. Molten Colossus (Lava Lands)
 
-A zombie giant of cooling rock with lava in its cracks. This boss is about safe zones.
+**Built:** `EnemiesConfig.MoltenColossus` (kinds Quake, Spokes, Blast and Volcano, with a phase 2). A zombie giant of cooling rock with lava in its cracks and a glowing core in its chest. This boss is about reading the ground while the arena turns against you.
 
-- **Magma Fissure:** a crack races along the ground from it toward each player. Sidestep the line.
-- **Meteor Volley:** 3 meteors in a row land on one player, each where they stand. Keep moving.
-- **Eruption:** the whole floor glows red except 3–4 safe circles. Reach one before it erupts.
+- **Magma Quake** (the Swamp Quake in lava), up close: both fists slam down and a ring of lava rolls out. Jump it.
+- **Explosive Lanes** (the Crystal Lanes with explosions), mid range: three lanes fan out at a player and explosions go off along them one after another. Step out of the fan or into a gap.
+- **Core Blast**, far out: its core swells and glows while a wide strip fills toward a player, then it fires a blast down the strip. Step out before it fires.
+- **Magma Fissure**, at any range: a crack races from it toward each player, and the strip keeps burning for 3 s. Sidestep, then don't walk back across it.
+- **Phase 2, the Volcano** (below half health): it slams the ground and a volcano rises in the middle of the area while the camera watches. Until it dies, the volcano rains lava on random spots (some on players), each lit red a second before it lands, and stands as a wall to walk around. Dodge the boss and the lava at once.
 
-### 7. Rotfin, the Zombie Shark (Ocean Depths)
+### 7. Sunken Captain (Ocean Depths)
 
-A rotting great white on two legs, with a harpoon stuck in its back. This boss hides from you.
+**Built:** `EnemiesConfig.SunkenCaptain` (kinds Lash, Sweep, Quake and Enrage, with a phase 2). A drowned pirate captain, replacing Rotfin. This boss sweeps the whole area, so where you stand matters more than how close you are.
 
-- **Burrow Ambush:** dives into the floor (it can't be hit), a fin circle chases a player, then it bursts up. Keep running until the circle stops.
-- **Tidal Wave:** a wall of water sweeps across the area with one gap. Get to the gap.
-- **Feeding Frenzy:** 3 Rampage Charges in a row, each aimed again (shared with Rampage Charge).
+- **Anchor Hook** (the Bandage Lash with an anchor on a chain), mid range: it swings an anchor back and hurls it down a lit line; the player it catches is dragged in. Sidestep the line.
+- **Pirate Ships**, at any range: it raises a hand and three placeholder ships sail across the area's width side by side, one after another, each from a random side, along lit lanes centred on a player. Leave the band, or step into a lane whose ship has passed.
+- **Tidal Wave**, at any range: a wall of water sweeps the length of the area with one gap, lit green. Get to the gap.
+- **Whirlpool** (the Swamp Quake in water), up close: water swirls round it and drags nearby players in, then it slams and a ring of water rolls out. Walk out against the pull, then jump the ring.
+- **Phase 2, Enrage** (below half health): it looks up at the sky and roars while the camera watches from below, and a red haze rises off it for the rest of the fight. From then on it rests far less between attacks (its 2 s gap becomes 0.7 s, and its cooldowns shrink the same).
 
-### 8. Bone Rex (Ancient Lands)
+### 8. Fossil Warden (Ancient Lands)
 
-A zombie T-Rex skeleton with glowing green eyes. This boss punishes standing in the wrong place around it.
+**Built:** `EnemiesConfig.FossilWarden` (kinds Roar, FenceLine, DropRain, Spokes and Temple, with a phase 2). A fossil golem of bone and stone, replacing Bone Rex. This boss reshapes the arena with walls you have to read.
 
-- **Primal Roar:** pushes everyone nearby away and stuns them for 1 s, without damage. It sets up the next attack.
-- **Tail Swipe:** an arc behind and beside it. Don't camp its back.
-- **Stomp Quake:** a row of circles that land one after another toward a player. Move sideways.
+- **Ancient Roar**, up close: it rears back and roars; everyone nearby is thrown away and stunned for 1 s, without damage. It sets up the next attack.
+- **Pillar Row** (the Pitchfork Fence with stone pillars), mid range: it punches the ground and a row of pillars bursts up toward a player, standing as walls for 5 s.
+- **Ruin Collapse** (Sarcophagus Rain with scattered drops), at any range: chunks of ruin fall on every player and on random spots, and leave rubble piles that block the way for 5 s.
+- **Bone Spokes** (Bramble Spokes in bone), up close: bones burst along six lanes round it, in two waves. Stand in a gap.
+- **Phase 2, Crumbling Temple** (below half health): it slams the ground and a ring of pillars rises round the edge of the area while the camera watches from above. Every few seconds a pillar topples inward along a lit lane (some at players), lies as a wall, crumbles, and is rebuilt.
 
 ### 9. Toxic Abomination (Toxic Wastes)
 
@@ -162,25 +168,31 @@ The 12 bosses have 36 attack slots: 30 unique attacks plus 6 shared slots, above
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Brute Lunge | Short lunge at the nearest player | Leans back, red glow | Step back | Lunge (exists) | Zombie Brute |
 | 2 | Jump Smash | Leaps at a player, hits a circle on landing | Circle fills on the ground | Leave the circle | JumpSmash (exists) | Zombie Brute; Bog Bloater (Belly Flop) |
-| 3 | Ground Pound | Hits a big circle around itself | Circle around the boss | Run out | Zone (Self) | Zombie Brute; Zombie Bigfoot (Tree Slam); Zombie Titan (Titan Slam) |
+| 3 | Ground Pound | Hits a big circle around itself | Circle around the boss | Run out | Zone (Self) | Zombie Brute; Zombie Titan (Titan Slam) |
 | 4 | Acid Spit | Lobs a glob at a player's spot | Landing circle | Move off it | Lob | Bog Bloater |
 | 5 | Bile Breath | Cone in front | Cone on the ground | Go behind or to the side | Cone | Bog Bloater; Bone Dragon (Plague Breath) |
 | 6 | Bandage Lash | Long, thin, fast line | Thin line | Sidestep | Line | Pharaoh Mummy |
-| 7 | Sandstorm Vortex | Pulls players in for 2 s, then a small slam | Swirling sand ring | Walk against the pull | Force (Pull) + Zone | Pharaoh Mummy |
+| 7 | Sand Eruption | Spikes burst up in pie slices round it, two waves | Slices light up in turn | Stand in a quiet slice | Eruption (built) | Pharaoh Mummy |
 | 8 | Sarcophagus Rain | A drop on every player at once | Circle under each player | Keep moving | Zone (Targets) | Pharaoh Mummy |
-| 9 | Rampage Charge | Dashes through a lane with knockback | Lit lane | Leave the lane | Charge | Zombie Bigfoot; Rotfin (Feeding Frenzy, ×3); Bone Dragon (Dive Bomb) |
-| 10 | Boulder Throw | Slow lob with a big circle and heavy knockback | Boulder overhead, circle | Leave the circle | Lob | Zombie Bigfoot |
-| 11 | Frost Nova | Ring expanding outward | Ring of frost | Hug the boss or stay out of reach | Ring | Undead Yeti |
-| 12 | Icicle Rain | Many small circles scattered at random | Scattered circles | Thread between them | Zone (Scatter) | Undead Yeti |
-| 13 | Freezing Breath | Cone that slows 40% for 3 s | Icy cone | Get out of the front | Cone + Slow | Undead Yeti |
-| 14 | Magma Fissure | Crack races toward each player | Glowing line | Sidestep | Line (Targets) | Molten Colossus |
-| 15 | Meteor Volley | 3 lobs in a row onto one player | A circle each | Keep moving | Lob (Sequence) | Molten Colossus |
-| 16 | Eruption | Whole floor except a few safe circles | Floor glows, safe circles stay dark | Reach a safe circle | Zone (Inverse) | Molten Colossus |
-| 17 | Burrow Ambush | Burrows, chases a player, bursts up | Fin circle that follows, then stops | Keep running | Burrow | Rotfin |
-| 18 | Tidal Wave | A wall sweeps the area with one gap | Wall edge plus the gap | Get to the gap | Line (Moving) | Rotfin |
-| 19 | Primal Roar | Pushes away and stuns 1 s, no damage | Head rears back | Stay out of range | Force (Push) | Bone Rex |
-| 20 | Tail Swipe | Arc behind and beside it | Arc on the ground | Don't stand behind it | Arc | Bone Rex |
-| 21 | Stomp Quake | Row of circles landing one after another | Circles in a row | Move sideways | Zone (Sequence) | Bone Rex |
+| 9 | Rampage Charge | Dashes through a lane with knockback, re-aiming between dashes | Lit lane | Leave the lane | Charge (built, Dashes) | Swampjaw (Gator Lunge, ×1); Thornstalker (Antler Rampage, ×3); Bone Dragon (Dive Bomb) |
+| 10 | Rolling Log | A log rolls down a lane to the edge of the area | Log overhead, lit lane | Sidestep or jump it | RollingLog (built) | Thornstalker; Undead Yeti (Ice Boulder) |
+| 10b | Bramble Spokes | Roots burst along lanes radiating from it, two waves | Lanes light up | Stand in a gap | Spokes (built) | Thornstalker |
+| 11 | Frost Stomp | Ring shockwave rolls out from a stomp | Circle of its reach | Jump the ring | Quake (built) | Swampjaw (Swamp Quake); Undead Yeti; Molten Colossus (Magma Quake) |
+| 12 | Crystal Lanes | Three lanes of crystals race out in a fan at a player | Lanes light up | Leave the fan or stand in a gap | Spokes (built, fan) | Undead Yeti |
+| 14 | Magma Fissure | Crack races toward each player, then burns 3 s | Lit lane per player | Sidestep, stay off it | Spokes (built, Targets, BurnTime) | Molten Colossus |
+| 15 | Core Blast | Wide blast down a lane from its core | Core glows, strip fills | Leave the strip | Blast (built) | Molten Colossus |
+| 16 | Volcano (phase 2) | Volcano rains lava on random spots for the rest of the fight | Red circle 1 s before each lands | Keep moving | Volcano (built, Persistent) | Molten Colossus |
+| 16b | Explosive Lanes | Explosions race along three lanes fanned at a player | Lanes light up | Leave the fan or stand in a gap | Spokes (built, Fan, Explode) | Molten Colossus |
+| 17 | Pirate Ships | Three ships cross the area's width in lanes, one after another | Lanes light up | Leave the band or step behind a passed ship | Sweep (built, Lanes) | Sunken Captain |
+| 18 | Tidal Wave | A wall sweeps the area with one gap | Wall's lane plus the gap in green | Get to the gap | Sweep (built, Wall) | Sunken Captain |
+| 18b | Whirlpool | Drags players in, then a ring rolls out | Swirl and its reach | Walk out, jump the ring | Quake (built, PullRadius) | Sunken Captain |
+| 18c | Anchor Hook | An anchor down a line catches and drags one player | Thin line | Sidestep | Lash (built) | Sunken Captain |
+| 18d | Enrage (phase 2) | Rages and attacks more often for the rest of the fight | Looks up and roars, red haze | Nothing to dodge | Enrage (built, Persistent; Phases CooldownScale) | Sunken Captain |
+| 19 | Ancient Roar | Pushes away and stuns 1 s, no damage | Rears back, circle of its reach | Stay out of range | Roar (built) | Fossil Warden |
+| 20 | Pillar Row | Pillars burst up in a row toward a player and stand as walls | Lit strip | Leave the strip | FenceLine (built, pillars) | Fossil Warden |
+| 21 | Ruin Collapse | Ruins fall on players and scattered spots, rubble blocks the way | Circles | Keep moving | DropRain (built, ScatterCount, LandAsset) | Fossil Warden |
+| 21b | Bone Spokes | Bones burst along six lanes round it, two waves | Lanes light up | Stand in a gap | Spokes (built) | Fossil Warden |
+| 21c | Crumbling Temple (phase 2) | A ring of pillars; one topples inward every few seconds for the rest of the fight | Lit lane, the pillar shudders | Leave the lane | Temple (built, Persistent) | Fossil Warden |
 | 22 | Radiation Pulse | 3 rings on a beat | Pulsing green rings | Step through the gaps | Ring (×3) | Toxic Abomination |
 | 23 | Sludge Trail | Fast walk leaving damaging puddles for 6 s | The puddles themselves | Stay off them | Hazard | Toxic Abomination |
 | 24 | Mutant Brood | Spawns 4 small mutants | Body bulges, then bursts | Kill or kite them | Summon | Toxic Abomination |
@@ -203,13 +215,15 @@ The 30 attacks are built from 17 attack kinds (modules in Shared.Combat.EnemyAtt
 | Lunge | Exists | Brute Lunge | — |
 | JumpSmash | Exists | Jump Smash, Belly Flop | — |
 | Zone | New | Ground Pound, Sarcophagus Rain, Icicle Rain, Eruption, Stomp Quake, Bone Spikes, Vortex slam | One kind, five patterns; the inverse pattern draws safe circles |
-| Lob | Built | Acid Spit, Boulder Throw, Meteor Volley | A projectile drawn in an arc, then a Zone hit |
+| Lob | Built | Acid Spit, Meteor Volley | A projectile drawn in an arc, then a Zone hit |
+| Spokes | Built | Bramble Spokes | Lanes radiating from the boss, waves turned between |
+| RollingLog | Built | Rolling Log | A box rolling down a lane, jumpable (Airborne dodge) |
 | Cone | Built | Bile Breath, Freezing Breath, Plague Breath | Optional on-hit status |
 | Line | New | Bandage Lash, Magma Fissure, Tidal Wave | Static, per-target and moving-wall variants |
-| Charge | New | Rampage Charge, Feeding Frenzy, Dive Bomb | Moves the boss through a Step; repeat count |
+| Charge | Built | Gator Lunge, Antler Rampage, Feeding Frenzy, Dive Bomb | Moves the boss through a Step; Dashes repeats it, re-aimed |
 | Ring | New | Frost Nova, Radiation Pulse | An expanding band; hits as it passes |
 | Arc | New | Tail Swipe, Titan Swipe | A wedge at any angle around the boss |
-| Force | New | Sandstorm Vortex, Primal Roar, Wing Gust | Pushes or pulls players over time (KnockbackService or a client-side force) |
+| Force | New | Primal Roar, Wing Gust | Pushes or pulls players over time (KnockbackService or a client-side force) |
 | Hazard | New | Sludge Trail | Lingering areas that hurt over time |
 | Burrow | New | Burrow Ambush | The boss can't be hit while under (HittableAt) |
 | Beam | New | Necro Beam | Rotating line, checked every tick |

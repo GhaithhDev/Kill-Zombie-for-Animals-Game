@@ -8,8 +8,11 @@
 
 	On a hit it shows the hurt feedback at once (HurtController, through
 	CombatConfig.HURT.PREDICTED_ATTRIBUTE), throws the character
-	(LocalKnockback, the attack's Knockback, once per attack) and tells the
-	server (Combat.HazardHit), which deals the damage.
+	(LocalKnockback, the attack's Knockback, once per attack; pulled toward
+	the hazard's KnockFrom when the Knockback has Pull) and tells the
+	server (Combat.HazardHit), which deals the damage. The hit is kept in
+	the attack's State.JudgeHits, so its kind can show it (Lash wraps the
+	player it caught).
 
 	A jump-to-dodge hazard ("Airborne") counts a player who left the ground
 	up to AIR_BEFORE seconds before it reached them as clear, and waits
@@ -37,6 +40,51 @@ local airAt = -math.huge
 -- The render clock at the last check, per context.
 local lastClock: { [any]: number } = {}
 
+-- The Player attributes the server sets: the party and the area a player
+-- is fighting in (PartyService, AreaPresence).
+local PARTY_ATTRIBUTE = "PartyId"
+local AREA_ATTRIBUTE = "CombatArea"
+
+-- How far along a capped hazard a player at `position` is: the lowest is
+-- caught first (the hazard's ClaimOrder, else the distance from its middle).
+local function claimOrder(hazard, position: Vector3, clock: number): number
+	if hazard.ClaimOrder then
+		return hazard.ClaimOrder(position)
+	end
+	return ((position - Hazards.CenterAt(hazard, clock)) * Vector3.new(1, 0, 1)).Magnitude
+end
+
+-- Whether a hazard with a Victims cap is already taken by others: the
+-- server named someone else, or as many party members fighting in the same
+-- area are inside it now and ahead of the local player. Each client judges
+-- only itself, so without this a second player in a bandage's line would
+-- be pulled on their own screen though the server catches only the first.
+local function claimedByOthers(attack, hazard, root: BasePart, clock: number): boolean
+	local localPlayer = Players.LocalPlayer
+	local named = attack.State.CaughtUserId
+	if named and named ~= localPlayer.UserId then
+		return true
+	end
+	local mine = claimOrder(hazard, root.Position, clock)
+	local party, area = localPlayer:GetAttribute(PARTY_ATTRIBUTE), localPlayer:GetAttribute(AREA_ATTRIBUTE)
+	local ahead = 0
+	for _, player in Players:GetPlayers() do
+		if player == localPlayer or player:GetAttribute(PARTY_ATTRIBUTE) ~= party or player:GetAttribute(AREA_ATTRIBUTE) ~= area then
+			continue
+		end
+		local character = player.Character
+		local other = character and character:FindFirstChild("HumanoidRootPart")
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if other and other:IsA("BasePart") and humanoid and humanoid.Health > 0
+			and Hazards.Test(hazard, other.Position, clock, clock, 0, false)
+			and claimOrder(hazard, other.Position, clock) < mine
+		then
+			ahead += 1
+		end
+	end
+	return ahead >= hazard.Victims
+end
+
 local function report(enemy, attack, index: number)
 	Net:RemoteEvent(RemoteConfig.Combat.HazardHit.Name):FireServer(enemy.EncounterId, enemy.Id, attack.StartAt, index)
 end
@@ -45,11 +93,21 @@ local function hit(enemy, attack, hazard, index: number, root: BasePart, clock: 
 	local state = attack.State
 	state.JudgeHits[Hazards.KeyOf(hazard, index)] = clock
 	report(enemy, attack, index)
-	Players.LocalPlayer:SetAttribute(CombatConfig.HURT.PREDICTED_ATTRIBUTE, os.clock())
+	-- A push for no damage (the Fossil Warden's roar) throws without the hurt flash.
+	if (hazard.Damage or 0) > 0 then
+		Players.LocalPlayer:SetAttribute(CombatConfig.HURT.PREDICTED_ATTRIBUTE, os.clock())
+	end
 	local knockback = attack.Config.Knockback
-	if knockback and not state.JudgeKnocked then
-		state.JudgeKnocked = true
-		LocalKnockback.Apply(Hazards.KnockFrom(hazard, root.Position, clock), knockback.Force, knockback.Up, knockback.Stun)
+	state.JudgeKnocked = state.JudgeKnocked or {}
+	local knockKey = Hazards.KnockKeyOf(hazard)
+	if knockback and Hazards.Throws(hazard) and not state.JudgeKnocked[knockKey] then
+		state.JudgeKnocked[knockKey] = true
+		local from = Hazards.KnockFrom(hazard, root.Position, clock)
+		if knockback.Pull then
+			LocalKnockback.Pull(from, knockback.Force, knockback.StopShort, knockback.Stun)
+		else
+			LocalKnockback.Apply(from, knockback.Force, knockback.Up, knockback.Stun)
+		end
 	end
 end
 
@@ -60,8 +118,45 @@ local function follower(enemy): (number) -> Vector3
 	end
 end
 
--- Tests the local player against every attack of `context`'s enemies, up to
--- render time `clock`.
+-- The local player (its `root`) against one attack's hazards, between render
+-- times `previous` and `clock`. `now` is os.clock(); `airborne` whether they
+-- left the ground within AIR_BEFORE.
+local function judgeAttack(enemy, attack, root: BasePart, previous: number, clock: number, now: number, airborne: boolean)
+	local state = attack.State
+	state.JudgeHits = state.JudgeHits or {}
+	state.JudgePending = state.JudgePending or {}
+	for index, hazard in attack.Kind.Hazards(attack, follower(enemy)) do
+		local key = Hazards.KeyOf(hazard, index)
+		local pending = state.JudgePending[key]
+		if pending then
+			-- Waiting to see if they jump it after all.
+			if airAt >= pending.Start then
+				state.JudgePending[key] = nil
+			elseif now >= pending.Deadline then
+				state.JudgePending[key] = nil
+				hit(enemy, attack, hazard, index, root, clock)
+			end
+			continue
+		end
+		if not Hazards.CanHit(hazard, state.JudgeHits[key], clock) then
+			continue
+		end
+		if Hazards.Test(hazard, root.Position, previous, clock, 0, airborne) then
+			if hazard.Victims and claimedByOthers(attack, hazard, root, clock) then
+				continue
+			end
+			if hazard.Dodge == "Airborne" then
+				state.JudgePending[key] = { Start = now, Deadline = now + SETTINGS.AIR_AFTER }
+			else
+				hit(enemy, attack, hazard, index, root, clock)
+			end
+		end
+	end
+end
+
+-- Tests the local player against every attack of `context`'s enemies that
+-- can still hit (the one being drawn, and any running on or lingering:
+-- Hazards.AttacksOf), up to render time `clock`.
 function LocalJudge.Step(context, clock: number)
 	local previous = lastClock[context] or clock
 	lastClock[context] = clock
@@ -78,35 +173,12 @@ function LocalJudge.Step(context, clock: number)
 	local airborne = now - airAt <= SETTINGS.AIR_BEFORE
 
 	for _, enemy in context.Enemies do
-		local attack = enemy.Alive and enemy.Attack
-		if not attack or not attack.Kind.Hazards then
+		if not enemy.Alive then
 			continue
 		end
-		local state = attack.State
-		state.JudgeHits = state.JudgeHits or {}
-		state.JudgePending = state.JudgePending or {}
-		for index, hazard in attack.Kind.Hazards(attack, follower(enemy)) do
-			local key = Hazards.KeyOf(hazard, index)
-			local pending = state.JudgePending[key]
-			if pending then
-				-- Waiting to see if they jump it after all.
-				if airAt >= pending.Start then
-					state.JudgePending[key] = nil
-				elseif now >= pending.Deadline then
-					state.JudgePending[key] = nil
-					hit(enemy, attack, hazard, index, root, clock)
-				end
-				continue
-			end
-			if not Hazards.CanHit(hazard, state.JudgeHits[key], clock) then
-				continue
-			end
-			if Hazards.Test(hazard, root.Position, previous, clock, 0, airborne) then
-				if hazard.Dodge == "Airborne" then
-					state.JudgePending[key] = { Start = now, Deadline = now + SETTINGS.AIR_AFTER }
-				else
-					hit(enemy, attack, hazard, index, root, clock)
-				end
+		for _, attack in Hazards.AttacksOf(enemy) do
+			if attack.Kind.Hazards then
+				judgeAttack(enemy, attack, root, previous, clock, now, airborne)
 			end
 		end
 	end

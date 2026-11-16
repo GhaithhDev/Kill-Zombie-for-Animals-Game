@@ -87,6 +87,12 @@ CombatConfig.HAZARDS = {
 	INSTANT = 0.12,
 	-- Most reports one player can send a second; more are dropped.
 	MAX_REPORTS_PER_SECOND = 20,
+	-- A pull (a Knockback with Pull, LocalKnockback.Pull): the shortest it
+	-- takes in seconds, so one from close by still reads, and how hard the
+	-- character is held upright meanwhile (an AlignOrientation's
+	-- Responsiveness, higher is stiffer).
+	MIN_PULL_TIME = 0.08,
+	PULL_UPRIGHT_RESPONSIVENESS = 60,
 }
 
 -- Guns (FireModes/Projectile). Every shot is a projectile per pellet that
@@ -196,6 +202,57 @@ CombatConfig.FREEZE = {
 -- send (HIT_FLUSH_INTERVAL) and then crosses the network.
 CombatConfig.SHOT_HIT_GRACE = 1
 
+-- The ContextActionService action of the attack input (R2, and the Attack
+-- button on touch screens), which the auto-shoot button sits above.
+CombatConfig.ATTACK_ACTION = "WeaponAttack"
+
+-- Auto-shoot (AutoShoot, AutoShootButtonController): while on, the weapon
+-- fires by itself at the nearest enemy in range; while off, only on a press.
+-- Until the player picks with the HUD's ON/OFF button it follows the input
+-- they last used: on for touch and gamepads, off for keyboard and mouse.
+CombatConfig.AUTO_SHOOT = {
+	KEY = Enum.KeyCode.T, -- flips it on a keyboard
+	-- The button's text. {state} is ON_TEXT or OFF_TEXT. A keyboard and mouse
+	-- player also sees the key in front ({key}), since only they have it.
+	LABEL = "Auto Shoot: {state}",
+	KEY_LABEL = "[{key}]  Auto Shoot: {state}",
+	ON_TEXT = "ON",
+	OFF_TEXT = "OFF",
+	-- Width over height of the button: wider when the key is shown.
+	ASPECT = 3.4,
+	KEY_ASPECT = 4.4,
+	-- On a touch screen the button sits over the Attack button: this many of
+	-- its widths wide, and this many pixels above its top.
+	TOUCH_WIDTH = 2.4,
+	TOUCH_GAP = 12,
+	-- Seconds between looks for the Attack button while it doesn't exist yet.
+	TOUCH_RETRY = 0.5,
+}
+
+-- The spinning reticle on the enemy auto-attack is locked on to, shown while
+-- auto-shoot is on (TargetReticleController; Assets.BillBoards.TargetReticle).
+CombatConfig.TARGET_RETICLE = {
+	-- Its width in studs: this many times the enemy's own width (its model's
+	-- bounding box), at least MIN_SIZE.
+	SIZE_SCALE = 1.3,
+	MIN_SIZE = 4,
+	SPIN_SPEED = 120, -- degrees per second
+	-- It breathes: up to PULSE_SIZE bigger (a share of its size), PULSE_SPEED
+	-- times a second, and pops in from POP_FROM of its size over POP_TIME
+	-- seconds when it moves to a new target.
+	PULSE_SIZE = 0.08,
+	PULSE_SPEED = 1.5,
+	POP_FROM = 1.6,
+	POP_TIME = 0.18,
+}
+
+-- The mouse cursor while aiming a gun by hand: auto-shoot off, a gun (not a
+-- melee weapon) in hand, on a keyboard and mouse (AimCursorController).
+CombatConfig.AIM_CURSOR = {
+	-- Roblox's own crosshair (the shift-lock one); any decal id works here.
+	IMAGE = "rbxasset://textures/MouseLockedCursor.png",
+}
+
 -- A tap on the screen (touch) aims a gun at that point and holds its trigger
 -- for this long, so a tap fires a shot.
 CombatConfig.TAP_FIRE_TIME = 0.15
@@ -208,5 +265,33 @@ CombatConfig.SPIN_DOWN_DELAY = 0
 -- Identity holds it the way a Tool is held: weapon models are built with the
 -- blade along the Handle's +Y, which the grip attachment points forward.
 CombatConfig.DEFAULT_GRIP = CFrame.identity
+
+-- First person: zooming all the way in. The arms and the weapon stay visible
+-- and tilt with the camera (FirstPersonView); the camera turns the character,
+-- and every press of a gun aims at the crosshair (WeaponController).
+CombatConfig.FIRST_PERSON = {
+	-- The camera counts as first person within this many studs of the head.
+	-- Roblox's closest zoom is 0.5.
+	MAX_CAMERA_DISTANCE = 1,
+	-- Character parts shown again in first person (R15 names, then R6's).
+	VISIBLE_PARTS = {
+		"RightUpperArm",
+		"RightLowerArm",
+		"RightHand",
+		"LeftUpperArm",
+		"LeftLowerArm",
+		"LeftHand",
+		"Right Arm",
+		"Left Arm",
+	},
+	-- Shoulder joints (Motor6Ds or AnimationConstraints) turned with the
+	-- camera's up/down look, so the weapon points where the player looks (R15
+	-- names, then R6's).
+	PITCH_JOINTS = { "RightShoulder", "LeftShoulder", "Right Shoulder", "Left Shoulder" },
+	-- The arms follow the look no further than this many degrees up or down.
+	MAX_PITCH = 70,
+	-- How quickly the arms catch up with the camera (per second; higher is snappier).
+	PITCH_RATE = 18,
+}
 
 return CombatConfig

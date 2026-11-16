@@ -24,8 +24,8 @@ PainPointOffersConfig.GLOBAL_COOLDOWN = 2
 -- opened a cage knows what a pack buys.
 --
 -- Unlike a per-session timer this follows the player, so hopping servers doesn't
--- hand them another quiet window. "GreenFields" (the first area) turns the gate
+-- hand them another quiet window. "GreenFields_1" (the first stage) turns the gate
 -- off, which is also how to test every offer without waiting.
-PainPointOffersConfig.MIN_AREA = "WetLands"
+PainPointOffersConfig.MIN_AREA = "WetLands_1"
 
 return PainPointOffersConfig

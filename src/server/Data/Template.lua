@@ -23,6 +23,10 @@ local Template = {
 	-- before it (AreasConfig.Order). The first area is always open.
 	UnlockedAreas = {},
 
+	-- [key] = value for every setting the player has changed
+	-- (SettingsConfig.Items); the rest are their defaults.
+	Settings = {},
+
 	-- [weaponId] = true for every weapon bought on the ladder
 	-- (WeaponsConfig.Order); the first one is everyone's without being listed.
 	-- EquippedWeapon is the one in hand ("" = the first).

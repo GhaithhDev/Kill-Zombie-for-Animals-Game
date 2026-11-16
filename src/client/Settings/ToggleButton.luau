@@ -8,25 +8,30 @@ local STROKE_DISABLED_COLOR = Color3.fromRGB(177, 33, 11)
 local SoundService = game:GetService("SoundService")
 
 --//Controllers
+local RaisedButton = require(script.Parent.Parent.UI.RaisedButton)
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
 
 local ToggleButton = {}
 ToggleButton.__index = ToggleButton
 
 function ToggleButton:ApplyVisuals()
-	local main = self.button:FindFirstChild("Main")
-	if main then
+	if self.button:FindFirstChild("Main") then
 		-- Raised button: green ON is its Ready look, red OFF its NotReady one.
-		main.ReadyColor.Enabled = self.isToggled
-		main.NotReadyColor.Enabled = not self.isToggled
-		self.button.ReadyShade.Visible = self.isToggled
-		self.button.NotReadyShade.Visible = not self.isToggled
-		main.TextLabel.Text = self.isToggled and "ON" or "OFF"
+		RaisedButton.SetReady(self.button, self.isToggled)
+		RaisedButton.SetText(self.button, self:LabelText())
 		return
 	end
 	self.button.BackgroundColor3 = self.isToggled and BUTTON_ENABLED_COLOR or BUTTON_DISABLED_COLOR
 	self.button.Parent.Stroke.Color = self.isToggled and STROKE_ENABLED_COLOR or STROKE_DISABLED_COLOR
-	self.button.TextLabel.Text = self.isToggled and "ON" or "OFF"
+	self.button.TextLabel.Text = self:LabelText()
+end
+
+-- "ON" / "OFF", or what the caller's labelFor says.
+function ToggleButton:LabelText(): string
+	if self.labelFor then
+		return self.labelFor(self.isToggled)
+	end
+	return if self.isToggled then "ON" else "OFF"
 end
 
 function ToggleButton:OnToggle()
@@ -39,11 +44,21 @@ function ToggleButton:OnToggle()
 	end
 end
 
-function ToggleButton.new(button: TextButton, onToggle: ((boolean) -> ())?, initialState: boolean?)
+-- Shows a state set from elsewhere (a saved setting arriving), without
+-- calling onToggle.
+function ToggleButton:Set(isToggled: boolean)
+	self.isToggled = isToggled
+	self:ApplyVisuals()
+end
+
+-- `labelFor` (optional) gives the button's text for a state, instead of
+-- "ON" / "OFF"; call Set to redraw it after what it reads changes.
+function ToggleButton.new(button: TextButton, onToggle: ((boolean) -> ())?, initialState: boolean?, labelFor: ((boolean) -> string)?)
 	local self = {}
 
 	self.button = button
 	self.onToggle = onToggle
+	self.labelFor = labelFor
 	self.isToggled = initialState or false
 	setmetatable(self, ToggleButton)
 

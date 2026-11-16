@@ -10,15 +10,15 @@
 	  inside        standing in it, or stepped out less than PRESENCE_GRACE
 	                seconds ago (dying counts as stepping out)
 
-	"Inside" is what keeps a fight alive, scales its enemies' health and earns
-	its reward, so walking along the border doesn't flicker any of them.
+	"Inside" is what scales a fight's enemies' health and earns its reward, so
+	walking along the border doesn't flicker either.
 
 	The player's CombatArea attribute holds the area they're standing in, or
 	else the one they most recently stepped out of while it still counts, for
 	the HUD.
 
-	An area the player hasn't unlocked (AreaUnlockService) never counts as
-	stood in, even if they get past its wall.
+	An area that's locked for the player on this run (AreaUnlockService) never
+	counts as stood in, even if they get past its wall.
 ]]
 
 --//Services
@@ -153,17 +153,6 @@ end
 function AreaPresence.IsStandingIn(player: Player, areaName: string): boolean
 	local state = states[player]
 	return state ~= nil and state.Standing == areaName
-end
-
--- Seconds until a player who stepped out of the area stops counting as
--- inside it. nil while they stand in it, or once they no longer count.
-function AreaPresence.GetGraceLeft(player: Player, areaName: string): number?
-	local state = states[player]
-	local steppedOutAt = state and state.SteppedOutAt[areaName]
-	if not steppedOutAt then
-		return nil
-	end
-	return EncounterConfig.PRESENCE_GRACE - (os.clock() - steppedOutAt)
 end
 
 function AreaPresence.GetStandingArea(player: Player): string?

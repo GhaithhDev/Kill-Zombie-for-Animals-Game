@@ -17,6 +17,7 @@ local Workspace = game:GetService("Workspace")
 --//Packages
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
+local SoundUtils = require(ReplicatedStorage.Shared.Packages.SoundUtils)
 
 local JuiceDirector = {}
 
@@ -173,8 +174,9 @@ end
 ------------------------------------------------------------------------
 
 -- What SoundController.PlayLocalSound takes: a sound under SoundService.SFX
--- by name or "Folder/Name" path, or { Path = ..., StartAt = seconds }.
-export type SoundSpec = string | { Path: string, StartAt: number? }
+-- by name or "Folder/Name" path, or { Path = ..., StartAt = seconds,
+-- Duration = seconds, FadeOut = seconds } (Duration cuts a long sound short).
+export type SoundSpec = string | { Path: string, StartAt: number?, Duration: number?, FadeOut: number? }
 
 -- Supplied by the client (SoundController.PlayLocalSound), so sounds go
 -- through the same player the SFX volume setting applies to without this
@@ -207,6 +209,13 @@ function JuiceDirector.PlaySound(spec: SoundSpec | { SoundSpec }, pitchVariation
 		playing.PlaybackSpeed *= 1 + (math.random() * 2 - 1) * pitchVariation
 	end
 	return playing
+end
+
+-- Stops a sound PlaySound returned, fading it out over `fade` seconds, and
+-- destroys it: what an effect does with its looped or long sound when the
+-- effect is over. Safe with nil.
+function JuiceDirector.StopSound(sound: Sound?, fade: number)
+	SoundUtils.FadeOut(sound, fade)
 end
 
 ------------------------------------------------------------------------

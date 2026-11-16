@@ -75,7 +75,10 @@ end
 
 function PlotUpgradeService.Start()
 	Net:Connect(RemoteConfig.Base.RequestUpgrade.Name, OnRequestUpgrade)
-	AffordabilityService.Register("BaseUpgrade", "You can now upgrade your base!", GetNextUpgrade)
+	AffordabilityService.Register("BaseUpgrade", function(player)
+		local id, cost = GetNextUpgrade(player)
+		return if id and cost then { { Id = id, Cost = cost } } else {}
+	end)
 end
 
 return PlotUpgradeService

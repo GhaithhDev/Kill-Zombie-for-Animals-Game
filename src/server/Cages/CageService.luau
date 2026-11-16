@@ -15,9 +15,11 @@
 	CagesConfig.GetOpenTime(animal) later (rarer animals build up longer), as
 	the client's animation brings it to the player.
 
-	Cages are never lost: a new clear, or joining with cages still saved (they
-	left before the animal arrived), grants the picked one, or a random one if
-	they never picked.
+	Cages are never lost: a new clear, the run ending (the whole party back in
+	the safe zone, AreaRunService.Reset) with them still unopened, or joining
+	with cages still saved (they left before the animal arrived), grants the
+	picked one, or a random one if they never picked, with a toast. When the
+	run ends, the client is told to take its cages down (Cages.Removed).
 ]]
 
 --//Services
@@ -28,6 +30,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 --//Configs
 local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
+local AreasConfig = require(ReplicatedStorage.Shared.Configs.AreasConfig)
 local CagesConfig = require(ReplicatedStorage.Shared.Configs.CagesConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
@@ -44,6 +47,7 @@ local DataManager = require(ServerScriptService.Server.Data.Manager)
 -- Taken from Start's Services, like AreaUnlockService does.
 local AnimalsService
 local InventoryService
+local PartyService
 
 local PENDING_KEY = "PendingCages"
 
@@ -93,9 +97,13 @@ local function drop(player: Player, areaName: string)
 	end
 	openForThem(player)
 
+	-- Stages roll from their biome's animals; the last stage's cages are luckier.
+	local stage = AreasConfig.Items[areaName]
+	local biome = AreasConfig.BiomeOf(areaName)
+	local rareOdds = stage and stage.CageRareOdds
 	local cages = {}
 	for i = 1, CagesConfig.CAGE_COUNT do
-		local animal = AnimalsConfig.RollAnimal(areaName)
+		local animal = AnimalsConfig.RollAnimal(biome, rareOdds)
 		if not animal then
 			warn(`CageService: area "{areaName}" has no animals in AnimalsConfig, so it drops no cages`)
 			return
@@ -124,6 +132,19 @@ local function drop(player: Player, areaName: string)
 	Net:RemoteEvent(RemoteConfig.Cages.Dropped.Name):FireClient(player, pending.Id, shown, spot)
 end
 
+-- The run is over: whatever a member left unopened is opened for them, and
+-- their client takes those cages down. A cage they already picked finishes on
+-- its own (finishPick), so its reveal isn't cut short.
+local function onRunReset(partyId: number)
+	for _, member in PartyService.GetMembers(partyId) do
+		local pending = getPending(member)
+		if pending and not pending.Picked then
+			openForThem(member)
+			Net:RemoteEvent(RemoteConfig.Cages.Removed.Name):FireClient(member, pending.Id)
+		end
+	end
+end
+
 local function onPick(player: Player, id: any, index: any)
 	if typeof(id) ~= "string" or typeof(index) ~= "number" then
 		return
@@ -140,6 +161,9 @@ end
 function CageService.Start(Services)
 	AnimalsService = Services.AnimalsService
 	InventoryService = Services.InventoryService
+	PartyService = Services.PartyService
+
+	Services.AreaRunService.Reset:Connect(onRunReset)
 
 	Services.EncounterService.Cleared:Connect(function(areaName: string, players: { Player })
 		for _, player in players do
