@@ -8,11 +8,37 @@ EncounterConfig.PRESENCE_GRACE = 3
 -- How often the server checks which area each player is standing in, and
 -- whether a party is all back in the safe zone (AreaRunService).
 EncounterConfig.PRESENCE_INTERVAL = 0.2
+-- Hits only count from players standing in the fight's area, as enemies only
+-- attack players standing in it. The server measures where it sees the
+-- shooter, which trails their own screen, so it allows this many studs
+-- outside the box (someone shooting as they step in isn't refused).
+EncounterConfig.ATTACKER_AREA_TOLERANCE = 6
+-- With nobody inside, the enemies walk back to the middle of the area. Once
+-- none of them moved more than this many studs in a tick, the server stops
+-- sending their positions until something changes.
+EncounterConfig.REST_SETTLED_DISTANCE = 0.05
+-- At most this many regular (non-boss) enemies of a fight are in the middle
+-- of a special attack at once (any attack not marked Basic: a pounce, a
+-- grab, a howl...), so a crowd takes turns instead of flooding the screen
+-- with warnings. SOLO with one player inside, PER_EXTRA_MEMBER more for each
+-- further member inside. Basic attacks (the punch) never wait.
+-- Seconds after the last enemy's DeathAttack goes off (an exploder's blast)
+-- that the wave waits before it's over, so the blast's hits are settled
+-- (players' reports and the server's own check) before the fight ends.
+EncounterConfig.DEATH_ATTACK_CLEAR_WAIT = 0.6
+EncounterConfig.SPECIAL_ATTACK_LIMIT = {
+	SOLO = 2,
+	PER_EXTRA_MEMBER = 1,
+}
 
 -- Every party member inside the area past the first adds this much of an
 -- enemy's base health (0.5 = +50% each). Lower it to make parties more
 -- rewarding; 1 makes a party exactly as slow per player as playing alone.
 EncounterConfig.PARTY_HEALTH_PER_EXTRA_MEMBER = 0.5
+
+-- Studio only: the share of its health a boss drops to when the H test key
+-- is pressed (CombatDevController), below its phase 2.
+EncounterConfig.DEV_BOSS_HEALTH = 0.45
 
 -- The server moves every enemy this many times a second and sends their
 -- positions to the party.

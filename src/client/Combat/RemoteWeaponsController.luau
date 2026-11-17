@@ -32,6 +32,7 @@ local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 
 --//Combat
 local Combat = ReplicatedStorage.Shared.Combat
+local AttackConfig = require(Combat.AttackConfig)
 local WeaponInstance = require(Combat.WeaponInstance)
 
 local FireModes = {}
@@ -205,7 +206,11 @@ local function onShotFired(data: any)
 	if not weapon or weapon.Id ~= data.WeaponId then
 		return
 	end
-	local fireMode = FireModes[weapon.Config.FireMode]
+	-- A special attack's strike flies on its own config.
+	local config = if AttackConfig.HasStrike(data.WeaponId, data.Strike)
+		then AttackConfig.Of(data.WeaponId, data.Strike)
+		else weapon.Config
+	local fireMode = FireModes[config.FireMode]
 	if not fireMode.Replay then
 		return
 	end
@@ -223,7 +228,7 @@ local function onShotFired(data: any)
 	local landing = if typeof(data.Landing) == "Vector3" then data.Landing else nil
 	-- A Chain bolt's points (the server checked them).
 	local path = if typeof(data.Path) == "table" then data.Path else nil
-	fireMode.Replay(weapon.Config, origin, data.Direction.Unit, data.Seed, weapon, landing, path)
+	fireMode.Replay(config, origin, data.Direction.Unit, data.Seed, weapon, landing, path)
 	task.delay(CombatConfig.SWING_FOLLOW_THROUGH, function()
 		weapon.Events.SwingEnd:Fire(attack)
 	end)
@@ -240,6 +245,12 @@ local function onPlayerAdded(player: Player)
 	player:GetAttributeChangedSignal(IN_WORLD_BOSS_ATTRIBUTE):Connect(onChanged)
 	player:GetAttributeChangedSignal(PARTY_ID_ATTRIBUTE):Connect(onChanged)
 	refresh(player)
+end
+
+-- The WeaponInstance of a watched player's weapon, if they have one here
+-- (SpecialAttackController draws their specials from it).
+function RemoteWeaponsController.WeaponOf(player: Player): any?
+	return weapons[player]
 end
 
 function RemoteWeaponsController.Start()

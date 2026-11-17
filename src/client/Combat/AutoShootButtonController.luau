@@ -4,7 +4,8 @@
 	The HUD's auto-shoot button (AutoShoot): green "Auto Shoot: ON" while the
 	weapon fires by itself, red "Auto Shoot: OFF" while it waits for a press.
 	A keyboard and mouse player sees the key in front ("[T]  Auto Shoot: ON"),
-	since only they can press it; it's wider then. Clicking it, or the key,
+	since only they can press it. Its shape is always Studio's (its
+	UIAspectRatioConstraint); the text scales to fit. Clicking it, or the key,
 	flips it and saves the pick.
 
 	On a keyboard or gamepad it stays where it was placed in Studio, at the
@@ -27,6 +28,7 @@ local UserInputService = game:GetService("UserInputService")
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 
 --//Packages
+local InputDevice = require(ReplicatedStorage.Shared.Packages.InputDevice)
 local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 
@@ -37,27 +39,12 @@ local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local CONFIG = CombatConfig.AUTO_SHOOT
 
-type Device = "Keyboard" | "Touch" | "Gamepad"
+type Device = InputDevice.Device
 
 local AutoShootButtonController = {}
 
--- What the player is using, by an input type; nil for one that says nothing
--- about it (focus, text input).
-local function deviceOf(inputType: Enum.UserInputType): Device?
-	if inputType == Enum.UserInputType.Touch then
-		return "Touch"
-	elseif inputType.Name:find("^Gamepad") then
-		return "Gamepad"
-	elseif inputType == Enum.UserInputType.Keyboard or inputType.Name:find("^Mouse") then
-		return "Keyboard"
-	end
-	return nil
-end
-
-local function currentDevice(): Device
-	return deviceOf(UserInputService:GetLastInputType())
-		or (if UserInputService.KeyboardEnabled then "Keyboard" elseif UserInputService.TouchEnabled then "Touch" else "Gamepad")
-end
+local deviceOf = InputDevice.Of
+local currentDevice = InputDevice.Current
 
 local function labelFor(device: Device): (boolean) -> string
 	return function(on: boolean): string
@@ -83,7 +70,7 @@ local function followDevice(button: TextButton, toggle: any)
 		local origin = attack.AbsolutePosition - hud.AbsolutePosition
 		local width = attack.AbsoluteSize.X * CONFIG.TOUCH_WIDTH
 		button.AnchorPoint = Vector2.new(0.5, 1)
-		button.Size = UDim2.fromOffset(width, width / CONFIG.ASPECT)
+		button.Size = UDim2.fromOffset(width, width / (if aspect then aspect.AspectRatio else 1))
 		button.Position = UDim2.fromOffset(origin.X + attack.AbsoluteSize.X / 2, origin.Y - CONFIG.TOUCH_GAP)
 	end
 
@@ -92,9 +79,6 @@ local function followDevice(button: TextButton, toggle: any)
 		device = currentDevice()
 		toggle.labelFor = labelFor(device :: Device)
 		toggle:Set(AutoShoot.IsOn())
-		if aspect then
-			aspect.AspectRatio = if device == "Keyboard" then CONFIG.KEY_ASPECT else CONFIG.ASPECT
-		end
 		local attack = device == "Touch" and ContextActionService:GetButton(CombatConfig.ATTACK_ACTION)
 		if not attack then
 			button.Position, button.Size, button.AnchorPoint = studio.Position, studio.Size, studio.AnchorPoint

@@ -82,6 +82,11 @@ return {
 		ResolveTarget = { Name = "AdminResolveTarget", Type = "Function" }, -- (name) -> resolution
 		GetStatus = { Name = "AdminGetStatus", Type = "Function" }, -- () -> isAdmin
 		AdminAnnouncement = { Name = "AdminAnnouncement", Type = "Event" },
+		-- Client to server (areaName): the stage warp (StageWarpService), a
+		-- test tool honoured in Studio or for whitelisted admins only. Every
+		-- stage before areaName counts as cleared on the party's run and the
+		-- player is moved into its box. The outcome comes back as a toast.
+		WarpToStage = { Name = "AdminWarpToStage", Type = "Event" },
 	},
 
 	Combat = {
@@ -131,6 +136,15 @@ return {
 		-- it), e.g. where a thrown clump will land. startAt names the attack
 		-- (the EnemyAttack it belongs to).
 		EnemyAttackUpdate = { Name = "CombatEnemyAttackUpdate", Type = "Event" },
+		-- Server to party members (encounterId, enemyId, enemyType, attackName,
+		-- startAt, landsAt, plan): the enemy died and its DeathAttack
+		-- (EnemiesConfig) goes off where it fell: an exploder's blast, a
+		-- puddle. The enemy is already gone; draw and judge it on its own.
+		EnemyDeathAttack = { Name = "CombatEnemyDeathAttack", Type = "Event" },
+		-- Client to server (encounterId, enemyId, startAt): the local player
+		-- broke free of that attack's hold (a Grab, by mashing). Only about
+		-- yourself; the attack's kind (Release) checks you're the one held.
+		BreakFree = { Name = "CombatBreakFree", Type = "Event" },
 		-- Client to server (encounterId, enemyId, startAt, hazardIndex): one of
 		-- the attack that started at startAt's hazards hit this player, as their
 		-- own client judged it (Shared.Combat.Hazards). Only ever about yourself.
@@ -140,13 +154,32 @@ return {
 		-- hit of that attack the server applied itself (once per attack: skip
 		-- it if your client already threw you for it).
 		Knockback = { Name = "CombatKnockback", Type = "Event" },
+		-- Server to one player (fromX, fromZ, force, up, stun): throw your
+		-- character away from that point and stun it (KnockbackService: the
+		-- world boss and the older enemy attacks that hit on the server).
+		Thrown = { Name = "CombatThrown", Type = "Event" },
 		-- Server to party members (encounterId, enemyId, frozenUntil, weaponId):
 		-- the enemy froze (weaponId's Freeze) until server time frozenUntil,
 		-- and any attack it was in the middle of is called off. It thaws on its
 		-- own.
 		EnemyFrozen = { Name = "CombatEnemyFrozen", Type = "Event" },
+		-- Client to server (weaponId, show): the player used the special
+		-- attack of the weapon in hand (SpecialAttackService). `show` is what
+		-- teammates need to draw it ({ Point?, Direction?, Points?, Seed? }).
+		-- A record of Hits or Shot with Strike (a strike's name) is one of the
+		-- special's strikes.
+		Special = { Name = "CombatSpecial", Type = "Event" },
+		-- Server to the user's party, or the other world boss fighters
+		-- (userId, weaponId, show): someone used a special attack, to draw.
+		SpecialUsed = { Name = "CombatSpecialUsed", Type = "Event" },
+		-- Server to the user (weaponId): their special didn't count (cooldown,
+		-- weapon not ready); the client calls off what it started.
+		SpecialRefused = { Name = "CombatSpecialRefused", Type = "Event" },
 		-- Studio-only test command, client to server, no args.
 		CycleWeapon = { Name = "CombatCycleWeapon", Type = "Event" },
+		-- Client to server, no args, Studio only (CombatDevController's H):
+		-- the bosses in the player's party's fights drop below half health.
+		DevHurtBosses = { Name = "CombatDevHurtBosses", Type = "Event" },
 	},
 
 	Affordability = {
@@ -205,6 +238,19 @@ return {
 		Removed = { Name = "CagesRemoved", Type = "Event" },
 	},
 
+	Revive = {
+		-- Server to one player (endsAt, buttons): they died in an area and may
+		-- revive there, or take revenge, until server time endsAt
+		-- (RespawnService). buttons: { Revive?, Revenge? = "Paid" | "Free" },
+		-- the ones on offer. endsAt 0: the offer is over (they chose, or it
+		-- ran out), so the popup goes.
+		Offer = { Name = "ReviveOffer", Type = "Event" },
+		-- Client to server (choice: "Revive" | "Revenge" | "GiveUp"): the
+		-- dead player's answer. Revive and Revenge open the product's
+		-- purchase prompt; GiveUp respawns them at home now.
+		Choose = { Name = "ReviveChoose", Type = "Event" },
+	},
+
 	Areas = {
 		-- Server to client ({ { Area, CFrame, Size } }): the box of every area,
 		-- sent on join so walls can go up at once (AreaRunClient).
@@ -217,6 +263,9 @@ return {
 		-- Client to server (areaName): the player stepped on that cleared
 		-- area's Go Home pad and asks to be taken to the safe zone.
 		GoHome = { Name = "AreasGoHome", Type = "Event" },
+		-- Client to server, no args, Studio only (CombatDevController's U):
+		-- every stage before each boss counts as cleared on the player's run.
+		DevOpenBossFights = { Name = "AreasDevOpenBossFights", Type = "Event" },
 	},
 
 	WorldBoss = {

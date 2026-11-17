@@ -53,6 +53,19 @@
 	      needs (a temple pillar that fell and isn't rebuilt yet), sent with
 	      the enemy and replayed through Update before it's first drawn.
 
+	  KillsSelf = true               optional
+	      The enemy dies as its hit lands (an exploder going off), which
+	      sets off its DeathAttack like any other death.
+	  ForDeath = true                optional
+	      Made to be an enemy's DeathAttack: planned where it fell, the
+	      tick after it died, and drawn and judged with no enemy left
+	      (its Draw gets a stand-in with RenderPosition and GroundAt only,
+	      no Model). Only such a kind can be a DeathAttack.
+	  Release(enemy, attack, player, now) -> boolean   optional, server
+	      The player says they broke free of the attack's hold
+	      (Combat.BreakFree, a Grab); true if they were the one held and
+	      now aren't.
+
 	  `enemy` is EncounterService's enemy (Position, Config). `context` has
 	  Now, Targets ({ Player, Root } for every member standing in the area,
 	  alive) and Bounds (the area, for EnemyBrain.ClampToBounds).
@@ -110,8 +123,34 @@ end
 
 -- A broken attack would quietly never fire, so it stops the game from
 -- loading instead.
+-- A DeathAttack names one of the enemy's attacks, of a kind made for it,
+-- that nothing else picks.
+local function checkDeathAttack(enemyId: string, enemy: EnemiesConfig.Enemy)
+	local name = enemy.DeathAttack
+	local where = `EnemiesConfig.{enemyId}.DeathAttack`
+	local attack = name and enemy.Attacks and enemy.Attacks[name]
+	if name == nil then
+		for attackName, config in enemy.Attacks or {} do
+			if Kinds[config.Kind] and Kinds[config.Kind].KillsSelf then
+				error(`EnemiesConfig.{enemyId}.Attacks.{attackName}: a {config.Kind} attack kills its enemy, which needs a DeathAttack to go off`)
+			end
+		end
+		return
+	end
+	if not attack then
+		error(`{where}: "{tostring(name)}" isn't one of the enemy's Attacks`)
+	end
+	if not (Kinds[attack.Kind] and Kinds[attack.Kind].ForDeath) then
+		error(`{where}: its kind "{attack.Kind}" isn't made to go off on death (ForDeath)`)
+	end
+	if attack.Weight ~= 0 then
+		error(`{where}: its attack "{name}" needs Weight = 0, so only the death starts it`)
+	end
+end
+
 for enemyId, enemy in EnemiesConfig.Items do
 	checkPhases(enemyId, enemy)
+	checkDeathAttack(enemyId, enemy)
 	if enemy.AttackGap ~= nil and (typeof(enemy.AttackGap) ~= "number" or enemy.AttackGap < 0) then
 		error(`EnemiesConfig.{enemyId}: its AttackGap must be a number, at least 0`)
 	end
@@ -135,8 +174,17 @@ for enemyId, enemy in EnemiesConfig.Items do
 				error(`{where}: an attack with Ticks needs a TickInterval above 0`)
 			end
 		end
+		if kind.ForDeath and enemy.DeathAttack ~= name then
+			error(`{where}: a {config.Kind} attack only goes off on death; name it as the enemy's DeathAttack`)
+		end
 		if not kind.Hits and not kind.Hazards then
 			error(`{where}: its kind "{config.Kind}" has neither Hits nor Hazards`)
+		end
+		for _, field in { "FromPhase", "UntilPhase" } do
+			local value = config[field]
+			if value ~= nil and (typeof(value) ~= "number" or value < 1 or value % 1 ~= 0 or value > #(enemy.Phases or {})) then
+				error(`{where}: its {field} must be a whole number from 1 to its enemy's number of Phases`)
+			end
 		end
 		if kind.Validate then
 			kind.Validate(config, where)

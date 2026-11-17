@@ -39,6 +39,8 @@ local cameraBound = false
 -- The camera push (Push): studs forward, and when it eases in, holds and
 -- eases out.
 local push = { Studs = 0, Start = 0, In = 0, Hold = 0, Out = 0 }
+-- Studs the camera was pushed forward this frame (AppliedPush).
+local appliedPush = 0
 
 local function pushAmount(now: number): number
 	local elapsed = now - push.Start
@@ -65,6 +67,7 @@ local function updateCamera(dt: number)
 		return
 	end
 	local forward = pushAmount(os.clock())
+	appliedPush = forward
 	if forward ~= 0 then
 		camera.CFrame += camera.CFrame.LookVector * forward
 	end
@@ -106,6 +109,13 @@ function JuiceDirector.Push(studs: number, inTime: number, holdTime: number, out
 	push.In = math.max(inTime, 0.001)
 	push.Hold = holdTime
 	push.Out = math.max(outTime, 0.001)
+end
+
+-- Studs this frame's push moved the camera along its look direction, for
+-- code that measures the camera after it (FirstPersonView, bound later in
+-- the render step) and wants where the camera scripts put it.
+function JuiceDirector.AppliedPush(): number
+	return appliedPush
 end
 
 ------------------------------------------------------------------------

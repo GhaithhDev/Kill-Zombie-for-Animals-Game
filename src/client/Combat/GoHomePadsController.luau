@@ -48,12 +48,19 @@ local localPlayer = Players.LocalPlayer
 type Pad = {
 	Area: string,
 	Model: Model,
-	-- Where it rests: on the area's floor, at its far end.
+	-- Its spot on the area box's floor, and where it rests: that spot raised
+	-- or lowered onto the map's surface, once the map there has streamed in
+	-- (Grounded).
+	FloorSpot: CFrame,
 	Rest: CFrame,
+	Grounded: boolean,
 	Radius: number,
 	-- os.clock() when it starts rising and when it's up; it can't be used before.
 	AppearAt: number,
 	ReadyAt: number,
+	-- A trip from it was refused while the player stood on it: it won't try
+	-- again until they've stepped off.
+	Resting: boolean,
 }
 
 local GoHomePadsController = {}
@@ -122,6 +129,12 @@ local function goHome(pad: Pad)
 		task.wait()
 	end
 
+	-- Still on the pad: the server refused (nowhere to send them, or they
+	-- were knocked off during the fade). The pad rests until they step off,
+	-- or standing there would fade the screen again and again.
+	if not hasLeft(pad) then
+		pad.Resting = true
+	end
 	MovementLock.Unlock(LOCK_KEY)
 	if frame then
 		fade(frame, 1, GO_HOME.FADE_IN_TIME)
@@ -137,28 +150,38 @@ end
 -- The box's floor spot raised (or lowered) to the map's surface under it, so
 -- the pad sits on the ground or on a floor decoration rather than in it. The
 -- map may not have streamed in there yet; then the box's floor stands in.
-local function onGround(spot: CFrame): CFrame
+-- Also says whether ground was found, so a pad placed before the map there
+-- streamed in tries again once the player is near (step).
+local function onGround(spot: CFrame): (CFrame, boolean)
+	local map = Workspace:FindFirstChild("Map")
+	if not map then
+		return spot, false
+	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { Workspace:FindFirstChild("Map") :: Instance }
+	params.FilterDescendantsInstances = { map }
 	local from = spot.Position + Vector3.new(0, GO_HOME.GROUND_PROBE_UP, 0)
 	local hit = Workspace:Raycast(from, Vector3.new(0, -(GO_HOME.GROUND_PROBE_UP + GO_HOME.GROUND_PROBE_DOWN), 0), params)
-	return if hit then spot + Vector3.new(0, hit.Position.Y - spot.Y, 0) else spot
+	return if hit then spot + Vector3.new(0, hit.Position.Y - spot.Y, 0) else spot, hit ~= nil
 end
 
 local function build(template: Model, box: AreaRunClient.Box, delay: number): Pad
 	local model = template:Clone()
 	model.Name = `GoHomePad_{box.Area}`
-	local rest = onGround(AreasConfig.GoHomePadCFrame(box.Area, box.CFrame, box.Size))
+	local floorSpot = AreasConfig.GoHomePadCFrame(box.Area, box.CFrame, box.Size)
+	local rest, grounded = onGround(floorSpot)
 	local primary = model.PrimaryPart
 	local now = os.clock()
 	local pad: Pad = {
 		Area = box.Area,
 		Model = model,
+		FloorSpot = floorSpot,
 		Rest = rest,
+		Grounded = grounded,
 		Radius = if primary then math.max(primary.Size.X, primary.Size.Z) / 2 else 4,
 		AppearAt = now + delay,
 		ReadyAt = now + delay + GO_HOME.APPEAR_TIME,
+		Resting = false,
 	}
 	-- Parented as it starts rising (step), so it doesn't sit there at full size.
 	if delay > 0 then
@@ -200,9 +223,19 @@ end
 local function step()
 	local now = os.clock()
 	local root = livingRoot()
+	local camera = Workspace.CurrentCamera
 	for _, pad in pads do
 		if now < pad.AppearAt then
 			continue
+		end
+		-- Far away: left where it is, unless it has never been shown.
+		local far = camera ~= nil
+			and (camera.CFrame.Position - pad.Rest.Position).Magnitude > GO_HOME.DRAW_DISTANCE
+		if far and pad.Model.Parent ~= nil then
+			continue
+		end
+		if not far and not pad.Grounded then
+			pad.Rest, pad.Grounded = onGround(pad.FloorSpot)
 		end
 		local grown = math.clamp((now - pad.AppearAt) / GO_HOME.APPEAR_TIME, 0, 1)
 		local scale = TweenService:GetValue(grown, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -223,7 +256,9 @@ local function step()
 		local onPad = (offset * FLAT).Magnitude <= pad.Radius + GO_HOME.TRIGGER_MARGIN
 			and offset.Y >= 0
 			and offset.Y <= GO_HOME.TRIGGER_HEIGHT
-		if onPad then
+		if not onPad then
+			pad.Resting = false
+		elseif not pad.Resting then
 			task.spawn(goHome, pad)
 		end
 	end

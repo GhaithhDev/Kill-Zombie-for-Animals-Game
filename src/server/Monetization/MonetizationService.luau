@@ -77,10 +77,11 @@ end
 -- prompt that never opened left the player's screen dimmed for the session.
 -- Every caller already screens out 0 placeholders; this is the backstop for
 -- any that read MonetizationConfig straight and for ids Roblox itself refuses.
-function MonetizationService.PromptPurchaseById(player: Player, productId: number)
+-- True if the prompt was asked for.
+function MonetizationService.PromptPurchaseById(player: Player, productId: number): boolean
 	if typeof(productId) ~= "number" or productId <= 0 then
 		warn(`MonetizationService: PromptPurchaseById called with an invalid ProductId ({tostring(productId)}) - ignoring`)
-		return
+		return false
 	end
 
 	local ok, err = pcall(function()
@@ -88,10 +89,11 @@ function MonetizationService.PromptPurchaseById(player: Player, productId: numbe
 	end)
 	if not ok then
 		warn(`MonetizationService: PromptProductPurchase failed for ProductId {productId} - {err}`)
-		return
+		return false
 	end
 
 	Net:RemoteEvent("ShowPurchaseLoading"):FireClient(player, productId)
+	return true
 end
 
 -- Registers a fulfillment callback for a raw Developer Product ID, called once

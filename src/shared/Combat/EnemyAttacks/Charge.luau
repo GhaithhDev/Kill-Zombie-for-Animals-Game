@@ -24,6 +24,14 @@
 	Running straight away doesn't help, the dash covers the strip; stepping
 	off it does. Its look is in EnemyAttacksConfig.Kinds.Charge.
 
+	With a TrailTime each charge leaves its line burning behind it (the
+	Thunder Colossus's Static Charge, Moldmaw's Fungal Charge): TrailWidth
+	wide, from the charge's start to the boss as it goes, hurting TrailDamage
+	every TrailRehit seconds without a throw until TrailTime after the
+	charge ends; three charges fence players in. Drawn as TrailAsset copies
+	(Shared.Assets.BossAttacks.<AssetFolder>) laid along the line as the boss
+	passes, fading at the end.
+
 	With animations set on the attack (WindupAnimation, ChargeAnimation
 	looped through each dash, SnapAnimation at the end, and TurnAnimation
 	between dashes; Common/AttackAnimations) it plays those instead of its
@@ -36,6 +44,7 @@ local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
 local AttackAnimations = require(script.Parent.Common.AttackAnimations)
+local AttackAssets = require(script.Parent.Common.AttackAssets)
 local Effects = require(script.Parent.Parent.Juice.Effects)
 local ease = require(script.Parent.Common.Ease)
 local EnemyBrain = require(script.Parent.Parent.EnemyBrain)
@@ -45,7 +54,9 @@ local Impact = require(script.Parent.Common.Impact)
 local Jaw = require(script.Parent.Common.Jaw)
 local JuiceDirector = require(script.Parent.Parent.Juice.JuiceDirector)
 local Lean = require(script.Parent.Common.Lean)
+local Spikes = require(script.Parent.Common.Spikes)
 local WindupGlow = require(script.Parent.Common.WindupGlow)
+local WorldFilter = require(script.Parent.Parent.WorldFilter)
 
 local FLAT = Vector3.new(1, 0, 1)
 
@@ -120,6 +131,14 @@ function Charge.Validate(config, where: string)
 	end
 	AttackAnimations.Check(config, { "WindupAnimation", "ChargeAnimation", "SnapAnimation" }, where, true)
 	AttackAnimations.Check(config, { "TurnAnimation" }, where)
+	if config.TrailTime ~= nil then
+		for _, field in { "TrailTime", "TrailWidth", "TrailDamage", "TrailRehit" } do
+			if typeof(config[field]) ~= "number" or config[field] <= 0 then
+				error(`{where}: a Charge with a TrailTime needs a {field}, above 0`)
+			end
+		end
+		AttackAssets.Check(config.AssetFolder, get(config, "TrailAsset"), where)
+	end
 end
 
 -- A charge from `from` toward `toward`, Overshoot past it, kept in the area.
@@ -247,6 +266,36 @@ function Charge.Hazards(attack)
 			KnockFrom = sideways(leg),
 		}
 	end
+	-- The burning trails, after the charges' own hazards so neither's
+	-- indexes move as legs arrive.
+	if config.TrailTime then
+		for index, leg in legsOf(attack) do
+			local from = dashStart(attack, index)
+			local start = Vector3.new(leg.X, 0, leg.Z)
+			local finish = Vector3.new(leg.EndX, 0, leg.EndZ)
+			local direction = finish - start
+			local full = math.max(direction.Magnitude, 0.01)
+			direction = if direction.Magnitude > 0.01 then direction.Unit else Vector3.zAxis
+			local function burnt(t: number): number
+				return math.max(full * math.clamp((t - from) / config.DashTime, 0, 1), 0.01)
+			end
+			hazards[dashesOf(config) + index] = {
+				Shape = "Box",
+				Center = function(t: number): Vector3
+					return start + direction * (burnt(t) / 2)
+				end,
+				Direction = direction,
+				Length = burnt,
+				Width = config.TrailWidth,
+				From = from,
+				To = dashEnd(attack, index) + config.TrailTime,
+				Damage = config.TrailDamage,
+				Rehit = config.TrailRehit,
+				Knock = false,
+				Group = `Trail{index}`,
+			}
+		end
+	end
 	return hazards
 end
 
@@ -319,6 +368,41 @@ local function drawStrips(enemy, attack, now: number)
 	end
 end
 
+-- With a TrailTime: TrailAsset copies laid end to end along each charge as
+-- the boss passes, each burning until TrailTime after its charge ends, then
+-- sinking away. They outlive the attack.
+local function layTrail(enemy, attack, clock: number)
+	local config, state = attack.Config, attack.State
+	state.Laid = state.Laid or {}
+	local template = AttackAssets.Find(config.AssetFolder, get(config, "TrailAsset")) :: BasePart
+	local span = template.Size.X * get(config, "TrailScale")
+	for index, leg in legsOf(attack) do
+		local start = Vector3.new(leg.X, 0, leg.Z)
+		local offset = Vector3.new(leg.EndX, 0, leg.EndZ) - start
+		local full = offset.Magnitude
+		if full < 0.01 then
+			continue
+		end
+		local direction = offset.Unit
+		local reached = full * math.clamp((clock - dashStart(attack, index)) / config.DashTime, 0, 1)
+		local laid = state.Laid[index] or 0
+		while (laid + 1) * span <= reached + span / 2 and laid * span < full do
+			laid += 1
+			local middle = start + direction * ((laid - 0.5) * span)
+			local part = AttackAssets.Clone(config.AssetFolder, get(config, "TrailAsset"))
+			part.Size *= get(config, "TrailScale")
+			local at = Vector3.new(middle.X, enemy:GroundAt(middle.X, middle.Z) + part.Size.Y / 2, middle.Z)
+			-- Its length (X) along the charge.
+			part.CFrame = CFrame.lookAt(at, at + direction:Cross(Vector3.yAxis))
+			part.Parent = WorldFilter.PropsFolder()
+			task.delay(math.max(dashEnd(attack, index) + config.TrailTime - clock, 0), function()
+				Spikes.Sink(config, part)
+			end)
+		end
+		state.Laid[index] = laid
+	end
+end
+
 -- What it's doing at `clock`: "Windup", "Dash" or "Turn" (with the charge's
 -- index; a Turn's is the charge it turns from), or "Done" after the last.
 local function phaseAt(attack, clock: number): (string, number)
@@ -374,6 +458,9 @@ function Charge.Draw(enemy, attack, clock: number, now: number): (CFrame?, boole
 	while state.Finished < #legsOf(attack) and clock >= dashEnd(attack, state.Finished + 1) do
 		state.Finished += 1
 		finishDash(enemy, config, state.Finished >= dashesOf(config))
+	end
+	if config.TrailTime then
+		layTrail(enemy, attack, clock)
 	end
 	if phase == "Dash" and clock - (state.TrailAt or 0) >= get(config, "TrailInterval") then
 		-- Dirt kicked up behind it.

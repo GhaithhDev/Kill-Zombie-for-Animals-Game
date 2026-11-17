@@ -50,6 +50,15 @@ export type Attack = {
 	-- Can't be hurt from the attack's start until it ends (Recovery
 	-- included): a phase's cutscene, when it can't fight back either.
 	Invulnerable: boolean?,
+	-- Only picked once this many of the enemy's Phases have started
+	-- (FromPhase = 1: from its phase 2 on), or only before (UntilPhase): a
+	-- harder version of an attack replacing the first.
+	FromPhase: number?,
+	UntilPhase: number?,
+	-- A regular enemy's everyday attack (the punch): it never waits for one
+	-- of the fight's special-attack turns (EncounterConfig.
+	-- SPECIAL_ATTACK_LIMIT). A boss ignores the limit either way.
+	Basic: boolean?,
 	-- Knocks the player down on a hit (KnockbackService): pushed away at Force,
 	-- thrown up at Up, unable to move for Stun seconds. With Pull (hazard
 	-- kinds only), pulled toward the hazard's KnockFrom at Force instead,
@@ -107,6 +116,10 @@ export type Enemy = {
 	-- In order: when its health first drops below each one's HealthBelow
 	-- share, it calls off what it's doing and starts that one's Attack.
 	Phases: { Phase }?,
+	-- One of its Attacks (Weight 0, a kind made for it: DeathBurst) that goes
+	-- off where it dies: a blast, a puddle. It plays out after the enemy is
+	-- gone, so killing it up close has a price. Not on a Revenge's wipe.
+	DeathAttack: string?,
 }
 
 export type Phase = {
@@ -136,11 +149,210 @@ local BOSS_WALK_ANIMATION_SPEED = 1.8
 -- distance, spacing and punch reach below are scaled with it by hand.
 local AREA_ZOMBIE_SCALE = 1.5
 
--- Every regular zombie walks and punches the same way, and every small one
--- lunges. Only health climbs from area to area: x2.5 each, a placeholder for
--- the balance pass.
-local function areaZombie(name: string, model: string, maxHealth: number): Enemy
+-- The special attacks regular zombies mix in (each biome's zombie takes a
+-- few, in EnemiesConfig.Items). Numbers are first guesses for the balance
+-- pass; damage is flat, like the punch. Their look is in
+-- EnemyAttacksConfig.Kinds.
+local Specials = {}
+
+-- Crouches, leaps at a player 12 to 35 studs away and lands on them; a red
+-- circle shows where (JumpSmash).
+function Specials.Pounce(): Attack
 	return {
+		Kind = "JumpSmash",
+		Damage = 10,
+		Radius = 6,
+		MinDistance = 12,
+		MaxDistance = 35,
+		-- A longer crouch than the boss's: the charge-up before the jump.
+		CrouchTime = 0.55,
+		CrouchDepth = 1,
+		JumpHeight = 12,
+		Windup = 1.2,
+		Recovery = 0.4,
+		Cooldown = 7,
+		Knockback = { Force = 40, Up = 30, Stun = 0.5 },
+	}
+end
+
+-- A red line shoots toward a player 8 to 30 studs away and it lunges down
+-- it, throwing whoever it passes sideways (Charge, one dash).
+function Specials.LineLunge(): Attack
+	return {
+		Kind = "Charge",
+		Damage = 12,
+		MinDistance = 8,
+		MaxDistance = 30,
+		Overshoot = 6,
+		HitWidth = 5,
+		Windup = 0.8,
+		DashTime = 0.35,
+		-- Only time the attack (its hit is a hazard through the dash).
+		Ticks = 4,
+		TickInterval = 0.1,
+		-- DashTime plus straightening up (SettleTime).
+		Recovery = 0.85,
+		Cooldown = 6,
+		Knockback = { Force = 50, Up = 25, Stun = 0.5 },
+		CrouchDepth = 0.6 * AREA_ZOMBIE_SCALE,
+	}
+end
+
+-- Grabs the nearest player within reach and holds them, squeezing, until
+-- they mash free (Grab).
+function Specials.Grab(): Attack
+	return {
+		Kind = "Grab",
+		Damage = 5,
+		-- Studs past its edge it reaches, and how wide.
+		Range = 9,
+		HitWidth = 4,
+		Windup = 0.7,
+		-- Held at most HoldTime after Windup, squeezed for HoldDamage every
+		-- HoldInterval; Presses presses break free.
+		HoldTime = 3.5,
+		HoldDamage = 4,
+		HoldInterval = 0.6,
+		Presses = 8,
+		StumbleTime = 0.8,
+		MissRecovery = 0.8,
+		-- HoldTime plus StumbleTime.
+		Recovery = 4.3,
+		Cooldown = 10,
+		-- Pulled into its arms, StopShort studs from its middle.
+		Knockback = { Force = 60, Up = 0, Stun = 0, Pull = true, StopShort = 4 },
+	}
+end
+
+-- Howls: it and the zombies round it run faster for a while (Howl).
+function Specials.Howl(): Attack
+	return {
+		Kind = "Howl",
+		Damage = 0,
+		TriggerRange = 40,
+		Radius = 30,
+		MinAllies = 2,
+		SpeedMultiplier = 1.35,
+		BoostTime = 6,
+		Windup = 0.9,
+		Recovery = 0.5,
+		Cooldown = 14,
+	}
+end
+
+-- Dives underground, tunnels under a player 12 to 45 studs away and bursts
+-- up (Burrow).
+function Specials.Burrow(): Attack
+	return {
+		Kind = "Burrow",
+		Damage = 14,
+		MinDistance = 12,
+		MaxDistance = 45,
+		Radius = 6,
+		Windup = 2.4,
+		SinkTime = 0.45,
+		LockTime = 0.7,
+		TunnelSpeed = 30,
+		EmergeTime = 0.6,
+		Recovery = 0.6,
+		Invulnerable = true,
+		Cooldown = 10,
+		Knockback = { Force = 35, Up = 55, Stun = 0.6 },
+	}
+end
+
+-- What a biome's zombie leaves where it dies (its DeathAttack, a
+-- DeathBurst): `fields` add to the defaults here. Bursts get a short fuse
+-- (Windup) with a circle; puddles go down at once.
+local function deathBurst(fields): Attack
+	local attack = { Kind = "DeathBurst", Weight = 0, Damage = 0, Cooldown = 0, Radius = 0, Windup = 0.1 }
+	for field, value in fields do
+		attack[field] = value
+	end
+	return attack :: any
+end
+
+local DeathBursts = {
+	-- Wet Lands: a mud puddle that slows.
+	Mud = deathBurst({ AssetFolder = "Swampjaw", PuddleRadius = 5, PuddleTime = 5, SlowMultiplier = 0.5 }),
+	-- Frozen Lands: an icy pop, leaving ice that slows.
+	Ice = deathBurst({
+		Radius = 5,
+		Damage = 6,
+		Windup = 0.6,
+		Fireball = false,
+		DustColor = Color3.fromRGB(190, 235, 255),
+		LandSound = "GroundSmash",
+		AssetFolder = "Swampjaw",
+		PuddleColor = Color3.fromRGB(170, 225, 255),
+		PuddleRadius = 5,
+		PuddleTime = 4,
+		SlowMultiplier = 0.5,
+	}),
+	-- Lava Lands: a pool of lava that burns.
+	Lava = deathBurst({
+		AssetFolder = "Swampjaw",
+		PuddleColor = Color3.fromRGB(255, 110, 30),
+		PuddleRadius = 5,
+		PuddleTime = 4,
+		SlowMultiplier = 1,
+		PuddleDamage = 5,
+		PuddleRehit = 0.5,
+	}),
+	-- Cosmic Lands: a void pop.
+	Void = deathBurst({
+		Radius = 6,
+		Damage = 8,
+		Windup = 0.6,
+		BurstColor = Color3.fromRGB(150, 90, 255),
+		DustColor = Color3.fromRGB(170, 120, 255),
+		Knockback = { Force = 40, Up = 30, Stun = 0.4 },
+	}),
+	-- Enchanted Mushroom Forest: a spore cloud that hurts.
+	Spores = deathBurst({
+		AssetFolder = "Moldmaw",
+		PuddleAsset = "SporeCloud",
+		PuddleRadius = 5,
+		PuddleTime = 4,
+		SlowMultiplier = 1,
+		PuddleDamage = 4,
+		PuddleRehit = 0.6,
+	}),
+	-- Stormpeak Highlands: a static burst.
+	Static = deathBurst({
+		Radius = 6,
+		Damage = 8,
+		Windup = 0.5,
+		BurstColor = Color3.fromRGB(120, 200, 255),
+		DustColor = Color3.fromRGB(150, 220, 255),
+		Knockback = { Force = 40, Up = 30, Stun = 0.4 },
+	}),
+}
+
+-- What a zombie adds to its everyday attack: special attacks (Specials) and
+-- a DeathAttack (DeathBursts).
+type Extra = { Attacks: { [string]: Attack }?, Death: Attack? }
+
+local function addExtra(zombie: Enemy, extra: Extra?): Enemy
+	if not extra then
+		return zombie
+	end
+	local attacks = zombie.Attacks :: { [string]: Attack }
+	for name, attack in extra.Attacks or {} do
+		attacks[name] = attack
+	end
+	if extra.Death then
+		attacks.Death = extra.Death
+		zombie.DeathAttack = "Death"
+	end
+	return zombie
+end
+
+-- Every regular zombie walks and punches the same way, and every small one
+-- lunges (both Basic: they never wait for a special-attack turn). Health
+-- climbs from area to area: x2.5 each, a placeholder for the balance pass.
+local function areaZombie(name: string, model: string, maxHealth: number, extra: Extra?): Enemy
+	return addExtra({
 		Name = name,
 		Model = model,
 		IdleAnimation = "ZombieIdle",
@@ -159,13 +371,14 @@ local function areaZombie(name: string, model: string, maxHealth: number): Enemy
 				Range = 5 * AREA_ZOMBIE_SCALE,
 				Windup = 0.4,
 				Cooldown = 1.5,
+				Basic = true,
 			},
 		},
-	}
+	}, extra)
 end
 
-local function smallAreaZombie(name: string, model: string, maxHealth: number): Enemy
-	return {
+local function smallAreaZombie(name: string, model: string, maxHealth: number, extra: Extra?): Enemy
+	return addExtra({
 		Name = name,
 		Model = model,
 		IdleAnimation = "ZombieIdle",
@@ -183,13 +396,80 @@ local function smallAreaZombie(name: string, model: string, maxHealth: number): 
 				Range = 5 * AREA_ZOMBIE_SCALE,
 				Windup = 0.5,
 				Cooldown = 1.5,
+				Basic = true,
 				-- The lunge's studs (EnemyAttacksConfig.Kinds.Lunge), grown with
 				-- the body so it reads the same.
 				WindupPullback = 0.8 * AREA_ZOMBIE_SCALE,
 				LungeDistance = 2.2 * AREA_ZOMBIE_SCALE,
 			},
 		},
+	}, extra)
+end
+
+-- Each biome's exploder: its zombie's model with a glowing belly
+-- (Assets.Enemies.<model>, built in Studio), a little slower and weaker.
+-- Near a player it plants itself and swells up (Detonate); at the end, or
+-- when it's killed, it bursts (its DeathAttack), so it's best shot from afar.
+-- Its health is this share of its biome's zombie's.
+local EXPLODER_HEALTH_SHARE = 0.6
+local function exploder(name: string, model: string, zombieHealth: number, color: Color3): Enemy
+	return {
+		Name = name,
+		Model = model,
+		IdleAnimation = "ZombieIdle",
+		WalkAnimation = "ZombieWalk",
+		WalkAnimationSpeed = ZOMBIE_WALK_ANIMATION_SPEED,
+		MaxHealth = zombieHealth * EXPLODER_HEALTH_SHARE,
+		WalkSpeed = ZOMBIE_WALK_SPEED - 2,
+		Scale = AREA_ZOMBIE_SCALE,
+		StopDistance = 3 * AREA_ZOMBIE_SCALE,
+		Separation = 3 * AREA_ZOMBIE_SCALE,
+		Attacks = {
+			-- Its only attack, so it never waits for a turn (Basic).
+			Detonate = {
+				Kind = "Detonate",
+				Damage = 0,
+				TriggerRange = 6,
+				Windup = 1.2,
+				Cooldown = 1,
+				Basic = true,
+			},
+			-- Windup is the fuse when it's shot; blowing itself up skips it.
+			Explode = {
+				Kind = "DeathBurst",
+				Weight = 0,
+				Damage = 22,
+				Radius = 9,
+				Windup = 0.45,
+				Cooldown = 0,
+				BurstColor = color,
+				DustColor = color,
+				Knockback = { Force = 55, Up = 40, Stun = 0.6 },
+			},
+		},
+		DeathAttack = "Explode",
 	}
+end
+
+-- The last four bosses (Cosmic Lands to Stormpeak Highlands) share their
+-- build, size and pace: rigs with the Thornstalker's joints, so its idle and
+-- walk play on them until they have their own. `fields` adds the rest.
+local function lateBoss(fields): Enemy
+	local boss = {
+		IdleAnimation = "ThornstalkerIdle",
+		WalkAnimation = "ThornstalkerWalk",
+		WalkAnimationSpeed = 2.5,
+		WalkSpeed = BOSS_WALK_SPEED,
+		StopDistance = 3,
+		Separation = 8,
+		KnockbackTaken = 0.1,
+		-- Seconds it chases between attacks: it has many, and they're hard.
+		AttackGap = 1.2,
+	}
+	for field, value in fields do
+		boss[field] = value
+	end
+	return boss :: any
 end
 
 EnemiesConfig.Items = {
@@ -1441,21 +1721,1001 @@ EnemiesConfig.Items = {
 
 	-- Area zombies, in area order. Their models are 0.85 scale (bodies about 5
 	-- studs, the Zombie's height); the small ones 0.8 of that, like the Small Zombie.
-	FieldZombie = areaZombie("Field Zombie", "FieldZombie", 100), -- Green Fields
-	SmallFieldZombie = smallAreaZombie("Small Field Zombie", "SmallFieldZombie", 75),
-	MarshZombie = areaZombie("Marsh Zombie", "MarshZombie", 250), -- Wet Lands
-	SmallMarshZombie = smallAreaZombie("Small Marsh Zombie", "SmallMarshZombie", 190),
-	Mummy = areaZombie("Mummy", "Mummy", 600), -- Sand Lands
-	FeralVineZombie = areaZombie("Feral Vine Zombie", "FeralVineZombie", 1_500), -- Wild Woods
-	FrozenWalker = areaZombie("Frozen Walker", "FrozenWalker", 4_000), -- Frozen Lands
-	MagmaGhoul = areaZombie("Magma Ghoul", "MagmaGhoul", 10_000), -- Lava Lands
-	DrownedSailor = areaZombie("Drowned Sailor", "DrownedSailor", 25_000), -- Ocean Depths
-	Skeleton = areaZombie("Skeleton", "Skeleton", 60_000), -- Ancient Lands
-	CosmicZombie = areaZombie("Cosmic Zombie", "CosmicZombie", 150_000), -- Cosmic Lands
-	BlossomZombie = areaZombie("Blossom Zombie", "BlossomZombie", 375_000), -- Cherry Blossom
-	MushroomZombie = areaZombie("Mushroom Zombie", "MushroomZombie", 950_000), -- Enchanted Mushroom Forest
-	StormZombie = areaZombie("Storm Zombie", "StormZombie", 2_400_000), -- Stormpeak Highlands
+	FieldZombie = areaZombie("Field Zombie", "FieldZombie", 100, { -- Green Fields
+		Attacks = { LineLunge = Specials.LineLunge() },
+	}),
+	SmallFieldZombie = smallAreaZombie("Small Field Zombie", "SmallFieldZombie", 75, {
+		Attacks = { Pounce = Specials.Pounce() },
+	}),
+	MarshZombie = areaZombie("Marsh Zombie", "MarshZombie", 250, { -- Wet Lands
+		Attacks = { Grab = Specials.Grab() },
+		Death = DeathBursts.Mud,
+	}),
+	SmallMarshZombie = smallAreaZombie("Small Marsh Zombie", "SmallMarshZombie", 190, {
+		Attacks = { Pounce = Specials.Pounce() },
+	}),
+	Mummy = areaZombie("Mummy", "Mummy", 600, { -- Sand Lands
+		Attacks = { Burrow = Specials.Burrow(), LineLunge = Specials.LineLunge() },
+	}),
+	FeralVineZombie = areaZombie("Feral Vine Zombie", "FeralVineZombie", 1_500, { -- Wild Woods
+		Attacks = { Howl = Specials.Howl(), Pounce = Specials.Pounce() },
+	}),
+	FrozenWalker = areaZombie("Frozen Walker", "FrozenWalker", 4_000, { -- Frozen Lands
+		Attacks = { LineLunge = Specials.LineLunge() },
+		Death = DeathBursts.Ice,
+	}),
+	MagmaGhoul = areaZombie("Magma Ghoul", "MagmaGhoul", 10_000, { -- Lava Lands
+		Attacks = { Pounce = Specials.Pounce() },
+		Death = DeathBursts.Lava,
+	}),
+	DrownedSailor = areaZombie("Drowned Sailor", "DrownedSailor", 25_000, { -- Ocean Depths
+		Attacks = { Grab = Specials.Grab(), LineLunge = Specials.LineLunge() },
+	}),
+	Skeleton = areaZombie("Skeleton", "Skeleton", 60_000, { -- Ancient Lands
+		Attacks = { Burrow = Specials.Burrow(), Howl = Specials.Howl() },
+	}),
+	CosmicZombie = areaZombie("Cosmic Zombie", "CosmicZombie", 150_000, { -- Cosmic Lands
+		Attacks = { Pounce = Specials.Pounce(), Burrow = Specials.Burrow() },
+		Death = DeathBursts.Void,
+	}),
+	BlossomZombie = areaZombie("Blossom Zombie", "BlossomZombie", 375_000, { -- Cherry Blossom
+		Attacks = { Howl = Specials.Howl(), LineLunge = Specials.LineLunge() },
+	}),
+	MushroomZombie = areaZombie("Mushroom Zombie", "MushroomZombie", 950_000, { -- Enchanted Mushroom Forest
+		Attacks = { Grab = Specials.Grab() },
+		Death = DeathBursts.Spores,
+	}),
+	StormZombie = areaZombie("Storm Zombie", "StormZombie", 2_400_000, { -- Stormpeak Highlands
+		Attacks = { LineLunge = Specials.LineLunge(), Pounce = Specials.Pounce(), Howl = Specials.Howl() },
+		Death = DeathBursts.Static,
+	}),
+	-- Each biome's exploder (see exploder), its blast the biome's colour.
+	FieldExploder = exploder("Field Exploder", "FieldZombieExploder", 100, Color3.fromRGB(150, 230, 70)),
+	MarshExploder = exploder("Marsh Exploder", "MarshZombieExploder", 250, Color3.fromRGB(120, 170, 60)),
+	MummyExploder = exploder("Mummy Exploder", "MummyExploder", 600, Color3.fromRGB(255, 200, 90)),
+	FeralVineExploder = exploder("Feral Vine Exploder", "FeralVineZombieExploder", 1_500, Color3.fromRGB(90, 220, 90)),
+	FrozenExploder = exploder("Frozen Exploder", "FrozenWalkerExploder", 4_000, Color3.fromRGB(150, 220, 255)),
+	MagmaExploder = exploder("Magma Exploder", "MagmaGhoulExploder", 10_000, Color3.fromRGB(255, 120, 30)),
+	DrownedExploder = exploder("Drowned Exploder", "DrownedSailorExploder", 25_000, Color3.fromRGB(60, 200, 220)),
+	SkeletonExploder = exploder("Skeleton Exploder", "SkeletonExploder", 60_000, Color3.fromRGB(240, 230, 200)),
+	CosmicExploder = exploder("Cosmic Exploder", "CosmicZombieExploder", 150_000, Color3.fromRGB(170, 100, 255)),
+	BlossomExploder = exploder("Blossom Exploder", "BlossomZombieExploder", 375_000, Color3.fromRGB(255, 140, 200)),
+	MushroomExploder = exploder("Mushroom Exploder", "MushroomZombieExploder", 950_000, Color3.fromRGB(200, 90, 255)),
+	StormExploder = exploder("Storm Exploder", "StormZombieExploder", 2_400_000, Color3.fromRGB(120, 200, 255)),
+	-- Cosmic Lands' boss (GDD boss 9): a crystal golem pulsing with cosmic
+	-- energy. Gravity and space: meteors, a ring dropped round you, a pull, a
+	-- beam, and the whole arena turning on players bar a few spots. Below half
+	-- health a black hole opens in the middle and keeps pulling.
+	CosmicBehemoth = lateBoss({
+		Name = "Cosmic Behemoth",
+		Model = "CosmicBehemoth",
+		MaxHealth = 1_470_000,
+		-- About half its width.
+		Radius = 10,
+		Phases = {
+			{ HealthBelow = 0.5, Attack = "BlackHole", CooldownScale = 0.8 },
+		},
+		Attacks = {
+			MeteorShower = {
+				Kind = "DropRain",
+				AssetFolder = "CosmicBehemoth",
+				-- Once a wave, to everyone within Radius studs of where one lands.
+				Damage = 28,
+				Radius = 5,
+				-- One on each of up to MaxTargets players (within AimJitter studs
+				-- of them) and ScatterCount more anywhere, three waves.
+				MaxDistance = 200,
+				MaxTargets = 4,
+				ScatterCount = 4,
+				AimJitter = 2,
+				Windup = 2,
+				Ticks = 3,
+				TickInterval = 0.9,
+				-- Its waves (1.8s), straightening up and the drawing delay.
+				Recovery = 2.6,
+				Cooldown = 8,
+				Weight = 0.8,
+				Knockback = { Force = 30, Up = 25, Stun = 0.4 },
+				-- A meteor that shatters into a purple shard, standing StandTime.
+				DropAsset = "MeteorProjectile",
+				LandAsset = "ImpactShard_Purple",
+				LandScale = 0.8,
+				StandTime = 2.5,
+				FallSound = "FallWhistle",
+				LandSound = "Explosion",
+				CrumbleColor = Color3.fromRGB(170, 110, 255),
+				DustColor = Color3.fromRGB(170, 110, 255),
+			},
+			OrbitRing = {
+				Kind = "DropRain",
+				AssetFolder = "CosmicBehemoth",
+				-- A ring 22 studs across drops round each player: be out of it.
+				Damage = 30,
+				Radius = 11,
+				MaxDistance = 200,
+				MaxTargets = 4,
+				AimJitter = 1,
+				-- It shows FallTime before it lands: time to walk 11 studs out.
+				Windup = 2.2,
+				FallTime = 1.6,
+				DropHeight = 40,
+				Recovery = 0.8,
+				Cooldown = 8,
+				Knockback = { Force = 35, Up = 30, Stun = 0.5 },
+				DropAsset = "OrbitAttackRing",
+				StandTime = 1,
+				FallSound = "Whoosh",
+				LandSound = "Boss Stomp",
+				CrumbleColor = Color3.fromRGB(120, 230, 255),
+				DustColor = Color3.fromRGB(120, 230, 255),
+			},
+			CrystalSlam = {
+				Kind = "Quake",
+				AssetFolder = "CosmicBehemoth",
+				Damage = 28,
+				-- Starts with a player within this many studs of its centre (above
+				-- its Radius + StopDistance, 13).
+				TriggerRange = 22,
+				-- A ring of crystal rolls out: jump it.
+				StartRadius = 8,
+				MaxRadius = 50,
+				RingSpeed = 32,
+				RingWidth = 4,
+				Windup = 1.1,
+				-- Only time the attack: its roll ((50 - 8) / 32 = 1.3s).
+				Ticks = 14,
+				TickInterval = 0.1,
+				Recovery = 1,
+				Cooldown = 6,
+				Knockback = { Force = 40, Up = 50, Stun = 0.6 },
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				JawOpen = 0,
+				RingColor = Color3.fromRGB(120, 230, 255),
+				RingMaterial = Enum.Material.Neon,
+				DebrisAssets = { "ImpactShard_Cyan", "ImpactShard_Purple" },
+				DebrisScale = 0.6,
+				DustColor = Color3.fromRGB(170, 110, 255),
+				LandSound = "Boss Stomp",
+			},
+			GravityPull = {
+				Kind = "Quake",
+				AssetFolder = "CosmicBehemoth",
+				Damage = 30,
+				TriggerRange = 30,
+				-- From PullFrom seconds in until the slam, players within PullRadius
+				-- are dragged in at PullSpeed (they walk at 25: they can still get
+				-- out, slowly); then a ring rolls out to jump.
+				PullRadius = 40,
+				PullSpeed = 13,
+				PullFrom = 0.2,
+				StartRadius = 8,
+				MaxRadius = 46,
+				RingSpeed = 30,
+				RingWidth = 4,
+				Windup = 2,
+				Ticks = 14,
+				TickInterval = 0.1,
+				Recovery = 1,
+				Cooldown = 9,
+				Knockback = { Force = 40, Up = 50, Stun = 0.6 },
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				JawOpen = 0,
+				SwirlAsset = "ImpactShard_Cyan",
+				RingColor = Color3.fromRGB(170, 110, 255),
+				RingMaterial = Enum.Material.Neon,
+				DebrisAssets = { "ImpactShard_Cyan", "ImpactShard_Purple" },
+				DebrisScale = 0.6,
+				DustColor = Color3.fromRGB(170, 110, 255),
+				LandSound = "Boss Stomp",
+			},
+			VoidBeam = {
+				Kind = "Blast",
+				Damage = 34,
+				-- At the nearest player between these many studs: a lane HitWidth
+				-- wide out to Overshoot past them (at most Length), torn down at
+				-- BlastSpeed studs a second.
+				MinDistance = 22,
+				MaxDistance = 85,
+				Overshoot = 15,
+				InnerRadius = 8,
+				Length = 95,
+				HitWidth = 12,
+				BlastSpeed = 130,
+				Windup = 1.2,
+				Recovery = 1.5,
+				Cooldown = 6,
+				Knockback = { Force = 60, Up = 30, Stun = 0.6 },
+				-- Its chest crystal charges.
+				CorePart = "Chest",
+				CoreColor = Color3.fromRGB(190, 110, 255),
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+			},
+			Supernova = {
+				Kind = "Flood",
+				Layout = "Spots",
+				AssetFolder = "CosmicBehemoth",
+				-- Everyone outside SafeCount circles of SafeRadius when it erupts.
+				Damage = 40,
+				SafeCount = 3,
+				SafeRadius = 6.5,
+				Windup = 2.2,
+				Recovery = 1.2,
+				Cooldown = 14,
+				Weight = 0.6,
+				TelegraphColor = Color3.fromRGB(190, 90, 255),
+				StrikeColor = Color3.fromRGB(190, 110, 255),
+				SpikeAsset = "ImpactShard_Cyan",
+			},
+			GravityGrid = {
+				Kind = "Grid",
+				Layout = "Checker",
+				AssetFolder = "CosmicBehemoth",
+				-- A checkerboard of tiles about 21 by 23 studs (the area is 83 by
+				-- 138): one colour slams down, then the other, faster each time.
+				Damage = 30,
+				Columns = 4,
+				Rows = 6,
+				WaveTimes = { 0, 1.2, 2.1, 2.8 },
+				Warnings = { 1.2, 1, 0.8, 0.6 },
+				Windup = 1.4,
+				-- Its waves (2.8s), HoldTime, SettleTime and the drawing delay.
+				Recovery = 3.9,
+				Cooldown = 14,
+				Weight = 0.6,
+				Knockback = { Force = 25, Up = 40, Stun = 0.3 },
+				SpikeAsset = "ImpactShard_Purple",
+				AssetSpacing = 9,
+				DustColor = Color3.fromRGB(170, 110, 255),
+			},
+			MeteorWall = {
+				Kind = "Sweep",
+				Layout = "Walls",
+				AssetFolder = "CosmicBehemoth",
+				-- Two walls of meteors down the arena's length, the second 1.6s
+				-- after the first, each with a GapWidth gap somewhere else.
+				Damage = 32,
+				Walls = { { Axis = "Length", At = 0 }, { Axis = "Length", At = 1.6 } },
+				GapWidth = 12,
+				Speed = 50,
+				HitDepth = 7,
+				Windup = 1.6,
+				-- The second wall setting off, and the drawing delay.
+				Recovery = 1.9,
+				Cooldown = 14,
+				Weight = 0.6,
+				Knockback = { Force = 40, Up = 30, Stun = 0.5 },
+				MoverAsset = "MeteorProjectile",
+				SprayAssets = { "ImpactShard_Cyan" },
+				SprayColor = Color3.fromRGB(170, 110, 255),
+				SetOffSound = "Whoosh",
+				ArmRig = EnemyAttacksConfig.ArmRigs.RightUpperArm,
+			},
+			-- Phase 2 (Phases): only started below half health.
+			BlackHole = {
+				Kind = "Volcano",
+				Weight = 0,
+				Invulnerable = true,
+				AssetFolder = "CosmicBehemoth",
+				-- Per meteor, to everyone within Radius studs of where it lands.
+				Damage = 24,
+				Radius = 5,
+				VolcanoRadius = 7,
+				DropInterval = 0.7,
+				FlightTime = 1.4,
+				WarnTime = 1,
+				AimEvery = 3,
+				AimJitter = 2,
+				Windup = 0.9,
+				Recovery = 2.8,
+				Cooldown = 1,
+				Knockback = { Force = 35, Up = 30, Stun = 0.4 },
+				-- A black hole floating over the middle, pulling everyone toward it
+				-- at PullSpeed while within PullRadius, raining meteors.
+				PullRadius = 70,
+				PullSpeed = 6,
+				VolcanoAsset = "BlackHole",
+				VolcanoSink = -4,
+				BlobAsset = "MeteorProjectile",
+				BlobScale = 0.6,
+				SplashAsset = "ImpactShard_Purple",
+				SplashScale = 0.6,
+				DebrisAssets = { "ImpactShard_Cyan" },
+				DebrisScale = 0.5,
+				LavaColor = Color3.fromRGB(170, 110, 255),
+				DustColor = Color3.fromRGB(120, 60, 200),
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+			},
+		},
+	}),
+	-- Cherry Blossom's boss (GDD boss 10): a living cherry tree. Roots and
+	-- petals: roots up close, a cage round you, a petal storm, a mark that
+	-- bursts, walls of petals and a shelter under its canopy. Below half
+	-- health it blooms and attacks much faster.
+	BlossomColossus = lateBoss({
+		Name = "Blossom Colossus",
+		Model = "BlossomColossus",
+		MaxHealth = 3_670_000,
+		Radius = 9,
+		AttackGap = 1.5,
+		Phases = {
+			{ HealthBelow = 0.5, Attack = "FullBloom", CooldownScale = 0.5 },
+		},
+		Attacks = {
+			RootEruption = {
+				Kind = "Spokes",
+				AssetFolder = "BlossomColossus",
+				Damage = 26,
+				TriggerRange = 22,
+				-- Six lanes of roots from InnerRadius to Length studs out, two
+				-- waves, the second turned half a gap.
+				Spokes = 6,
+				InnerRadius = 5,
+				Length = 36,
+				HitWidth = 4,
+				RunSpeed = 70,
+				Ticks = 2,
+				TickInterval = 1,
+				Windup = 1.2,
+				Recovery = 2.2,
+				Cooldown = 6,
+				Knockback = { Force = 30, Up = 50, Stun = 0.6 },
+				RootAsset = "RootCageSegment",
+				TipAsset = "RootEruptionCluster",
+				TipScale = 0.6,
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				DustColor = Color3.fromRGB(120, 80, 60),
+				LeafColor = Color3.fromRGB(255, 170, 210),
+			},
+			RootCage = {
+				Kind = "Cage",
+				AssetFolder = "BlossomColossus",
+				-- To whoever is on the ring as the walls burst up.
+				Damage = 24,
+				-- Round up to MaxTargets players between these many studs.
+				MinDistance = 10,
+				MaxDistance = 60,
+				MaxTargets = 2,
+				CageRadius = 8,
+				Windup = 1.4,
+				Recovery = 0.8,
+				Cooldown = 9,
+				Knockback = { Force = 30, Up = 30, Stun = 0.3 },
+				SpikeAsset = "RootCageSegment",
+				SpikeScale = 0.8,
+			},
+			PetalStorm = {
+				Kind = "StrawBurst",
+				AssetFolder = "BlossomColossus",
+				-- Per blade, to everyone within Radius studs of where it lands.
+				Damage = 14,
+				Radius = 6,
+				MaxDistance = 65,
+				Windup = 1.6,
+				Ticks = 8,
+				TickInterval = 0.22,
+				AimEvery = 2,
+				AimJitter = 3,
+				ScatterMin = 10,
+				ScatterMax = 38,
+				Recovery = 2.4,
+				Cooldown = 7,
+				Knockback = { Force = 25, Up = 20, Stun = 0.3 },
+				ClumpAsset = "PetalA",
+				ClumpScale = 1,
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				DustColor = Color3.fromRGB(255, 170, 210),
+			},
+			BlossomMark = {
+				Kind = "Mark",
+				-- To everyone within Radius of the marked player as it bursts.
+				Damage = 34,
+				Radius = 9,
+				MaxDistance = 200,
+				MaxTargets = 1,
+				Windup = 3,
+				Recovery = 0.8,
+				Cooldown = 10,
+				Weight = 0.8,
+				Knockback = { Force = 35, Up = 35, Stun = 0.5 },
+			},
+			PetalTide = {
+				Kind = "Sweep",
+				Layout = "Walls",
+				AssetFolder = "BlossomColossus",
+				-- Three walls of petals 1.2s apart, each gap somewhere else.
+				Damage = 30,
+				Walls = { { Axis = "Length", At = 0 }, { Axis = "Length", At = 1.2 }, { Axis = "Length", At = 2.4 } },
+				GapWidth = 10,
+				Speed = 45,
+				HitDepth = 6,
+				Windup = 1.6,
+				Recovery = 2.7,
+				Cooldown = 15,
+				Weight = 0.6,
+				Knockback = { Force = 40, Up = 30, Stun = 0.5 },
+				MoverAsset = "PetalWave",
+				SprayAssets = { "PetalA", "PetalB" },
+				SprayColor = Color3.fromRGB(255, 170, 210),
+				SetOffSound = "Whoosh",
+				ArmRig = EnemyAttacksConfig.ArmRigs.RightUpperArm,
+			},
+			RootLattice = {
+				Kind = "Grid",
+				Layout = "Lanes",
+				AssetFolder = "BlossomColossus",
+				-- Eight strips along the arena: roots burst from every one but one,
+				-- three times, the safe one moving each time.
+				Damage = 30,
+				Columns = 8,
+				Rows = 1,
+				WaveTimes = { 0, 1.3, 2.5 },
+				Warnings = { 1.3, 1.1, 0.9 },
+				MaxSafeShift = 3,
+				Windup = 1.4,
+				Recovery = 3.6,
+				Cooldown = 14,
+				Weight = 0.6,
+				Knockback = { Force = 25, Up = 45, Stun = 0.3 },
+				SpikeAsset = "RootEruptionCluster",
+				SpikeScale = 0.6,
+				AssetSpacing = 11,
+				DustColor = Color3.fromRGB(120, 80, 60),
+			},
+			CanopyShelter = {
+				Kind = "Flood",
+				Layout = "Ring",
+				AssetFolder = "BlossomColossus",
+				-- Petals rain everywhere for HoldTime but the ring under its canopy,
+				-- SafeInner to SafeRadius studs from it: in reach of its blows.
+				Damage = 14,
+				SafeInner = 12,
+				SafeRadius = 20,
+				HoldTime = 3,
+				Rehit = 1,
+				Windup = 3,
+				Recovery = 3.8,
+				Cooldown = 16,
+				Weight = 0.5,
+				TelegraphColor = Color3.fromRGB(255, 90, 160),
+				StrikeColor = Color3.fromRGB(255, 170, 210),
+				StrikeBursts = 30,
+				LingerBursts = 10,
+			},
+			-- Phase 2 (Phases): only started below half health.
+			FullBloom = {
+				Kind = "Enrage",
+				AssetFolder = "BlossomColossus",
+				AuraAsset = "PetalAura",
+				Weight = 0,
+				Invulnerable = true,
+				Damage = 0,
+				Windup = 1.4,
+				Recovery = 1.6,
+				Cooldown = 1,
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+			},
+		},
+	}),
+	-- Enchanted Mushroom Forest's boss (GDD boss 11): a mushroom beast that
+	-- fills the arena with spores. Spore clouds, mushroom mines, a spore ring,
+	-- charges that leave spores behind, a closing fog and a minefield path.
+	-- Below half health a giant mushroom bursts up and rains spores.
+	Moldmaw = lateBoss({
+		Name = "Moldmaw",
+		Model = "Moldmaw",
+		MaxHealth = 9_180_000,
+		Radius = 11,
+		Phases = {
+			{ HealthBelow = 0.5, Attack = "Overgrowth", CooldownScale = 0.8 },
+		},
+		Attacks = {
+			SporeLob = {
+				Kind = "MudBomb",
+				AssetFolder = "Moldmaw",
+				-- The splash; then a cloud PuddleRadius across for PuddleTime,
+				-- hurting PuddleDamage every PuddleRehit seconds and slowing to
+				-- SlowMultiplier.
+				Damage = 22,
+				Radius = 6,
+				MinDistance = 15,
+				MaxDistance = 80,
+				MaxTargets = 3,
+				AimJitter = 2,
+				PuddleRadius = 6,
+				PuddleTime = 5,
+				PuddleDamage = 8,
+				PuddleRehit = 1,
+				SlowMultiplier = 0.8,
+				Windup = 1.4,
+				Recovery = 1,
+				Cooldown = 7,
+				Knockback = { Force = 25, Up = 25, Stun = 0.3 },
+				ProjectileAsset = "SporeProjectile",
+				PuddleAsset = "SporeCloud",
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+			},
+			MushroomMines = {
+				Kind = "DropRain",
+				AssetFolder = "Moldmaw",
+				-- Mushrooms sprout under every player and scattered round, swell
+				-- (PrimeTime) and pop, two waves.
+				Sprout = true,
+				Damage = 30,
+				Radius = 6,
+				MaxDistance = 200,
+				MaxTargets = 4,
+				ScatterCount = 3,
+				AimJitter = 1.5,
+				Windup = 2,
+				FallTime = 1.5,
+				Ticks = 2,
+				TickInterval = 1.2,
+				Recovery = 2,
+				Cooldown = 9,
+				Knockback = { Force = 30, Up = 40, Stun = 0.4 },
+				DropAsset = "ExplodingMushroom",
+				PrimeAsset = "PrimedExplodingMushroom",
+				DropScale = 0.8,
+				FallSound = "Slide",
+				LandSound = "Explosion",
+				BurstColor = Color3.fromRGB(150, 255, 120),
+				CrumbleColor = Color3.fromRGB(150, 255, 120),
+				DustColor = Color3.fromRGB(150, 255, 120),
+			},
+			SporeRoar = {
+				Kind = "Quake",
+				AssetFolder = "Moldmaw",
+				Damage = 26,
+				-- Above its Radius + StopDistance (14).
+				TriggerRange = 24,
+				StartRadius = 9,
+				MaxRadius = 48,
+				RingSpeed = 30,
+				RingWidth = 4,
+				Windup = 1.2,
+				Ticks = 14,
+				TickInterval = 0.1,
+				Recovery = 1,
+				Cooldown = 6,
+				Knockback = { Force = 40, Up = 50, Stun = 0.6 },
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				JawOpen = 0,
+				RingColor = Color3.fromRGB(120, 200, 110),
+				RingMaterial = Enum.Material.Neon,
+				DebrisAssets = { "SporeParticle" },
+				DebrisScale = 1.5,
+				DustColor = Color3.fromRGB(150, 235, 140),
+				LandSound = "Boss Stomp",
+			},
+			FungalCharge = {
+				Kind = "Charge",
+				AssetFolder = "Moldmaw",
+				-- Two charges; each leaves spores burning behind it for TrailTime.
+				Damage = 30,
+				MinDistance = 15,
+				MaxDistance = 70,
+				Overshoot = 10,
+				HitWidth = 10,
+				DashTime = 0.7,
+				Dashes = 2,
+				TurnTime = 0.7,
+				Windup = 1,
+				Recovery = 2.8,
+				Cooldown = 8,
+				Knockback = { Force = 50, Up = 30, Stun = 0.5 },
+				TrailTime = 3,
+				TrailWidth = 6,
+				TrailDamage = 8,
+				TrailRehit = 1,
+				TrailAsset = "SporeCloud",
+				TrailScale = 0.6,
+				JawOpen = 0,
+				DustColor = Color3.fromRGB(150, 235, 140),
+			},
+			SporeBloom = {
+				Kind = "Flood",
+				Layout = "Shrink",
+				AssetFolder = "Moldmaw",
+				-- Fog closes in from the edges over ShrinkTime to one circle of
+				-- SafeRadius, then hurts outside it for HoldTime.
+				Damage = 12,
+				SafeRadius = 8,
+				ShrinkTime = 3,
+				HoldTime = 2,
+				Rehit = 0.8,
+				Windup = 3.5,
+				Recovery = 2.8,
+				Cooldown = 15,
+				Weight = 0.6,
+				-- Replaced by SporeBloomDecoy from phase 2.
+				UntilPhase = 1,
+				TelegraphColor = Color3.fromRGB(170, 90, 200),
+				StrikeColor = Color3.fromRGB(170, 90, 200),
+			},
+			SporeBloomDecoy = {
+				Kind = "Flood",
+				Layout = "Shrink",
+				AssetFolder = "Moldmaw",
+				-- Phase 2's Spore Bloom: a second circle closes in too, a fake
+				-- that turns red DecoyReveal seconds before the end.
+				Damage = 12,
+				SafeRadius = 8,
+				ShrinkTime = 3,
+				HoldTime = 2,
+				Rehit = 0.8,
+				Decoys = 1,
+				DecoyDistance = 20,
+				DecoyReveal = 1.1,
+				Windup = 3.5,
+				Recovery = 2.8,
+				Cooldown = 15,
+				Weight = 0.6,
+				FromPhase = 1,
+				TelegraphColor = Color3.fromRGB(170, 90, 200),
+				StrikeColor = Color3.fromRGB(170, 90, 200),
+			},
+			Minefield = {
+				Kind = "Grid",
+				Layout = "Path",
+				AssetFolder = "Moldmaw",
+				-- Tiles about 17 by 17 studs: mushrooms burst everywhere but a
+				-- winding path two tiles wide, twice, the path moving between.
+				Damage = 32,
+				Columns = 5,
+				Rows = 8,
+				PathWidth = 2,
+				WaveTimes = { 0, 2 },
+				Warnings = { 1.6, 1.4 },
+				Windup = 1.8,
+				Recovery = 3.1,
+				Cooldown = 15,
+				Weight = 0.6,
+				Knockback = { Force = 25, Up = 45, Stun = 0.3 },
+				SpikeAsset = "ExplodingMushroom",
+				SpikeScale = 0.5,
+				AssetSpacing = 9,
+				DustColor = Color3.fromRGB(150, 235, 140),
+			},
+			SporeWave = {
+				Kind = "Sweep",
+				Layout = "Walls",
+				AssetFolder = "Moldmaw",
+				-- A wall of spores down the arena with a gap; the ground behind it
+				-- stays foul for LingerTime but the gap's lane.
+				Damage = 28,
+				Walls = { { Axis = "Length", At = 0 } },
+				GapWidth = 12,
+				Speed = 40,
+				HitDepth = 6,
+				LingerTime = 3,
+				LingerDamage = 8,
+				LingerRehit = 1,
+				Windup = 1.6,
+				Recovery = 1,
+				Cooldown = 14,
+				Weight = 0.6,
+				Knockback = { Force = 40, Up = 30, Stun = 0.5 },
+				MoverAsset = "SporeWave",
+				SprayAssets = { "SporeParticle" },
+				SprayColor = Color3.fromRGB(150, 235, 140),
+				LingerColor = Color3.fromRGB(170, 90, 200),
+				SetOffSound = "Whoosh",
+				ArmRig = EnemyAttacksConfig.ArmRigs.RightUpperArm,
+			},
+			-- Phase 2 (Phases): only started below half health.
+			Overgrowth = {
+				Kind = "Volcano",
+				Weight = 0,
+				Invulnerable = true,
+				AssetFolder = "Moldmaw",
+				-- Per spore bomb, to everyone within Radius studs of where it lands.
+				Damage = 22,
+				Radius = 5.5,
+				VolcanoRadius = 10,
+				DropInterval = 0.55,
+				FlightTime = 1.4,
+				WarnTime = 1,
+				AimEvery = 3,
+				AimJitter = 2,
+				Windup = 0.9,
+				Recovery = 2.8,
+				Cooldown = 1,
+				Knockback = { Force = 35, Up = 30, Stun = 0.4 },
+				-- A giant mushroom bursting up in the middle, spitting spore bombs.
+				VolcanoAsset = "GiantMushroom",
+				BlobAsset = "SporeProjectile",
+				BlobScale = 0.7,
+				SplashAsset = "ExplodingMushroom",
+				SplashScale = 0.6,
+				DebrisAssets = { "SporeParticle" },
+				DebrisScale = 1.5,
+				LavaColor = Color3.fromRGB(150, 235, 140),
+				DustColor = Color3.fromRGB(120, 200, 110),
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+			},
+		},
+	}),
+	-- Stormpeak Highlands' boss (GDD boss 12, the last): a storm giant with
+	-- lightning horns. It tests everything: lightning on every player, charges
+	-- that leave live trails, a ring to jump, a chain that punishes grouping,
+	-- a floor to jump on a beat, lanes and crossing walls. Below half health a
+	-- line of lightning sweeps round it for the rest of the fight.
+	ThunderColossus = lateBoss({
+		Name = "Thunder Colossus",
+		Model = "ThunderColossus",
+		MaxHealth = 22_950_000,
+		Radius = 9.5,
+		Phases = {
+			{ HealthBelow = 0.5, Attack = "EyeOfTheStorm", CooldownScale = 0.8 },
+		},
+		Attacks = {
+			LightningStrikes = {
+				Kind = "DropRain",
+				AssetFolder = "ThunderColossus",
+				-- A spark falls on every player (and a few spots) and lightning
+				-- strikes where it lands, three waves.
+				Damage = 28,
+				Radius = 5,
+				MaxDistance = 200,
+				MaxTargets = 4,
+				ScatterCount = 2,
+				AimJitter = 1,
+				Windup = 1.8,
+				FallTime = 1,
+				DropHeight = 30,
+				Ticks = 3,
+				TickInterval = 0.8,
+				Recovery = 2.4,
+				Cooldown = 7,
+				Knockback = { Force = 30, Up = 30, Stun = 0.4 },
+				DropAsset = "ImpactSpark_1",
+				DropScale = 1.5,
+				LandAsset = "LightningStrike",
+				LandScale = 0.7,
+				StandTime = 0.4,
+				FallSound = "Whoosh",
+				LandSound = "Explosion",
+				CrumbleColor = Color3.fromRGB(255, 240, 120),
+				DustColor = Color3.fromRGB(255, 240, 120),
+			},
+			StaticCharge = {
+				Kind = "Charge",
+				AssetFolder = "ThunderColossus",
+				-- Three charges; each leaves a live trail for TrailTime.
+				Damage = 30,
+				MinDistance = 15,
+				MaxDistance = 75,
+				Overshoot = 10,
+				HitWidth = 9,
+				DashTime = 0.6,
+				Dashes = 3,
+				TurnTime = 0.6,
+				Windup = 1,
+				Recovery = 3.7,
+				Cooldown = 9,
+				Knockback = { Force = 50, Up = 30, Stun = 0.5 },
+				TrailTime = 4,
+				TrailWidth = 5,
+				TrailDamage = 10,
+				TrailRehit = 0.8,
+				TrailAsset = "ElectricTrailSegment",
+				TrailScale = 0.7,
+				JawOpen = 0,
+				DustColor = Color3.fromRGB(255, 240, 120),
+			},
+			ThunderClap = {
+				Kind = "Quake",
+				AssetFolder = "ThunderColossus",
+				Damage = 28,
+				TriggerRange = 22,
+				StartRadius = 8,
+				MaxRadius = 50,
+				RingSpeed = 34,
+				RingWidth = 4,
+				Windup = 1,
+				Ticks = 13,
+				TickInterval = 0.1,
+				Recovery = 1,
+				Cooldown = 6,
+				Knockback = { Force = 40, Up = 50, Stun = 0.6 },
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				JawOpen = 0,
+				RingColor = Color3.fromRGB(255, 240, 120),
+				RingMaterial = Enum.Material.Neon,
+				DebrisAssets = { "ImpactSpark_1", "ImpactSpark_2", "ImpactSpark_3" },
+				DustColor = Color3.fromRGB(255, 240, 160),
+				LandSound = "Boss Stomp",
+			},
+			ChainLightning = {
+				Kind = "Mark",
+				AssetFolder = "ThunderColossus",
+				-- To everyone within Radius of the marked player as it strikes.
+				Damage = 34,
+				Radius = 12,
+				MaxDistance = 200,
+				MaxTargets = 1,
+				Windup = 2.2,
+				LockTime = 0.7,
+				Recovery = 0.8,
+				Cooldown = 10,
+				Knockback = { Force = 35, Up = 35, Stun = 0.5 },
+				StrikeStyle = "Bolt",
+				BoltAsset = "LightningStrike",
+				TelegraphColor = Color3.fromRGB(255, 230, 80),
+			},
+			StaticFloor = {
+				Kind = "Grid",
+				Layout = "All",
+				AssetFolder = "ThunderColossus",
+				-- The whole floor crackles on a beat: jump each pulse.
+				Damage = 20,
+				Dodge = "Airborne",
+				Columns = 1,
+				Rows = 1,
+				WaveTimes = { 0, 0.8, 1.6 },
+				Warnings = 0.8,
+				ShowSafe = false,
+				Windup = 1.2,
+				Recovery = 2.7,
+				Cooldown = 13,
+				Weight = 0.6,
+				-- Replaced by StaticStorm from phase 2.
+				UntilPhase = 1,
+				Knockback = { Force = 20, Up = 30, Stun = 0.3 },
+				StrikeStyle = "Bolt",
+				BoltAsset = "LightningStrike",
+				BoltScale = 0.5,
+				AssetSpacing = 14,
+				MaxAssetsPerWave = 20,
+				TelegraphColor = Color3.fromRGB(255, 230, 80),
+			},
+			StaticStorm = {
+				Kind = "Grid",
+				Layout = "All",
+				AssetFolder = "ThunderColossus",
+				-- Phase 2's Static Floor: four pulses, quicker.
+				Damage = 20,
+				Dodge = "Airborne",
+				Columns = 1,
+				Rows = 1,
+				WaveTimes = { 0, 0.7, 1.4, 2.1 },
+				Warnings = 0.7,
+				ShowSafe = false,
+				Windup = 1.1,
+				Recovery = 3.2,
+				Cooldown = 13,
+				Weight = 0.6,
+				FromPhase = 1,
+				Knockback = { Force = 20, Up = 30, Stun = 0.3 },
+				StrikeStyle = "Bolt",
+				BoltAsset = "LightningStrike",
+				BoltScale = 0.5,
+				AssetSpacing = 14,
+				MaxAssetsPerWave = 20,
+				TelegraphColor = Color3.fromRGB(255, 230, 80),
+			},
+			StormLanes = {
+				Kind = "Grid",
+				Layout = "Lanes",
+				AssetFolder = "ThunderColossus",
+				-- Six strips along the arena: lightning hits all but one, four
+				-- times, the warning shorter each time.
+				Damage = 30,
+				Columns = 6,
+				Rows = 1,
+				WaveTimes = { 0, 1.2, 2.2, 3 },
+				Warnings = { 1.2, 1, 0.8, 0.6 },
+				Windup = 1.4,
+				Recovery = 4.1,
+				Cooldown = 15,
+				Weight = 0.6,
+				Knockback = { Force = 25, Up = 40, Stun = 0.3 },
+				StrikeStyle = "Bolt",
+				BoltAsset = "LightningStrike",
+				BoltScale = 0.6,
+				AssetSpacing = 12,
+				MaxAssetsPerWave = 30,
+				TelegraphColor = Color3.fromRGB(255, 230, 80),
+			},
+			Crossfire = {
+				Kind = "Sweep",
+				Layout = "Walls",
+				AssetFolder = "ThunderColossus",
+				-- Two walls of lightning at once, one down the arena and one
+				-- across it: only where their gaps cross is safe.
+				Damage = 30,
+				Walls = { { Axis = "Length", At = 0 }, { Axis = "Width", At = 0 } },
+				GapWidth = 12,
+				Speed = 45,
+				HitDepth = 5,
+				Windup = 1.6,
+				Recovery = 1,
+				Cooldown = 15,
+				Weight = 0.6,
+				Knockback = { Force = 40, Up = 30, Stun = 0.5 },
+				MoverAsset = "LightningStrike",
+				MoverScale = 0.6,
+				SprayAssets = { "ImpactSpark_1", "ImpactSpark_2" },
+				SprayColor = Color3.fromRGB(255, 240, 120),
+				SetOffSound = "Whoosh",
+				ArmRig = EnemyAttacksConfig.ArmRigs.RightUpperArm,
+			},
+			-- Phase 2 (Phases): only started below half health.
+			EyeOfTheStorm = {
+				Kind = "Rotor",
+				Weight = 0,
+				Invulnerable = true,
+				AssetFolder = "ThunderColossus",
+				-- Lines lines of lightning turning round it at Speed degrees a
+				-- second, InnerRadius to Length studs out, electrifying TrailAngle
+				-- degrees behind each: Damage every Rehit seconds.
+				Damage = 14,
+				Lines = 2,
+				InnerRadius = 8,
+				Length = 45,
+				Speed = 28,
+				TrailAngle = 24,
+				Rehit = 0.8,
+				Windup = 1.2,
+				Recovery = 1,
+				Cooldown = 1,
+				SegmentAsset = "ElectricTrailSegment",
+				SegmentScale = 0.8,
+				BoltAsset = "LightningStrike",
+				BoltScale = 0.6,
+			},
+		},
+	}),
 } :: { [string]: Enemy }
+
+-- Stage II of a biome fights a tougher version of its zombies: the same zombie
+-- (name, model, health) with one more special attack on top of its own. Each
+-- becomes its own entry, `<Type>II` (EnemiesConfig.StageTwo gives the id),
+-- which AreasConfig's stage II waves use. Pick a special the zombie lacks.
+local STAGE_TWO_EXTRAS: { [string]: { [string]: () -> Attack } } = {
+	FieldZombie = { Pounce = Specials.Pounce },
+	SmallFieldZombie = { LineLunge = Specials.LineLunge },
+	MarshZombie = { Pounce = Specials.Pounce },
+	SmallMarshZombie = { LineLunge = Specials.LineLunge },
+	Mummy = { Grab = Specials.Grab },
+	FeralVineZombie = { LineLunge = Specials.LineLunge },
+	FrozenWalker = { Grab = Specials.Grab },
+	MagmaGhoul = { Burrow = Specials.Burrow },
+	DrownedSailor = { Pounce = Specials.Pounce },
+	Skeleton = { LineLunge = Specials.LineLunge },
+	CosmicZombie = { Howl = Specials.Howl },
+	BlossomZombie = { Pounce = Specials.Pounce },
+	MushroomZombie = { Burrow = Specials.Burrow },
+	StormZombie = { Grab = Specials.Grab },
+}
+
+local function stageTwoId(enemyType: string): string
+	return enemyType .. "II"
+end
+
+for baseId, extras in STAGE_TWO_EXTRAS do
+	local base = EnemiesConfig.Items[baseId]
+	if not base then
+		error(`EnemiesConfig STAGE_TWO_EXTRAS: "{baseId}" isn't an enemy`)
+	end
+	local variant = table.clone(base)
+	local attacks = table.clone(base.Attacks :: { [string]: Attack })
+	for name, make in extras do
+		if attacks[name] then
+			error(`EnemiesConfig STAGE_TWO_EXTRAS.{baseId}: it already has {name}`)
+		end
+		attacks[name] = make()
+	end
+	variant.Attacks = attacks
+	EnemiesConfig.Items[stageTwoId(baseId)] = variant
+end
+
+-- The enemy a stage II wave uses for `enemyType`: its tougher version if it
+-- has one, else itself (exploders).
+function EnemiesConfig.StageTwo(enemyType: string): string
+	local id = stageTwoId(enemyType)
+	return if EnemiesConfig.Items[id] then id else enemyType
+end
 
 -- Seconds from an attack's first hit to its last (0 for a single hit).
 function EnemiesConfig.HitWindow(attack: Attack): number

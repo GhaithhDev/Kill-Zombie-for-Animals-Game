@@ -16,7 +16,6 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
@@ -24,17 +23,13 @@ local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacks
 
 local AttackAnimations = require(script.Parent.Common.AttackAnimations)
 local ease = require(script.Parent.Common.Ease)
-local Effects = require(script.Parent.Parent.Juice.Effects)
 local GroundCircle = require(script.Parent.Common.GroundCircle)
 local HoldStill = require(script.Parent.Common.HoldStill)
-local Impact = require(script.Parent.Common.Impact)
-local JuiceDirector = require(script.Parent.Parent.Juice.JuiceDirector)
 local Lean = require(script.Parent.Common.Lean)
+local Shockwave = require(script.Parent.Common.Shockwave)
 local WindupGlow = require(script.Parent.Common.WindupGlow)
-local WorldFilter = require(script.Parent.Parent.WorldFilter)
 
 local FLAT = Vector3.new(1, 0, 1)
-local UP = Vector3.yAxis
 
 local get = EnemyAttacksConfig.Get
 
@@ -104,44 +99,6 @@ end
 -- Client
 ------------------------------------------------------------------------
 
--- The shockwave: a flat ring of RingColor swelling to Radius as it fades,
--- dust, the roar and a shake and push for a local player within ImpactRange.
-local function shockwave(config: Config, ground: Vector3)
-	local disc = Instance.new("Part")
-	disc.Name = "RoarShockwave"
-	disc.Shape = Enum.PartType.Cylinder
-	disc.Anchored = true
-	disc.CanCollide = false
-	disc.CanQuery = false
-	disc.CanTouch = false
-	disc.CastShadow = false
-	disc.Material = Enum.Material.Neon
-	disc.Color = get(config, "RingColor")
-	disc.Transparency = get(config, "RingTransparency")
-	disc.Size = Vector3.new(0.3, 2, 2)
-	-- A cylinder's height runs along X: tipped up, it lies flat.
-	disc.CFrame = CFrame.new(ground + UP * get(config, "RingLift")) * CFrame.Angles(0, 0, math.pi / 2)
-	disc.Parent = WorldFilter.PropsFolder()
-	local spread = get(config, "RingTime")
-	local size = config.Radius * 2
-	TweenService:Create(disc, TweenInfo.new(spread, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Size = Vector3.new(0.3, size, size),
-		Transparency = 1,
-	}):Play()
-	task.delay(spread, function()
-		disc:Destroy()
-	end)
-	Effects.Burst(ground + UP, get(config, "DustColor"), get(config, "DustParticles"))
-	local distance = Impact.DistanceTo(ground)
-	local range = get(config, "ImpactRange")
-	if distance < range then
-		JuiceDirector.PlaySound(get(config, "RoarSound"), 0.05)
-		local closeness = 1 - distance / range
-		JuiceDirector.Shake(get(config, "RoarShake") * closeness)
-		JuiceDirector.Push(get(config, "RoarPush") * closeness, 0.05, 0.1, 0.3)
-	end
-end
-
 -- The code pose: rearing back through the wind-up, lurching forward as it
 -- roars, then back.
 local function codePose(enemy, attack, clock: number): CFrame
@@ -178,7 +135,7 @@ function Roar.Draw(enemy, attack, clock: number, now: number): (CFrame?, boolean
 	end
 	if clock >= attack.LandsAt and not state.Roared then
 		state.Roared = true
-		shockwave(config, state.Ground)
+		Shockwave.Play(config, state.Ground, config.Radius, get(config, "RoarSound"), get(config, "RoarShake"), get(config, "RoarPush"))
 	end
 
 	local glowing = WindupGlow.Update(enemy, attack, clock)

@@ -9,7 +9,7 @@
 	the player's walk.
 
 	A character held still by something else (a stun, a cutscene: WalkSpeed
-	0) or knocked down (PlatformStand) isn't pulled. Its caller decides
+	0) isn't pulled. Its caller decides
 	whether the player is in that fight's area at all (Common/InArea).
 ]]
 
@@ -28,7 +28,7 @@ function PullZone.Step(center: Vector3, radius: number, speed: number, stopShort
 	local character = Players.LocalPlayer.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not humanoid or not root or humanoid.Health <= 0 or humanoid.WalkSpeed <= 0 or humanoid.PlatformStand then
+	if not humanoid or not root or humanoid.Health <= 0 or humanoid.WalkSpeed <= 0 then
 		return
 	end
 	local toward = (center - root.Position) * FLAT

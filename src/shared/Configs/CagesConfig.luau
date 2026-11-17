@@ -25,6 +25,10 @@ CagesConfig.MIN_SCALE = 0.75
 -- the roof.
 CagesConfig.LABEL = {
 	GAP = 0.3,
+	-- The label's size (the StatsGui billboard, in studs) times this, by the
+	-- animal's size (AnimalsConfig.SIZES), so a Huge animal's label grows with
+	-- it. Missing sizes use 1.
+	SIZE_SCALES = { Small = 1, Normal = 1, Big = 1.25, Huge = 1.5 },
 }
 
 -- Where they land: side by side across the middle of the area, facing the

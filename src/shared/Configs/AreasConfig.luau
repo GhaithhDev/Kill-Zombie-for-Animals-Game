@@ -1,5 +1,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local EnemiesConfig = require(ReplicatedStorage.Shared.Configs.EnemiesConfig)
 local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 
 local AreasConfig = {}
@@ -70,22 +71,23 @@ local function group(enemyType: string, count: number): EnemyGroup
 	return { Type = enemyType, Count = count }
 end
 
--- The usual biome: a wave of its zombie, a bigger one, then its boss alone.
-local function bossStages(zombie: string, boss: string): { Stage }
-	return {
-		{ Enemies = { group(zombie, 6) } },
-		{ Enemies = { group(zombie, 10) } },
-		{ Enemies = {}, Boss = boss },
-	}
+-- A stage II wave: each zombie swapped for its tougher version, which has one
+-- more special attack (EnemiesConfig.StageTwo; exploders stay as they are).
+local function stageTwo(enemies: { EnemyGroup }): { EnemyGroup }
+	local out = {}
+	for _, entry in enemies do
+		table.insert(out, group(EnemiesConfig.StageTwo(entry.Type), entry.Count))
+	end
+	return out
 end
 
--- A biome without a boss yet (GDD bosses 9 to 12): its last stage is the
--- biggest wave instead.
-local function zombieStages(zombie: string): { Stage }
+-- The usual biome: a wave of its zombie with an exploder, a bigger one with
+-- `exploders` of them (default 1), then its boss alone.
+local function bossStages(zombie: string, exploder: string, boss: string, exploders: number?): { Stage }
 	return {
-		{ Enemies = { group(zombie, 6) } },
-		{ Enemies = { group(zombie, 10) } },
-		{ Enemies = { group(zombie, 14) } },
+		{ Enemies = { group(zombie, 6), group(exploder, 1) } },
+		{ Enemies = stageTwo({ group(zombie, 10), group(exploder, exploders or 1) }) },
+		{ Enemies = {}, Boss = boss },
 	}
 end
 
@@ -96,7 +98,7 @@ AreasConfig.Biomes = {
 		DisplayName = "Green Fields",
 		Stages = {
 			{ Enemies = { group("SmallFieldZombie", 1), group("FieldZombie", 3) } },
-			{ Enemies = { group("SmallFieldZombie", 2), group("FieldZombie", 5) } },
+			{ Enemies = stageTwo({ group("SmallFieldZombie", 2), group("FieldZombie", 5), group("FieldExploder", 1) }) },
 			{ Enemies = {}, Boss = "UndeadScarecrow" },
 		},
 		Weapons = { "Sword", "Katana" },
@@ -106,27 +108,25 @@ AreasConfig.Biomes = {
 		DisplayName = "Wet Lands",
 		Stages = {
 			{ Enemies = { group("SmallMarshZombie", 2), group("MarshZombie", 3) } },
-			{ Enemies = { group("SmallMarshZombie", 3), group("MarshZombie", 6) } },
+			{ Enemies = stageTwo({ group("SmallMarshZombie", 3), group("MarshZombie", 6), group("MarshExploder", 1) }) },
 			{ Enemies = {}, Boss = "Swampjaw" },
 		},
 		Weapons = { "Greatsword", "Pistol" },
 	},
-	{ Name = "SandLands", DisplayName = "Sand Lands", Stages = bossStages("Mummy", "PharaohMummy"), Weapons = { "SubmachineGun", "Rifle" } },
-	{ Name = "WildWoods", DisplayName = "Wild Woods", Stages = bossStages("FeralVineZombie", "Thornstalker"), Weapons = { "Shotgun" } },
-	{ Name = "FrozenLands", DisplayName = "Frozen Lands", Stages = bossStages("FrozenWalker", "UndeadYeti"), Weapons = { "Minigun", "FreezeGun" } },
-	{ Name = "LavaLands", DisplayName = "Lava Lands", Stages = bossStages("MagmaGhoul", "MoltenColossus"), Weapons = { "GrenadeLauncher" } },
-	{ Name = "OceanDepths", DisplayName = "Ocean Depths", Stages = bossStages("DrownedSailor", "SunkenCaptain"), Weapons = { "Flamethrower", "HarpoonGun" } },
-	{ Name = "AncientLands", DisplayName = "Ancient Lands", Stages = bossStages("Skeleton", "FossilWarden"), Weapons = { "RocketLauncher" } },
-	{ Name = "CosmicLands", DisplayName = "Cosmic Lands", Stages = zombieStages("CosmicZombie"), Weapons = { "LaserRifle" } },
-	{ Name = "CherryBlossom", DisplayName = "Cherry Blossom", Stages = zombieStages("BlossomZombie"), Weapons = { "TeslaGun" } },
-	{ Name = "Enchanted Mushroom Forest", DisplayName = "Enchanted Mushroom Forest", Stages = zombieStages("MushroomZombie"), Weapons = { "PlasmaCannon" } },
+	{ Name = "SandLands", DisplayName = "Sand Lands", Stages = bossStages("Mummy", "MummyExploder", "PharaohMummy"), Weapons = { "SubmachineGun", "Rifle" } },
+	{ Name = "WildWoods", DisplayName = "Wild Woods", Stages = bossStages("FeralVineZombie", "FeralVineExploder", "Thornstalker"), Weapons = { "Shotgun" } },
+	{ Name = "FrozenLands", DisplayName = "Frozen Lands", Stages = bossStages("FrozenWalker", "FrozenExploder", "UndeadYeti"), Weapons = { "Minigun", "FreezeGun" } },
+	{ Name = "LavaLands", DisplayName = "Lava Lands", Stages = bossStages("MagmaGhoul", "MagmaExploder", "MoltenColossus", 2), Weapons = { "GrenadeLauncher" } },
+	{ Name = "OceanDepths", DisplayName = "Ocean Depths", Stages = bossStages("DrownedSailor", "DrownedExploder", "SunkenCaptain", 2), Weapons = { "Flamethrower", "HarpoonGun" } },
+	{ Name = "AncientLands", DisplayName = "Ancient Lands", Stages = bossStages("Skeleton", "SkeletonExploder", "FossilWarden", 2), Weapons = { "RocketLauncher" } },
+	{ Name = "CosmicLands", DisplayName = "Cosmic Lands", Stages = bossStages("CosmicZombie", "CosmicExploder", "CosmicBehemoth", 2), Weapons = { "LaserRifle" } },
+	{ Name = "CherryBlossom", DisplayName = "Cherry Blossom", Stages = bossStages("BlossomZombie", "BlossomExploder", "BlossomColossus", 2), Weapons = { "TeslaGun" } },
+	{ Name = "Enchanted Mushroom Forest", DisplayName = "Enchanted Mushroom Forest", Stages = bossStages("MushroomZombie", "MushroomExploder", "Moldmaw", 2), Weapons = { "PlasmaCannon" } },
 	{
 		Name = "Stormpeak Highlands",
 		DisplayName = "Stormpeak Highlands",
-		Stages = zombieStages("StormZombie"),
+		Stages = bossStages("StormZombie", "StormExploder", "ThunderColossus", 2),
 		Weapons = { "ApocalypseMinigun" },
-		-- Its end gate's left pillar stands where the pad would.
-		GoHomeEdgeInset = 34,
 	},
 } :: { Biome }
 
@@ -211,10 +211,13 @@ AreasConfig.RUN = {
 -- back to the safe zone (GoHomeService, GoHomePadsController).
 AreasConfig.GO_HOME = {
 	-- Studs in from the stage box's far (-Z) edge to the pad's middle, and in
-	-- from its left (-X, the left of a player walking on) edge: off to the
-	-- side, so walking on to the next stage never steps on it by mistake.
-	EDGE_INSET = 12,
-	SIDE_INSET = 11,
+	-- from its left (-X, the left of a player walking on) edge. Every stage box
+	-- ends in a 30-stud exit corridor (Map.Areas.<stage>.Walls.ExitWalls, 44
+	-- studs wide inside, centred on the box): 15 puts the pad halfway down it,
+	-- 27 next to its left wall, so walking on to the next stage never steps
+	-- on it by mistake.
+	EDGE_INSET = 15,
+	SIDE_INSET = 27,
 	-- Seconds after the clear before the pad rises (the cages drop first), and
 	-- how long it takes to pop up to full size.
 	APPEAR_DELAY = 2.5,
@@ -233,6 +236,10 @@ AreasConfig.GO_HOME = {
 	GROUND_PROBE_UP = 3,
 	GROUND_PROBE_DOWN = 4,
 	SPIN_SPEED = 25,
+	-- Pads further than this many studs from the camera stop bobbing and
+	-- turning (a long run has up to 36), and pick up where they were when it
+	-- comes back.
+	DRAW_DISTANCE = 300,
 	-- A player triggers it by standing within the pad's own radius plus this
 	-- many studs, and within TRIGGER_HEIGHT studs above it.
 	TRIGGER_MARGIN = 0.5,
@@ -272,10 +279,33 @@ function AreasConfig.GoHomePadCFrame(areaName: string, boxCFrame: CFrame, boxSiz
 	return boxCFrame * CFrame.new(-boxSize.X / 2 + goHome.SIDE_INSET, -boxSize.Y / 2, -boxSize.Z / 2 + edgeInset)
 end
 
--- The NotUnlockedWall (Assets) each player sees across the entrance of every
--- area they haven't unlocked: the front (+Z) side of the area's box, as wide
--- as the box, standing on its floor.
+-- The NotUnlockedWall (Assets) each player sees in front of every area they
+-- haven't unlocked: centred on the area's box, standing on its floor, FRONT_OFFSET
+-- studs out from the box's front (+Z) side. The stage before ends in a 30-stud
+-- exit corridor right there, so the wall stands across that corridor's
+-- entrance (the area's name sign, Map.Areas.<stage>.StageSign, is at the
+-- corridor's far end) and is only as wide as the corridor's opening.
 AreasConfig.LOCKED_WALL = {
+	-- Studs from the box's front edge to the wall's middle: 28.8 puts the
+	-- 2-stud wall's front 0.2 inside the corridor's entrance (flush with the
+	-- corridor walls' ends, the faces would flicker where its ends tuck in).
+	FRONT_OFFSET = 28.8,
+	-- Studs across: the exit corridor is 44 wide inside; the extra tucks the
+	-- ends into its walls so no gap shows (some boxes sit up to a stud off the
+	-- corridor's centre). Never wider than the box.
+	WIDTH = 47,
+	-- Studs tall, from the floor: just under the top of the corridor walls'
+	-- caps (20-stud walls + their leaf, ~23); level with them, the tops flicker.
+	HEIGHT = 22.8,
+	-- The wall's big line (its SurfaceGui Frame.Label) and the one under it
+	-- (Frame.Subtitle). The wall ahead of the stage the player is fighting in
+	-- counts down the enemies still alive there (LEFT_TEXT, {count} filled in,
+	-- down to 0 while the fight is still on); every other wall says LOCKED_TEXT.
+	LOCKED_TEXT = "LOCKED",
+	LEFT_TEXT = "{count} LEFT",
+	SUBTITLE_TEXT = "CLEAR THE WAVE TO PASS",
+	-- Seconds between count updates.
+	COUNT_INTERVAL = 0.2,
 	-- After an unlock, the wall waits this long (so "Area cleared!" lands
 	-- first), then sinks into the ground over SINK_TIME.
 	SINK_DELAY = 1,

@@ -38,6 +38,9 @@ local Workspace = game:GetService("Workspace")
 --//Configs
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 
+--//Modules
+local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
+
 local FIRST_PERSON = CombatConfig.FIRST_PERSON
 local STEP_NAME = "FirstPersonView"
 local WEAPON_ID_ATTRIBUTE = "WeaponId"
@@ -75,7 +78,11 @@ local function isFirstPerson(camera: Camera, character: Model): boolean
 	if camera.CameraType ~= Enum.CameraType.Custom then
 		return false
 	end
-	return (camera.CFrame.Position - camera.Focus.Position).Magnitude <= FIRST_PERSON.MAX_CAMERA_DISTANCE
+	-- Where the camera scripts put it, before JuiceDirector's push moved it
+	-- along its look (a push would otherwise flip first person off for its
+	-- length). This step runs after JuiceDirector's, so this frame's push is in.
+	local placed = camera.CFrame.Position - camera.CFrame.LookVector * JuiceDirector.AppliedPush()
+	return (placed - camera.Focus.Position).Magnitude <= FIRST_PERSON.MAX_CAMERA_DISTANCE
 end
 
 local function heldWeapon(character: Model): Model?
@@ -203,8 +210,10 @@ local function update(dt: number)
 end
 
 function FirstPersonView.Start()
-	-- After the camera has moved and hidden the character for this frame.
-	RunService:BindToRenderStep(STEP_NAME, Enum.RenderPriority.Camera.Value + 1, update)
+	-- After the camera has moved and hidden the character for this frame, and
+	-- after JuiceDirector's shake and push (Camera + 1), so isFirstPerson can
+	-- take this frame's push back out.
+	RunService:BindToRenderStep(STEP_NAME, Enum.RenderPriority.Camera.Value + 2, update)
 	RunService.PreSimulation:Connect(tiltConstraints)
 	localPlayer.CharacterRemoving:Connect(function()
 		active = false

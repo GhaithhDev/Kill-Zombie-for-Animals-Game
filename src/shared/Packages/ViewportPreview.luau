@@ -34,7 +34,9 @@ end
 local function FrameCamera(model: Model, viewport: ViewportFrame)
 	local center, size = model:GetBoundingBox()
 	local longest = math.max(size.X, size.Y, size.Z)
-	local camera = viewport.CurrentCamera or Instance.new("Camera")
+	-- Always a new one: Clear destroys the last, and CurrentCamera keeps
+	-- pointing at it.
+	local camera = Instance.new("Camera")
 	camera.FieldOfView = FIELD_OF_VIEW
 	camera.CFrame = CFrame.lookAt(center.Position + CAMERA_OFFSET * longest * CAMERA_DISTANCE, center.Position)
 	camera.Parent = viewport

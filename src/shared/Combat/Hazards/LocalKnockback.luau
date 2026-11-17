@@ -1,62 +1,51 @@
 --[[
 	LocalKnockback
 
-	Throws the local player's character, on their own client: the same
-	ragdoll as KnockbackService (flat on their back, PlatformStand, flung
-	away and up) but at once, since each client runs its own character's
-	physics. Used for hits the client judged itself (Hazards/LocalJudge) and
-	for the ones the server applied (the Combat.Knockback remote).
+	Throws or pulls the local player's character, on their own client (each
+	client runs its own character's physics, so it happens at once). Used for
+	hits the client judged itself (Hazards/LocalJudge) and for the ones the
+	server applied (the Combat.Knockback and Combat.Thrown remotes).
 
-	PlatformStand stops the player walking, jumping and attacking
-	(WeaponController) until the stun ends. WalkSpeed is left alone, so it
-	doesn't fight the other systems that hold it.
+	A throw knocks the player off their feet: they hop up and slide away from
+	the hit on their backside, facing it, and are stunned (Shared.Combat.Stun
+	with its dazed pose: sitting, stars round the head, the stun bar). A pull
+	(an attack whose Knockback pulls: the Pharaoh Mummy's Bandage Lash, a
+	zombie's grab) drags them upright toward a point, facing it, stopping
+	StopShort studs before it, then holds them for the stun.
 
-	Pull is the other way round, for an attack whose Knockback pulls (the
-	Pharaoh Mummy's Bandage Lash): the character is dragged toward a point,
-	upright and facing it, stopping StopShort studs before it, then held
-	for the stun. It's real physics, so a wall or a coffin in the way stops
-	it rather than letting it pass through.
+	The character never leaves its Humanoid's control: the slide is a
+	LinearVelocity in the ground's plane (gravity still works on the hop),
+	so it's real physics and a wall in the way stops it. One push at a time:
+	a new one replaces the last. Tunables: CombatConfig.STUN, HAZARDS.
 ]]
 
+--//Services
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
 
+--//Configs
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 
+--//Modules
+local Stun = require(script.Parent.Parent.Stun)
+
+local STUN = CombatConfig.STUN
 local SETTINGS = CombatConfig.HAZARDS
+local FLAT = Vector3.new(1, 0, 1)
 
 local LocalKnockback = {}
 
--- Bumped by every throw, so an earlier throw's end doesn't cut a later one
--- short.
-local generation = 0
--- What holds a pulled character upright, removed when it stands up or a
--- throw takes over.
-local upright: Instance? = nil
+-- The push running now: its Attachment (holding the LinearVelocity) and the
+-- Heartbeat connection steering it.
+local current: { Attachment: Attachment, Connection: RBXScriptConnection }? = nil
 
-local function releaseUpright()
-	if upright then
-		upright:Destroy()
-		upright = nil
+local function stopPush()
+	if current then
+		current.Connection:Disconnect()
+		current.Attachment:Destroy()
+		current = nil
 	end
-end
-
--- Holds `root` upright facing `direction` (PlatformStand alone lets it tip).
-local function holdUpright(root: BasePart, direction: Vector3)
-	releaseUpright()
-	local attachment = Instance.new("Attachment")
-	attachment.Name = "PullUpright"
-	local align = Instance.new("AlignOrientation")
-	align.Mode = Enum.OrientationAlignmentMode.OneAttachment
-	align.Attachment0 = attachment
-	align.RigidityEnabled = false
-	align.Responsiveness = SETTINGS.PULL_UPRIGHT_RESPONSIVENESS
-	align.MaxTorque = math.huge
-	align.CFrame = CFrame.lookAt(Vector3.zero, direction)
-	align.Parent = attachment
-	attachment.Parent = root
-	upright = attachment
 end
 
 local function living(): (Humanoid?, BasePart?)
@@ -69,69 +58,91 @@ local function living(): (Humanoid?, BasePart?)
 	return humanoid, root
 end
 
--- Gives the player back control `seconds` from now, unless a later throw
--- took over meanwhile.
-local function standUpAfter(humanoid: Humanoid, seconds: number)
-	local mine = generation
-	task.delay(seconds, function()
-		if generation == mine then
-			releaseUpright()
-			if humanoid.Parent then
-				humanoid.PlatformStand = false
+-- Drives `root` across the ground for `seconds`: `velocityAt(elapsed)` is the
+-- flat velocity (studs a second) at each moment. Up and down stay free.
+local function push(root: BasePart, humanoid: Humanoid, seconds: number, velocityAt: (number) -> Vector3)
+	stopPush()
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "KnockbackPush"
+	local mover = Instance.new("LinearVelocity")
+	mover.Attachment0 = attachment
+	mover.RelativeTo = Enum.ActuatorRelativeTo.World
+	mover.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+	mover.PrimaryTangentAxis = Vector3.xAxis
+	mover.SecondaryTangentAxis = Vector3.zAxis
+	mover.ForceLimitMode = Enum.ForceLimitMode.Magnitude
+	mover.MaxForce = STUN.PUSH_MAX_FORCE
+	local function aim(elapsed: number)
+		local velocity = velocityAt(elapsed)
+		mover.PlaneVelocity = Vector2.new(velocity.X, velocity.Z)
+	end
+	aim(0)
+	mover.Parent = attachment
+	attachment.Parent = root
+
+	local startedAt = os.clock()
+	local record
+	record = {
+		Attachment = attachment,
+		Connection = RunService.Heartbeat:Connect(function()
+			local elapsed = os.clock() - startedAt
+			if elapsed >= seconds or not attachment.Parent or humanoid.Health <= 0 then
+				if current == record then
+					stopPush()
+				end
+				return
 			end
-		end
-	end)
+			aim(elapsed)
+		end),
+	}
+	current = record
 end
 
 -- Throws the local character away from `from` (flat) at `force` studs a
--- second, `up` studs a second upward, ragdolled for `stun` seconds.
+-- second, `up` studs a second upward, stunned for `stun` seconds. The slide
+-- slows evenly to a stop over STUN.PUSH_TIME, so it covers force x
+-- PUSH_TIME / 2 studs.
 function LocalKnockback.Apply(from: Vector3, force: number, up: number, stun: number)
 	local humanoid, root = living()
 	if not humanoid or not root then
 		return
 	end
 
-	local away = (root.Position - from) * Vector3.new(1, 0, 1)
-	away = if away.Magnitude > 0.01 then away.Unit else root.CFrame.LookVector
+	local away = (root.Position - from) * FLAT
+	away = if away.Magnitude > 0.01 then away.Unit else -root.CFrame.LookVector * FLAT
 
-	generation += 1
-	releaseUpright()
-	humanoid.PlatformStand = true
-	-- Flat on their back, head away from the hit.
-	root.CFrame = CFrame.fromMatrix(root.Position, Vector3.yAxis:Cross(away), away)
+	-- Facing the hit, so they slide backwards on their backside.
+	root.CFrame = CFrame.lookAt(root.Position, root.Position - away)
 	root.AssemblyLinearVelocity = away * force + Vector3.new(0, up, 0)
-	standUpAfter(humanoid, stun)
+	local seconds = STUN.PUSH_TIME
+	push(root, humanoid, seconds, function(elapsed)
+		return away * force * (1 - elapsed / seconds)
+	end)
+	Stun.Apply(stun, { Pose = true })
 end
 
 -- Drags the local character toward `to` (flat) at `speed` studs a second,
 -- stopping `stopShort` studs before it, then holds it `stun` seconds more.
--- It's lifted just enough to stay off the ground for the trip, so the
--- ground doesn't slow it.
 function LocalKnockback.Pull(to: Vector3, speed: number, stopShort: number, stun: number)
 	local humanoid, root = living()
 	if not humanoid or not root then
 		return
 	end
 
-	local toward = (to - root.Position) * Vector3.new(1, 0, 1)
+	local toward = (to - root.Position) * FLAT
 	local distance = toward.Magnitude
-	local direction = if distance > 0.01 then toward.Unit else root.CFrame.LookVector
+	local direction = if distance > 0.01 then toward.Unit else root.CFrame.LookVector * FLAT
 	local travel = math.max(distance - stopShort, 0)
 	local seconds = math.max(travel / math.max(speed, 0.01), SETTINGS.MIN_PULL_TIME)
+	local velocity = direction * (travel / seconds)
 
-	generation += 1
-	local mine = generation
-	humanoid.PlatformStand = true
 	root.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
-	holdUpright(root, direction)
-	root.AssemblyLinearVelocity = direction * (travel / seconds) + Vector3.new(0, Workspace.Gravity * seconds / 2, 0)
-	-- Stops it where it should land, keeping whatever fall it has left.
-	task.delay(seconds, function()
-		if generation == mine and root.Parent then
-			root.AssemblyLinearVelocity = Vector3.new(0, math.min(root.AssemblyLinearVelocity.Y, 0), 0)
-		end
+	push(root, humanoid, seconds, function()
+		return velocity
 	end)
-	standUpAfter(humanoid, seconds + stun)
+	-- A pull with no stun of its own (a zombie's grab) shows no bar for the
+	-- trip: what follows it shows its own (the grab's escape bar).
+	Stun.Apply(seconds + stun, { Bar = stun > 0 })
 end
 
 return LocalKnockback

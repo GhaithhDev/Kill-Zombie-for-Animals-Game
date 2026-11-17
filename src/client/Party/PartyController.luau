@@ -3,7 +3,11 @@
 
 	Drives the party UI, which is authored in Studio:
 
-	  HUD.LeftIcons.Party             opens and closes the panel
+	  HUD.PartyBar { Count, SlotTemplate { Avatar, Plus } }
+	                                  "1/4" and one round slot per place in the
+	                                  party: a member's headshot (you first), or a
+	                                  + for a free place. Any slot opens and
+	                                  closes the panel.
 	  Main.Frames.Party
 	    Header.Main { Count, X }
 	    Members.List.MemberTemplate   { Avatar, PlayerName, Leader, KickFrame.Kick }
@@ -33,6 +37,7 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Controllers
@@ -71,7 +76,9 @@ function PartyController.Start(Controllers)
 	local frames = UIRef.Await({ "Main", "Frames" })
 	local panel = frames:WaitForChild("Party") :: Frame
 	local inviteFrame = frames:WaitForChild("PartyInvite") :: Frame
-	local icon = UIRef.Await({ "HUD", "LeftIcons", "Party" }) :: GuiButton
+	local bar = UIRef.Await({ "HUD", "PartyBar" }) :: Frame
+	local barCount = bar:WaitForChild("Count") :: TextLabel
+	local slotTemplate = bar:WaitForChild("SlotTemplate") :: GuiButton
 
 	-- The raised headers and buttons keep their labels inside a Main frame.
 	local header = panel:WaitForChild("Header"):WaitForChild("Main")
@@ -92,7 +99,23 @@ function PartyController.Start(Controllers)
 	local acceptButton = inviteFrame:WaitForChild("YesFrame"):WaitForChild("Yes") :: GuiButton
 	local declineButton = inviteFrame:WaitForChild("NOFrame"):WaitForChild("No") :: GuiButton
 
-	PopupController.Register(panel, closeButton, icon)
+	-- Every slot toggles the panel, but PopupController takes one toggle per
+	-- frame, so the slots share one signal.
+	local toggleSignal = Signal.new()
+	PopupController.Register(panel, closeButton, nil, nil, toggleSignal)
+
+	local slots: { GuiButton } = {}
+	for index = 1, PartyConfig.MAX_SIZE do
+		local slot = slotTemplate:Clone()
+		slot.Name = `Slot{index}`
+		slot.LayoutOrder = index
+		slot.Visible = true
+		slot.Activated:Connect(function()
+			toggleSignal:Fire()
+		end)
+		slot.Parent = bar
+		slots[index] = slot
+	end
 	PopupController.Register(inviteFrame, nil, nil, true, nil)
 
 	------------------------------------------------------------------
@@ -126,6 +149,25 @@ function PartyController.Start(Controllers)
 		return list
 	end
 
+	-- You first, then the rest in the panel's order.
+	local function refreshBar(party: { Player })
+		-- Empty until PartyId replicates, so the slots agree with the count.
+		local ordered = if #party > 0 then { localPlayer } else {}
+		for _, member in party do
+			if member ~= localPlayer then
+				table.insert(ordered, member)
+			end
+		end
+		for index, slot in slots do
+			local member = ordered[index]
+			local avatar = slot:FindFirstChild("Avatar") :: ImageLabel
+			avatar.Image = if member then headshot(member) else ""
+			local plus = slot:FindFirstChild("Plus") :: TextLabel
+			avatar.Visible = member ~= nil
+			plus.Visible = member == nil
+		end
+	end
+
 	local function refresh()
 		clearRows()
 		local party = members()
@@ -133,7 +175,10 @@ function PartyController.Start(Controllers)
 		local full = #party >= PartyConfig.MAX_SIZE
 		local now = Workspace:GetServerTimeNow()
 
-		countLabel.Text = fill(PartyConfig.COUNT_TEXT, { count = #party, max = PartyConfig.MAX_SIZE })
+		local countText = fill(PartyConfig.COUNT_TEXT, { count = #party, max = PartyConfig.MAX_SIZE })
+		countLabel.Text = countText
+		barCount.Text = countText
+		refreshBar(party)
 		leaveFrame.Visible = #party > 1
 		disbandFrame.Visible = leading and #party > 1
 

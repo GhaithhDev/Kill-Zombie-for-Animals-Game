@@ -213,18 +213,25 @@ local function equipAndSave(player: Player, weaponId: string)
 	end
 end
 
--- The next weapon on sale and its price, for the "you can afford it" cue.
--- Every weapon not owned yet, with its price: any of them can be bought, and
--- AffordabilityService picks the best one the player can afford.
+-- What the "you can afford it" cue (the new-item popup, the "!") may offer:
+-- every weapon above the best one the player owns, with its price.
+-- AffordabilityService picks the best one they can afford.
 local function getCandidates(player: Player): { AffordabilityService.Candidate }
 	local candidates = {}
 	if not loaded[player] then
 		return candidates
 	end
-	for _, weaponId in WeaponsConfig.Order do
-		if not owns(player, weaponId) then
-			table.insert(candidates, { Id = weaponId, Cost = WeaponsConfig.Items[weaponId].Price })
+	-- Only what beats the best weapon they own (Order is ranked by power): a
+	-- weaker one left unbought isn't worth a popup or a "!".
+	local best = 0
+	for index, weaponId in WeaponsConfig.Order do
+		if owns(player, weaponId) then
+			best = index
 		end
+	end
+	for index = best + 1, #WeaponsConfig.Order do
+		local weaponId = WeaponsConfig.Order[index]
+		table.insert(candidates, { Id = weaponId, Cost = WeaponsConfig.Items[weaponId].Price })
 	end
 	return candidates
 end

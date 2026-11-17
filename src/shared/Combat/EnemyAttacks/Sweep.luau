@@ -15,6 +15,23 @@
 	  Wall    one wall (a wave) as wide as the area, sweeping its length (its
 	          local Z) from a random end, with a GapWidth gap at a random
 	          spot across it. Get to the gap.
+	  Walls   several walls, one per entry of Walls: { Axis, At, GapWidth? }.
+	          Axis "Length" sweeps the area's length like Wall, "Width" its
+	          width (a wall as long as the area); each sets off At seconds
+	          after Windup, from a random side, its gap (GapWidth, else the
+	          attack's) at least a gap's width from the last wall's on the
+	          same axis. Walls one after another make you thread each gap in
+	          turn; two at once (one each way) leave only where their gaps
+	          cross.
+
+	Every wall's gap is placed where each member standing in the area can
+	reach it in time (its TelegraphTime plus the wall's travel to them,
+	Common/AreaFrame.Reach), a later wall's within reach of the last gap on
+	its axis too; when none can be, the attack isn't used.
+
+	With a LingerTime, the ground a wall has passed keeps hurting
+	(LingerDamage every LingerRehit seconds, no throw) for LingerTime after
+	it arrives, except its gap's lane: no going back the way it came.
 
 	TelegraphTime before each mover sets off, its lane lights up
 	(Common/GroundStrip), filling until it goes; a wall instead lights its gap
@@ -38,6 +55,7 @@ local Workspace = game:GetService("Workspace")
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
+local AreaFrame = require(script.Parent.Common.AreaFrame)
 local AttackAnimations = require(script.Parent.Common.AttackAnimations)
 local AttackAssets = require(script.Parent.Common.AttackAssets)
 local Arms = require(script.Parent.Common.Arms)
@@ -87,8 +105,26 @@ function Sweep.Validate(config: Config, where: string)
 		end
 	elseif config.Layout == "Wall" then
 		positive(config, "GapWidth", where)
+	elseif config.Layout == "Walls" then
+		positive(config, "GapWidth", where)
+		if typeof(config.Walls) ~= "table" or #config.Walls == 0 then
+			error(`{where}: a Walls Sweep needs Walls, a list of \{ Axis, At \}`)
+		end
+		for index, wall in config.Walls do
+			if wall.Axis ~= "Length" and wall.Axis ~= "Width" then
+				error(`{where}: Walls[{index}].Axis must be "Length" or "Width"`)
+			end
+			if typeof(wall.At) ~= "number" or wall.At < 0 then
+				error(`{where}: Walls[{index}].At must be a number, at least 0`)
+			end
+		end
 	else
-		error(`{where}: a Sweep's Layout must be "Lanes" or "Wall"`)
+		error(`{where}: a Sweep's Layout must be "Lanes", "Wall" or "Walls"`)
+	end
+	if config.LingerTime ~= nil then
+		for _, field in { "LingerTime", "LingerDamage", "LingerRehit" } do
+			positive(config, field, where)
+		end
 	end
 	local telegraph = get(config, "TelegraphTime")
 	if telegraph <= 0 or telegraph > config.Windup then
@@ -97,7 +133,14 @@ function Sweep.Validate(config: Config, where: string)
 	-- The attack sets each mover off (Draw), so it lasts until the last one
 	-- has gone, and the pose settles; clients draw INTERPOLATION_DELAY behind.
 	-- The movers outlive it on their own.
-	local lastSetOff = if config.Layout == "Lanes" then (config.Lanes - 1) * config.LaneDelay else 0
+	local lastSetOff = 0
+	if config.Layout == "Lanes" then
+		lastSetOff = (config.Lanes - 1) * config.LaneDelay
+	elseif config.Layout == "Walls" then
+		for _, wall in config.Walls do
+			lastSetOff = math.max(lastSetOff, wall.At)
+		end
+	end
 	local needed = math.max(get(config, "SettleTime"), lastSetOff) + DELAY
 	if (config.Recovery or 0) < needed then
 		error(`{where}: its Recovery must cover the last mover setting off or SettleTime, and the drawing delay ({needed}s)`)
@@ -155,26 +198,90 @@ local function planLanes(config: Config, bounds, target: Vector3): { Mover }
 	return movers
 end
 
--- The wave: the area's whole width, down its length, with a gap.
-local function planWall(config: Config, bounds): { Mover }
-	local halfX, halfZ = bounds.Size.X / 2, bounds.Size.Z / 2
+-- Where a wall's gap may go, in the area's frame along the wall (its other
+-- axis): within reach of every member standing in the area, from where they
+-- stand, in the time they have between its strip lighting up and the wall
+-- reaching them (TelegraphTime, then its travel to them), and after an
+-- earlier wall on the same axis within reach of that one's gap. Returns the
+-- range (low, high), or nil when nothing fits.
+local function gapRange(config: Config, bounds, alongX: boolean, sign: number, start: number, room: number, gapWidth: number, previous: number?, context): (number?, number?)
+	local telegraph = get(config, "TelegraphTime")
+	-- A player reaching the gap's edge is through, so its half width counts.
+	local low, high = -room, room
+	for _, target in context.Targets do
+		local at = bounds.CFrame:PointToObjectSpace(target.Root.Position)
+		local across = if alongX then at.Z else at.X
+		local along = if alongX then at.X else at.Z
+		local travel = math.max((along - start) * sign, 0) / config.Speed
+		local reach = AreaFrame.Reach(telegraph + travel) + gapWidth / 2
+		low, high = math.max(low, across - reach), math.min(high, across + reach)
+	end
+	if previous then
+		local reach = AreaFrame.Reach(telegraph) + gapWidth / 2
+		low, high = math.max(low, previous - reach), math.min(high, previous + reach)
+	end
+	if low > high then
+		return nil, nil
+	end
+	return low, high
+end
+
+-- One wall the area's whole span, sweeping along `axis` ("Length": its local
+-- Z; "Width": its local X) from a random end, setting off `at` seconds after
+-- Windup, with a gap `gapWidth` wide that every member can reach (gapRange)
+-- and, where it can, at least a gap's width from `previous` (the last gap on
+-- that axis, in the area's own frame). Returns the mover and where its gap
+-- is, for the next wall; nil when no gap is in reach.
+local function planWall(config: Config, bounds, axis: string, at: number, gapWidth: number, previous: number?, context): (Mover?, number?)
+	local alongX = axis == "Width"
+	local halfAcross = (if alongX then bounds.Size.Z else bounds.Size.X) / 2
+	local halfAlong = (if alongX then bounds.Size.X else bounds.Size.Z) / 2
 	local sign = if math.random() < 0.5 then 1 else -1
-	local from = toWorld(bounds, 0, -sign * (halfZ + config.HitDepth / 2))
-	local way = bounds.CFrame:VectorToWorldSpace(Vector3.zAxis * sign) * FLAT
-	local room = halfX - config.GapWidth / 2 - get(config, "GapEdgeMargin")
+	local start = -sign * (halfAlong + config.HitDepth / 2)
+	local room = math.max(halfAcross - gapWidth / 2 - get(config, "GapEdgeMargin"), 0)
+	local low, high = gapRange(config, bounds, alongX, sign, start, room, gapWidth, previous, context)
+	if not low or not high then
+		return nil, nil
+	end
+	local gap = low + math.random() * (high - low)
+	for _ = 2, get(config, "GapTries") do
+		if not previous or math.abs(gap - previous) >= gapWidth then
+			break
+		end
+		gap = low + math.random() * (high - low)
+	end
+	local from = if alongX then toWorld(bounds, start, 0) else toWorld(bounds, 0, start)
+	local localWay = if alongX then Vector3.xAxis else Vector3.zAxis
+	local way = bounds.CFrame:VectorToWorldSpace(localWay * sign) * FLAT
+	-- GapAt runs along the mover's own `across`.
+	local gapAxis = bounds.CFrame:VectorToWorldSpace(if alongX then Vector3.zAxis else Vector3.xAxis) * FLAT
 	return {
-		{
-			SX = from.X,
-			SZ = from.Z,
-			DX = way.X,
-			DZ = way.Z,
-			Length = bounds.Size.Z + config.HitDepth,
-			At = 0,
-			Width = bounds.Size.X,
-			GapAt = (math.random() * 2 - 1) * math.max(room, 0),
-			GapWidth = config.GapWidth,
-		},
-	}
+		SX = from.X,
+		SZ = from.Z,
+		DX = way.X,
+		DZ = way.Z,
+		Length = halfAlong * 2 + config.HitDepth,
+		At = at,
+		Width = halfAcross * 2,
+		GapAt = gap * gapAxis:Dot(way:Cross(UP)),
+		GapWidth = gapWidth,
+	}, gap
+end
+
+-- Every entry of Walls (or the one Wall), each gap in reach; nil when one
+-- can't be.
+local function planWalls(config: Config, walls, context): { Mover }?
+	local movers = {}
+	local lastGap = {}
+	for _, wall in walls do
+		local mover, gap = planWall(config, context.Bounds, wall.Axis, wall.At, wall.GapWidth or config.GapWidth, lastGap[wall.Axis], context)
+		if not mover then
+			return nil
+		end
+		lastGap[wall.Axis] = gap
+		table.insert(movers, mover)
+	end
+	return movers
 end
 
 function Sweep.Plan(enemy, config: Config, context)
@@ -182,7 +289,15 @@ function Sweep.Plan(enemy, config: Config, context)
 	if not target then
 		return nil
 	end
-	local movers = if config.Layout == "Lanes" then planLanes(config, context.Bounds, target) else planWall(config, context.Bounds)
+	local movers
+	if config.Layout == "Lanes" then
+		movers = planLanes(config, context.Bounds, target)
+	else
+		movers = planWalls(config, if config.Layout == "Walls" then config.Walls else { { Axis = "Length", At = 0 } }, context)
+		if not movers then
+			return nil
+		end
+	end
 	return { X = enemy.Position.X, Z = enemy.Position.Z, DirX = enemy.Facing.X, DirZ = enemy.Facing.Z, Movers = movers }
 end
 
@@ -254,6 +369,36 @@ function Sweep.Hazards(attack)
 			})
 		end
 	end
+	-- What a wall has passed keeps hurting (LingerTime): a box per piece
+	-- growing behind it from where it set off.
+	if config.LingerTime then
+		for index, mover in attack.Plan.Movers do
+			local start = Vector3.new(mover.SX, 0, mover.SZ)
+			local way = Vector3.new(mover.DX, 0, mover.DZ)
+			local across = way:Cross(UP)
+			local function travelled(t: number): number
+				return math.max((middleAt(attack, mover, t) - start).Magnitude, 0.01)
+			end
+			for _, piece in pieces(mover) do
+				local offset, width = piece[1], piece[2]
+				table.insert(hazards, {
+					Shape = "Box",
+					Center = function(t: number): Vector3
+						return start + way * (travelled(t) / 2) + across * offset
+					end,
+					Direction = way,
+					Length = travelled,
+					Width = width,
+					From = setsOffAt(attack, mover),
+					To = arrivesAt(attack, mover) + config.LingerTime,
+					Damage = config.LingerDamage,
+					Rehit = config.LingerRehit,
+					Knock = false,
+					Group = `Linger{index}`,
+				})
+			end
+		end
+	end
 	return hazards
 end
 
@@ -293,6 +438,28 @@ local function buildMover(config: Config, mover: Mover): { { Part: BasePart, Off
 	return built
 end
 
+-- With a LingerTime, the ground the mover passes, shown in LingerColor
+-- filling behind it: one strip per piece, its gap left out.
+local function lingerStrips(enemy, config: Config, mover: Mover)
+	local strips = {}
+	if not config.LingerTime then
+		return strips
+	end
+	local way = Vector3.new(mover.DX, 0, mover.DZ)
+	local across = way:Cross(UP)
+	local look = {
+		TelegraphColor = get(config, "LingerColor"),
+		TelegraphTransparency = 1,
+		TelegraphFillTransparency = get(config, "LingerTransparency"),
+	}
+	for _, piece in pieces(mover) do
+		local start = Vector3.new(mover.SX, 0, mover.SZ) + across * piece[1]
+		local ground = Vector3.new(start.X, enemy:GroundAt(mover.SX + way.X * mover.Length / 2, mover.SZ + way.Z * mover.Length / 2), start.Z)
+		table.insert(strips, GroundStrip.new(look, ground, way, mover.Length, piece[2]))
+	end
+	return strips
+end
+
 -- A mover crossing the area on its own, after the attack is gone too: it
 -- rises out of the water at its edge, bobs across throwing spray, and sinks
 -- at the far edge. Its lane's strip goes once it has passed.
@@ -303,6 +470,7 @@ local function run(enemy, attack, mover: Mover, strip)
 	local built = buildMover(config, mover)
 	local renderClock = clockOf(enemy)
 	local startAt, endsAt = setsOffAt(attack, mover), arrivesAt(attack, mover)
+	local linger = lingerStrips(enemy, config, mover)
 	local lift = get(config, "MoverLift")
 	local rise = get(config, "RiseTime")
 	local bob, roll = get(config, "BobHeight"), math.rad(get(config, "RollDegrees"))
@@ -316,8 +484,16 @@ local function run(enemy, attack, mover: Mover, strip)
 	local connection
 	connection = RunService.Heartbeat:Connect(function()
 		local clock = renderClock()
+		for _, strip in linger do
+			strip:SetProgress((clock - startAt) * attack.Config.Speed / mover.Length)
+		end
 		if clock >= endsAt then
 			connection:Disconnect()
+			task.delay(config.LingerTime or 0, function()
+				for _, strip in linger do
+					strip:Destroy()
+				end
+			end)
 			JuiceDirector.StopSound(cue, EnemyAttacksConfig.SOUND_FADE)
 			if strip then
 				strip:Destroy()

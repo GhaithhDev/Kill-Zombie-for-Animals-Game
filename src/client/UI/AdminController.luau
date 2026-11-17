@@ -10,8 +10,9 @@
 		Header / TargetBar / Tabs / Player / Give / Server / Events / Picker
 
 	Rows are self-describing: a row with a "Picker" attribute names the config
-	list its primary box chooses from, and a row carrying a DurationInput has a
-	second value. So the wiring below is generic over all 15 rows - adding one
+	list its primary box chooses from, a row carrying a DurationInput has a
+	second value, and a row with an "OpensFrame" attribute opens that
+	Main.Frames popup instead of running a command (Server.WarpToStage). So the wiring below is generic over all 15 rows - adding one
 	is a Studio change plus a PLAYER_COMMANDS entry on the server, not an edit
 	here.
 ]]
@@ -301,6 +302,21 @@ function AdminController.Start(Controllers)
 		local button = row.SpawnFrame.Toggle
 		local buttonLabel = button.TextLabel
 		local defaultText = buttonLabel.Text
+
+		-- A row with an OpensFrame attribute opens that Main.Frames popup (its
+		-- own controller does the rest, e.g. StageWarpController) instead of
+		-- running a command, so it has no input boxes.
+		local opensFrame = row:GetAttribute("OpensFrame")
+		if typeof(opensFrame) == "string" then
+			button.Activated:Connect(function()
+				local frame = panel.Parent:FindFirstChild(opensFrame)
+				if frame and frame:IsA("Frame") then
+					popupController.Open(frame)
+				end
+			end)
+			return
+		end
+
 		local primaryBox = row.InputFrame.TextBox
 		local secondaryFrame = row:FindFirstChild("DurationInput")
 		local secondaryBox = secondaryFrame and secondaryFrame.TextBox

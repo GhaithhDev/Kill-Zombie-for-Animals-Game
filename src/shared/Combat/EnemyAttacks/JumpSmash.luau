@@ -1,7 +1,9 @@
 --[[
 	JumpSmash
 
-	The enemy leaps at the nearest member standing within MaxDistance and
+	The enemy leaps at the nearest member standing within MaxDistance (and at
+	least MinDistance away, if set: a zombie's pounce goes for players it
+	can't just punch) and
 	lands where they stood when it jumped (kept inside the area), hitting
 	everyone within Radius of that spot. A red circle on the ground shows
 	where it will land, its inner disc filling up as the landing gets close,
@@ -43,9 +45,10 @@ end
 
 function JumpSmash.Plan(enemy, config, context)
 	local nearest, nearestDistance = nil, config.MaxDistance
+	local closest = config.MinDistance or 0
 	for _, target in context.Targets do
 		local distance = ((target.Root.Position - enemy.Position) * FLAT).Magnitude
-		if distance <= nearestDistance then
+		if distance <= nearestDistance and distance >= closest then
 			nearest, nearestDistance = target, distance
 		end
 	end

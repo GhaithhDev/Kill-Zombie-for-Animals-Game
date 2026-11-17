@@ -27,7 +27,10 @@
 	it every frame, on the same delayed clock as the enemy's movement. When it
 	ends, a Persistent kind keeps being drawn (Background, a volcano) until the
 	enemy dies, and one whose hazards outlast it (a strip that keeps burning)
-	is still judged until they're done (Lingering). An attack set
+	is still judged until they're done (Lingering). An enemy's DeathAttack
+	(an exploder's blast, a puddle) goes off after it's gone: the server
+	sends it (EnemyDeathAttack) and it's drawn and judged from Remains, a
+	stand-in where it fell, until it's done. An attack set
 	Invulnerable keeps the enemy unhittable until it ends, as the server does.
 	Each enemy plays its idle or walk animation as it stands or moves
 	(EnemyAnimations). Movement, reactions and corpses run on JuiceDirector's
@@ -63,6 +66,7 @@ local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 
 --//Modules
+local AttackConfig = require(script.Parent.AttackConfig)
 local DamageMath = require(script.Parent.DamageMath)
 local EncounterSnapshot = require(script.Parent.EncounterSnapshot)
 local EnemyAnimations = require(script.Parent.EnemyAnimations)
@@ -183,6 +187,9 @@ function EncounterContext.new()
 		Trove = Trove.new(),
 		Encounters = {}, -- [encounterId] = { Id, Area, Wave, Phase, FloorY, TopY }
 		Enemies = {}, -- [enemyId] = Enemy
+		-- [enemyId] = a stand-in for a dead enemy whose DeathAttack is still
+		-- going off (EnemyDeathAttack): Attack, Lingering, RenderPosition.
+		Remains = {},
 		PendingHits = {}, -- [seq] = { At, Entries = { { Enemy, Damage } } }
 		Buffer = {}, -- hit records waiting for the next flush
 		SinceFlush = 0,
@@ -743,6 +750,8 @@ function EncounterContext:_OnSync(state)
 	encounter.Phase = state.Phase
 	encounter.FloorY = state.FloorY
 	encounter.TopY = state.TopY
+	encounter.AreaCFrame = state.AreaCFrame
+	encounter.AreaSize = state.AreaSize
 
 	local listed = {}
 	for _, data in state.Enemies do
@@ -768,6 +777,12 @@ function EncounterContext:_OnEnded(encounterId: number, reason: string)
 			self:_Forget(enemy)
 		end
 	end
+	for id, remains in self.Remains do
+		if remains.EncounterId == encounterId then
+			self:_EndAttack(remains, true)
+			self.Remains[id] = nil
+		end
+	end
 	self.EncounterEnded:Fire(encounter, reason)
 end
 
@@ -785,7 +800,9 @@ function EncounterContext:_OnHealth(encounterId: number, changes)
 			self:_ResolvePending(change.Seq, enemy.Id)
 		end
 
-		local byTeammate = change.By ~= nil and not mine
+		-- A change of this player's own that this client didn't predict (no
+		-- Seq: a Revenge, RespawnService) plays out like a teammate's.
+		local byTeammate = change.By ~= nil and (not mine or change.Seq == nil)
 		local attacker = if change.By then Players:GetPlayerByUserId(change.By) else nil
 		local wasAlive = enemy.Alive
 		if byTeammate and enemy.Model and wasAlive then
@@ -802,7 +819,9 @@ function EncounterContext:_OnHealth(encounterId: number, changes)
 				enemy:React(attackerRoot.Position, change.Damage or 0)
 			end
 		end
-		self:_SettleLife(enemy, byTeammate, attacker)
+		-- A death nobody dealt (an exploder blowing itself up) pops too.
+		local selfKill = change.By == nil and change.Health <= 0
+		self:_SettleLife(enemy, byTeammate or selfKill, attacker)
 	end
 end
 
@@ -843,13 +862,68 @@ end
 -- server), for whichever of the enemy's attacks started at `startAt`;
 -- dropped if it's gone.
 function EncounterContext:_OnAttackUpdate(encounterId: number, enemyId: number, startAt: number, update)
-	local enemy = self.Enemies[enemyId]
+	local enemy = self.Enemies[enemyId] or self.Remains[enemyId]
 	local attack = enemy and Hazards.AttackAt(enemy, startAt)
 	if not attack or enemy.EncounterId ~= encounterId then
 		return
 	end
 	if attack.Kind.Update then
 		attack.Kind.Update(enemy, attack, update)
+	end
+end
+
+-- A dead enemy's DeathAttack going off where it fell: drawn and judged on
+-- its own from Remains (_StepRemains), whether or not its model is still
+-- here.
+function EncounterContext:_OnDeathAttack(encounterId: number, enemyId: number, enemyType: string, name: string, startAt: number, landsAt: number, plan)
+	local config = EnemiesConfig.Items[enemyType]
+	if not self.Encounters[encounterId] or not config or typeof(plan) ~= "table" then
+		return
+	end
+	local previous = self.Remains[enemyId]
+	if previous then
+		self:_EndAttack(previous, true)
+	end
+	local x = if typeof(plan.X) == "number" then plan.X else 0
+	local z = if typeof(plan.Z) == "number" then plan.Z else 0
+	local remains = setmetatable({
+		Id = enemyId,
+		EncounterId = encounterId,
+		Type = enemyType,
+		Config = config,
+		Context = self,
+		Alive = false,
+		HipHeight = 0,
+		Background = {},
+		Lingering = {},
+		Attack = nil,
+	}, Enemy)
+	remains.RenderPosition = Vector3.new(x, remains:GroundAt(x, z), z)
+	remains.Attack = newAttack(remains, name, startAt, landsAt, plan)
+	if remains.Attack then
+		self.Remains[enemyId] = remains
+	end
+end
+
+-- Draws every DeathAttack going off, and lets each go once it's drawn and
+-- nothing of it can hit any more.
+function EncounterContext:_StepRemains(clock: number, now: number)
+	for id, remains in self.Remains do
+		local attack = remains.Attack
+		if attack then
+			local _, done = attack.Kind.Draw(remains, attack, clock, now)
+			if done then
+				self:_EndAttack(remains)
+			end
+		end
+		for startAt, lingering in remains.Lingering do
+			if clock > lingering.LingerUntil + EncounterConfig.INTERPOLATION_DELAY then
+				remains.Lingering[startAt] = nil
+			end
+		end
+		if not remains.Attack and next(remains.Lingering) == nil then
+			self.Remains[id] = nil
+		end
 	end
 end
 
@@ -919,12 +993,15 @@ function EncounterContext:_Listen()
 	self.Trove:Connect(Net:RemoteEvent(combat.EnemyAttackUpdate.Name).OnClientEvent, function(encounterId, enemyId, startAt, update)
 		self:_OnAttackUpdate(encounterId, enemyId, startAt, update)
 	end)
+	self.Trove:Connect(Net:RemoteEvent(combat.EnemyDeathAttack.Name).OnClientEvent, function(encounterId, enemyId, enemyType, name, startAt, landsAt, plan)
+		self:_OnDeathAttack(encounterId, enemyId, enemyType, name, startAt, landsAt, plan)
+	end)
 	-- A hazard hit the server applied itself (no report came): throw.
 	-- With `stopShort`, a pull toward that point instead (a Knockback with Pull).
 	-- `knockKey` is the hazard's KnockGroup ("" for the whole attack).
 	self.Trove:Connect(Net:RemoteEvent(combat.Knockback.Name).OnClientEvent, function(encounterId, enemyId, startAt, fromX, fromZ, force, up, stun, stopShort, knockKey)
 		-- Once per KnockGroup: not if this client already threw itself for it.
-		local enemy = self.Enemies[enemyId]
+		local enemy = self.Enemies[enemyId] or self.Remains[enemyId]
 		local attack = enemy and enemy.EncounterId == encounterId and Hazards.AttackAt(enemy, startAt)
 		if attack then
 			local key = if typeof(knockKey) == "string" then knockKey else ""
@@ -1093,6 +1170,7 @@ function EncounterContext:_Step(dt: number)
 		end
 	end
 
+	self:_StepRemains(clock, now)
 	-- The local player against every attack's hazards, as drawn.
 	LocalJudge.Step(self, clock)
 
@@ -1116,11 +1194,38 @@ end
 -- Combat context
 ------------------------------------------------------------------------
 
+-- Whether the local player stands in the encounter's area box (flat). Only
+-- they can hurt its enemies, as only they can be hurt by them; the server
+-- checks the same (EncounterService's standsIn).
+function EncounterContext:_StandsIn(encounter): boolean
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not encounter or not root or not encounter.AreaCFrame then
+		return false
+	end
+	local offset = encounter.AreaCFrame:PointToObjectSpace(root.Position)
+	return math.abs(offset.X) <= encounter.AreaSize.X / 2 and math.abs(offset.Z) <= encounter.AreaSize.Z / 2
+end
+
+-- Whether the local player can hit `enemy` right now.
+function EncounterContext:_CanHit(enemy, now: number, standing: { [number]: boolean }): boolean
+	if not enemy.Alive or now < enemy.HittableAt then
+		return false
+	end
+	local inside = standing[enemy.EncounterId]
+	if inside == nil then
+		inside = self:_StandsIn(self.Encounters[enemy.EncounterId])
+		standing[enemy.EncounterId] = inside
+	end
+	return inside
+end
+
 function EncounterContext:GetTargets(): { any }
 	local now = serverNow()
 	local targets = {}
+	local standing = {}
 	for _, enemy in self.Enemies do
-		if enemy.Alive and enemy.Root and now >= enemy.HittableAt then
+		if enemy.Root and self:_CanHit(enemy, now, standing) then
 			table.insert(targets, enemy)
 		end
 	end
@@ -1138,7 +1243,7 @@ function EncounterContext:TargetOf(part: BasePart): any?
 		node = node.Parent
 	end
 	local enemy = node and self.Enemies[node:GetAttribute(ENEMY_ID_ATTRIBUTE)]
-	if enemy and enemy.Alive and serverNow() >= enemy.HittableAt then
+	if enemy and self:_CanHit(enemy, serverNow(), {}) then
 		return enemy
 	end
 	return nil
@@ -1156,6 +1261,8 @@ function EncounterContext:_RecordFor(intent)
 		Seq = intent.Seq,
 		WeaponId = intent.WeaponId,
 		ChainStep = intent.ChainStep,
+		-- A special attack's strike (AttackConfig).
+		Strike = intent.Strike,
 		Targets = {},
 	}
 	table.insert(self.Buffer, record)
@@ -1163,7 +1270,7 @@ function EncounterContext:_RecordFor(intent)
 end
 
 function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
-	local weaponConfig = WeaponsConfig.Items[intent.WeaponId]
+	local weaponConfig = AttackConfig.Of(intent.WeaponId, intent.Strike)
 	if not weaponConfig then
 		return {}
 	end
@@ -1194,6 +1301,11 @@ function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
 		-- The server checks every target against the one point it burst at.
 		if contact.Blast then
 			record.Blast = contact.Blast
+		end
+		-- An Area strike's shape, which the server checks every target against.
+		if contact.Shape then
+			record.Origin = contact.Shape.Origin
+			record.Direction = contact.Shape.Direction
 		end
 
 		local hit = hitOf[enemy]
@@ -1254,6 +1366,10 @@ function EncounterContext:Destroy()
 		self:_DestroyModel(enemy)
 	end
 	table.clear(self.Enemies)
+	for _, remains in self.Remains do
+		self:_EndAttack(remains, true)
+	end
+	table.clear(self.Remains)
 	LocalJudge.Forget(self)
 	self.Trove:Destroy()
 end

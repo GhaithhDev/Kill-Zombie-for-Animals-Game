@@ -307,6 +307,12 @@ EnemyAttacksConfig.Kinds.Charge = {
 	-- strip shows. At least one server tick (0.1), under DashTime. Each
 	-- charge it turns from ends with SkidSound (default its SnapSound).
 	AimAhead = 0.3,
+	-- With the attack's TrailTime (a burning trail): TrailAsset copies
+	-- (Shared.Assets.BossAttacks.<AssetFolder>) at TrailScale of their size,
+	-- laid end to end along each charge, sinking away over SinkTime once it
+	-- stops burning.
+	TrailScale = 1,
+	SinkTime = 0.4,
 }
 
 EnemyAttacksConfig.Kinds.MudBomb = {
@@ -592,6 +598,14 @@ EnemyAttacksConfig.Kinds.DropRain = {
 	ImpactRange = 70,
 	DustColor = Color3.fromRGB(214, 180, 120),
 	DustParticles = 30,
+	-- With the attack's Sprout (a mine): the PrimeAsset swapped in PrimeTime
+	-- seconds before it goes off, blinking to BlinkTransparency every
+	-- BlinkPeriod seconds, then a fireball of BurstColor lasting BurstTime.
+	PrimeTime = 0.6,
+	BlinkPeriod = 0.1,
+	BlinkTransparency = 0.5,
+	BurstColor = Color3.fromRGB(150, 255, 120),
+	BurstTime = 0.4,
 }
 
 -- The Thornstalker's shoulders: the same joint names and axes as the
@@ -877,6 +891,9 @@ EnemyAttacksConfig.Kinds.Volcano = {
 	ImpactRange = 90,
 	DustColor = Color3.fromRGB(70, 55, 50),
 	DustParticles = 30,
+	-- With the attack's PullRadius (a black hole): the pull stops this many
+	-- studs from its middle.
+	PullStopShort = 6,
 }
 
 EnemyAttacksConfig.Kinds.Sweep = {
@@ -902,6 +919,8 @@ EnemyAttacksConfig.Kinds.Sweep = {
 	TelegraphFillTransparency = 0.5,
 	GapColor = Color3.fromRGB(80, 220, 120),
 	GapEdgeMargin = 6,
+	-- Tries at a gap at least a gap's width from the last wall's before taking any.
+	GapTries = 12,
 	-- Spray: SprayParticles of SprayColor off a mover's front every
 	-- SprayInterval seconds, and SetOffSpray chunks of SprayAssets thrown up
 	-- where it sets off (about SpraySpeed up and SpraySpread out, studs a
@@ -926,6 +945,10 @@ EnemyAttacksConfig.Kinds.Sweep = {
 	RaisedForward = 165,
 	RaiseTime = 0.4,
 	SettleTime = 0.8,
+	-- With the attack's LingerTime: the ground a wall has passed glows
+	-- LingerColor, LingerTransparency see-through, until it stops hurting.
+	LingerColor = Color3.fromRGB(120, 220, 90),
+	LingerTransparency = 0.65,
 }
 
 EnemyAttacksConfig.Kinds.Enrage = {
@@ -1049,10 +1072,379 @@ EnemyAttacksConfig.Kinds.Temple = {
 	DustParticles = 30,
 }
 
+-- The raise-then-slam pose the area attacks below share (Common/Stance):
+-- arms RaisedForward degrees up over RaiseTime, tipping RearLean back; over
+-- SlamTime, ending at Windup, they slam to SlamForward as it tips SlamLean
+-- forward and drops SlamDrop studs; it holds HoldTime past its last strike,
+-- then straightens up over SettleTime.
+local AREA_SLAM = {
+	ArmRig = PHARAOH_ARMS,
+	RaisedForward = 160,
+	SlamForward = 35,
+	RearLean = 10,
+	SlamLean = 16,
+	SlamDrop = 1.5,
+	RaiseTime = 0.5,
+	SlamTime = 0.15,
+	HoldTime = 0.3,
+	SettleTime = 0.5,
+}
+
+-- Copies AREA_SLAM's fields into `kind`, under its own.
+local function withSlam(kind)
+	for field, value in AREA_SLAM do
+		if kind[field] == nil then
+			kind[field] = value
+		end
+	end
+	return kind
+end
+
+EnemyAttacksConfig.Kinds.Grid = withSlam({
+	-- Each struck tile red, filling until its wave strikes; with ShowSafe the
+	-- tiles a wave spares green (SafeColor), so players see where to go.
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.8,
+	TelegraphFillTransparency = 0.55,
+	SafeColor = Color3.fromRGB(80, 255, 120),
+	ShowSafe = true,
+	-- Seconds a struck tile stays dangerous from its strike (0: the moment).
+	StrikeHold = 0,
+	-- Lanes: how many strips each wave spares, and the most strips a safe one
+	-- moves between waves. Path: how many tiles wide the path is.
+	SafeCount = 1,
+	MaxSafeShift = 2,
+	PathWidth = 2,
+	-- What a struck tile throws up: "Rise" (SpikeAsset props bursting up,
+	-- Common/Spikes) or "Bolt" (BoltAsset lightning). About one every
+	-- AssetSpacing studs, kept TileInset of the tile off its edges, at most
+	-- MaxAssetsPerWave a wave.
+	StrikeStyle = "Rise",
+	AssetSpacing = 10,
+	TileInset = 0.15,
+	MaxAssetsPerWave = 48,
+	-- A Rise prop: at SpikeScale of its size (give or take SpikeScaleJitter),
+	-- sunk SpikeSink studs, up over RiseTime, standing SpikeHold, sinking over
+	-- SinkTime, throwing SpikeDustParticles of DustColor.
+	SpikeScale = 1,
+	SpikeScaleJitter = 0.15,
+	SpikeSink = 0.5,
+	RiseTime = 0.2,
+	SpikeHold = 0.6,
+	SinkTime = 0.4,
+	SpikeDustParticles = 4,
+	-- A Bolt: at BoltScale, fading over BoltTime, with BoltSparks of BoltColor.
+	BoltScale = 1,
+	BoltTime = 0.35,
+	BoltColor = Color3.fromRGB(255, 240, 120),
+	BoltSparks = 6,
+	-- Each wave's landing at the struck tile nearest the local player:
+	-- LandSound, a shake fading to nothing at ImpactRange, DustParticles.
+	DustColor = Color3.fromRGB(200, 180, 150),
+	DustParticles = 16,
+	LandSound = "GroundSmash",
+	LandShake = 0.5,
+	ImpactRange = 90,
+})
+
+EnemyAttacksConfig.Kinds.Flood = withSlam({
+	-- The whole area glows TelegraphColor, from TelegraphTransparency to
+	-- TelegraphFillTransparency at Windup; the safe circles show SafeColor
+	-- (SafeTransparency ring, SafeFillTransparency fill). Circles are kept
+	-- EdgeMargin studs in from the area's edges.
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.9,
+	TelegraphFillTransparency = 0.6,
+	SafeColor = Color3.fromRGB(80, 255, 120),
+	SafeTransparency = 0.35,
+	SafeFillTransparency = 0.55,
+	EdgeMargin = 4,
+	-- The glow is a slab GlowThickness studs thick, GlowLift studs above the
+	-- ground (under the circles).
+	GlowThickness = 0.1,
+	GlowLift = 0.03,
+	-- Tries at a spot apart from the others (a safe circle, a decoy) before
+	-- taking any.
+	SpotTries = 12,
+	-- Seconds it keeps hurting from Windup (0: once), and how often then.
+	-- Knock false: it hurts without throwing anyone.
+	HoldTime = 0,
+	Rehit = 1,
+	Knock = false,
+	-- Shrink: seconds the safe circle takes to close, ending at Windup.
+	ShrinkTime = 3,
+	-- Decoys: studs from a real circle, and seconds before Windup they turn
+	-- red with DecoySound.
+	DecoyDistance = 18,
+	DecoyReveal = 1,
+	DecoySound = "Alert",
+	-- The eruption: StrikeBursts bursts of StrikeColor (StrikeParticles each)
+	-- across the area outside the safe circles, StrikeProps of them with a
+	-- SpikeAsset rising (no SpikeAsset, none); while it lingers, LingerBursts
+	-- more every LingerInterval; the glow fades over FadeTime after.
+	StrikeColor = Color3.fromRGB(255, 120, 60),
+	StrikeParticles = 10,
+	StrikeBursts = 24,
+	StrikeProps = 10,
+	LingerBursts = 6,
+	LingerInterval = 0.3,
+	FadeTime = 0.5,
+	-- Its props (Common/Spikes), as for Grid.
+	SpikeScale = 1,
+	SpikeScaleJitter = 0.15,
+	SpikeSink = 0.5,
+	RiseTime = 0.2,
+	SpikeHold = 0.6,
+	SinkTime = 0.4,
+	SpikeDustParticles = 4,
+	DustColor = Color3.fromRGB(200, 180, 150),
+	DustParticles = 20,
+	LandSound = "Explosion",
+	LandShake = 0.8,
+	ImpactRange = 120,
+})
+
+EnemyAttacksConfig.Kinds.Mark = withSlam({
+	-- The mark under each marked player, filling until it bursts.
+	TelegraphColor = Color3.fromRGB(255, 80, 200),
+	TelegraphTransparency = 0.5,
+	TelegraphFillTransparency = 0.35,
+	-- Seconds before the burst the mark stops following its player (at
+	-- least one server tick, 0.1).
+	LockTime = 0.6,
+	-- The burst: "Burst" (a fireball of StrikeColor over FireballTime with
+	-- StrikeParticles) or "Bolt" (BoltAsset lightning, arcs to everyone it
+	-- caught). With a SpikeAsset, Props of it burst up round the edge.
+	StrikeStyle = "Burst",
+	StrikeColor = Color3.fromRGB(255, 150, 210),
+	FireballTime = 0.45,
+	StrikeParticles = 20,
+	Props = 6,
+	BoltScale = 1,
+	BoltTime = 0.35,
+	BoltColor = Color3.fromRGB(255, 240, 120),
+	BoltSparks = 10,
+	SpikeScale = 1,
+	SpikeScaleJitter = 0.15,
+	SpikeSink = 0.5,
+	RiseTime = 0.2,
+	SpikeHold = 0.5,
+	SinkTime = 0.4,
+	SpikeDustParticles = 4,
+	DustColor = Color3.fromRGB(255, 190, 220),
+	DustParticles = 16,
+	LandSound = "Explosion",
+	LandShake = 0.5,
+	ImpactRange = 90,
+})
+
+EnemyAttacksConfig.Kinds.Rotor = withSlam({
+	-- Degrees each line's hazard reaches ahead of the line itself.
+	LeadAngle = 6,
+	-- Each line is SegmentAsset copies at SegmentScale, end to end; behind it
+	-- TrailGhosts copies spread over its trail, the nearest
+	-- GhostTransparency see-through and the rest fading out.
+	SegmentScale = 1,
+	TrailGhosts = 3,
+	GhostTransparency = 0.5,
+	-- A lightning strike (BoltAsset, Common/Spikes.Bolt) on a line every
+	-- BoltInterval seconds.
+	BoltInterval = 0.35,
+	BoltScale = 1,
+	BoltTime = 0.3,
+	BoltColor = Color3.fromRGB(255, 240, 120),
+	BoltSparks = 6,
+	-- The hum (looped) for a local player within ImpactRange of the boss,
+	-- and the slam as it starts.
+	LoopSound = "Proximity/WallMoving",
+	-- Studs past ImpactRange the hum keeps going, so it doesn't stop and
+	-- start at the edge.
+	HumStopMargin = 10,
+	-- Beyond this many studs from the camera it isn't drawn at all.
+	DrawDistance = 300,
+	DustColor = Color3.fromRGB(255, 240, 160),
+	DustParticles = 30,
+	LandSound = "Boss Stomp",
+	LandShake = 1,
+	ImpactRange = 90,
+})
+
+EnemyAttacksConfig.Kinds.Cage = withSlam({
+	-- The circle round each caged player, filling until the walls burst up.
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.7,
+	TelegraphFillTransparency = 0.5,
+	-- The walls (SpikeAsset, Common/Spikes): each WallOverlap of its width
+	-- over the next so the ring is closed, HitThickness studs deep for the
+	-- hit, standing HoldTime seconds solid before sinking.
+	WallOverlap = 0.15,
+	HitThickness = 3,
+	HoldTime = 3,
+	SpikeScale = 1,
+	SpikeScaleJitter = 0,
+	SpikeSink = 0.5,
+	RiseTime = 0.25,
+	SinkTime = 0.5,
+	SpikeDustParticles = 4,
+	DustColor = Color3.fromRGB(120, 80, 60),
+	DustParticles = 20,
+	LandSound = "GroundSmash",
+	LandShake = 0.5,
+	ImpactRange = 90,
+})
+
 -- The arm rigs above by name, for an attack in EnemiesConfig whose boss
 -- doesn't have its kind's default rig (its ArmRig field). UpperArms is every
 -- rig with "UpperArm_R"/"UpperArm_L" shoulders (Pharaoh Mummy, Thornstalker,
 -- Undead Yeti).
+------------------------------------------------------------------------
+-- Regular zombies' special attacks
+------------------------------------------------------------------------
+
+-- What goes off where an enemy dies (its DeathAttack): an exploder's blast,
+-- a puddle. Sounds are under SoundService.SFX.
+EnemyAttacksConfig.Kinds.DeathBurst = {
+	-- The circle through its fuse (none when it goes off at once).
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.75,
+	TelegraphFillTransparency = 0.45,
+	-- A fireball of BurstColor swelling to the attack's Radius over
+	-- FireballTime, FireballLift studs off the ground (false: no fireball,
+	-- only the splash of dust).
+	Fireball = true,
+	BurstColor = Color3.fromRGB(255, 150, 60),
+	FireballTime = 0.45,
+	FireballLift = 1.5,
+	-- The splash (Common/Impact): DustParticles of DustColor, LandSound and a
+	-- LandShake fading to nothing at ImpactRange studs.
+	DustColor = Color3.fromRGB(255, 120, 50),
+	DustParticles = 35,
+	LandSound = "Explosion",
+	LandShake = 0.7,
+	ImpactRange = 60,
+	-- A puddle (with the attack's PuddleTime): PuddleAsset from
+	-- Shared.Assets.BossAttacks.<the attack's AssetFolder>, sunk PuddleSink
+	-- studs, spreading over PuddleSpreadTime, fading over its last
+	-- PuddleFadeTime seconds. The attack's PuddleColor recolours it.
+	PuddleAsset = "MudPuddle",
+	PuddleSink = 0.2,
+	PuddleSpreadTime = 0.25,
+	PuddleFadeTime = 0.6,
+}
+
+-- An exploder's fuse.
+EnemyAttacksConfig.Kinds.Detonate = {
+	-- The circle of its blast filling round it.
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.75,
+	TelegraphFillTransparency = 0.45,
+	-- It swells to SwellScale times its size by the end, shaking up to Shake
+	-- studs, and blinks BlinkColor for BlinkTime seconds, the blinks
+	-- quickening from BlinkStart to BlinkEnd seconds apart, each with
+	-- BeepSound for a local player within ImpactRange studs.
+	SwellScale = 1.35,
+	Shake = 0.35,
+	BlinkColor = Color3.fromRGB(255, 255, 255),
+	BlinkTime = 0.12,
+	BlinkStart = 0.45,
+	BlinkEnd = 0.08,
+	BeepSound = "CountdownBeep",
+	ImpactRange = 70,
+}
+
+-- A zombie grabbing the nearest player and holding them.
+EnemyAttacksConfig.Kinds.Grab = {
+	-- The strip of its reach through the wind-up.
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.75,
+	TelegraphFillTransparency = 0.45,
+	-- Both arms come up ArmsForward degrees (90 is straight ahead), ArmsIn
+	-- degrees in toward each other, as it leans WindupLean degrees back;
+	-- at Windup it lunges LungeDistance studs in over LungeTime.
+	ArmsForward = 85,
+	ArmsIn = -15,
+	WindupLean = 10,
+	LungeDistance = 1.5,
+	LungeTime = 0.15,
+	-- Holding someone it leans HoldLean degrees in, wobbling ShakeLean
+	-- degrees at ShakeSpeed (radians a second). Letting go it stumbles
+	-- StumbleDistance studs back and StumbleLean degrees over the attack's
+	-- StumbleTime.
+	HoldLean = 12,
+	ShakeLean = 6,
+	ShakeSpeed = 22,
+	StumbleDistance = 2.5,
+	StumbleLean = 18,
+	-- The squeeze hurts the held player while they're within SqueezeRadius
+	-- studs of where it pulled them.
+	SqueezeRadius = 6,
+	-- Seconds after being let go (or breaking free) that no zombie can grab
+	-- that player again; while held, none can either.
+	ImmuneTime = 3,
+	-- With nobody caught, the server waits this share of the attack's
+	-- MissRecovery for the caught player's report before giving up (a later
+	-- report still holds them).
+	MissWaitShare = 0.75,
+	-- The fastest anyone presses, a second: the server refuses a break-free
+	-- sooner than the attack's Presses could have been pressed at it.
+	MaxPressRate = 15,
+	-- Breaking free pushes the player EscapePush studs a second away and
+	-- EscapeHop up. Sounds: the catch, and breaking free.
+	EscapePush = 45,
+	EscapeHop = 25,
+	CatchSound = "CartoonPunch",
+	EscapeSound = "Slide",
+	ImpactRange = 60,
+}
+
+-- A zombie howling to speed up the zombies round it.
+EnemyAttacksConfig.Kinds.Howl = {
+	-- The boosted enemies' aura: a ParticleEmitter in
+	-- Shared.Assets.BossAttacks.<the attack's AssetFolder>.
+	AssetFolder = "Zombies",
+	AuraAsset = "HowlAura",
+	-- The shockwave (Common/Shockwave): a RingColor disc swelling to the
+	-- attack's Radius, as in Roar, with HowlSound, HowlShake and the camera
+	-- pushed HowlPush studs, fading to nothing at ImpactRange.
+	RingColor = Color3.fromRGB(255, 70, 60),
+	RingTransparency = 0.45,
+	RingLift = 0.3,
+	RingTime = 0.5,
+	DustColor = Color3.fromRGB(255, 90, 80),
+	DustParticles = 25,
+	HowlSound = "ZombieGrowl",
+	HowlShake = 0.4,
+	HowlPush = 1,
+	ImpactRange = 70,
+	-- The pose: RearLean degrees back through the wind-up, HowlLean forward
+	-- as it howls, settling over SettleTime.
+	RearLean = 22,
+	HowlLean = 12,
+	SettleTime = 0.5,
+}
+
+-- A zombie tunnelling under a player and bursting up.
+EnemyAttacksConfig.Kinds.Burrow = {
+	-- The circle where it will burst up, from its lock to Windup.
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.75,
+	TelegraphFillTransparency = 0.45,
+	-- It sinks its height plus BuryExtra studs. Dirt: DustParticles of
+	-- DustColor as it dives and bursts out, TrailParticles every
+	-- TrailInterval seconds while it tunnels.
+	BuryExtra = 1,
+	DustColor = Color3.fromRGB(130, 105, 75),
+	DustParticles = 35,
+	TrailParticles = 4,
+	TrailInterval = 0.08,
+	-- Bursting out it leaps LeapHeight studs (over the attack's EmergeTime),
+	-- with LandSound and a LandShake fading to nothing at ImpactRange.
+	LeapHeight = 5,
+	LandSound = "GroundSmash",
+	LandShake = 0.6,
+	ImpactRange = 55,
+}
+
 EnemyAttacksConfig.ArmRigs = {
 	Swampjaw = SWAMPJAW_ARMS,
 	UpperArms = PHARAOH_ARMS,
@@ -1063,6 +1455,15 @@ EnemyAttacksConfig.ArmRigs = {
 -- still plays: a viewer who arrives later (a late join, a client that
 -- stalled) skips it instead of hearing it all at once.
 EnemyAttacksConfig.LATE_EFFECT_WINDOW = 0.5
+
+-- Attacks that cover the whole area but a safe part (Grid, Flood, Sweep's
+-- Walls): every safe spot is placed within reach of every player standing in
+-- the area when it's shown. Reach is the player's walk speed times the
+-- warning's seconds times REACH_SHARE (0.75: a quarter to spare for turning
+-- and lag).
+EnemyAttacksConfig.AREA_ATTACKS = {
+	REACH_SHARE = 0.75,
+}
 
 -- Seconds a looped or long attack sound (a rumble, the sea) fades out over
 -- once the effect it belongs to is over (JuiceDirector.StopSound).

@@ -210,6 +210,31 @@ return {
 	["GreatSwordSwing2"] = "rbxassetid://80893937620659",
 	["GreatSwordSwing3"] = "rbxassetid://102846521563494",
 
+	-- Special attacks (SpecialAttacksConfig), built by tools/SpecialPoses and
+	-- published to the group through Open Cloud (sources in
+	-- ServerStorage.KeyframeSequences.Specials). A rebuilt one needs a new upload.
+	SpecialWhirlwind = "rbxassetid://92810854130774",
+	SpecialPhantomDash = "rbxassetid://132145977348060",
+	SpecialEarthsplitter = "rbxassetid://135038643595786",
+	SpecialFanTheHammer = "rbxassetid://110058387422928",
+	SpecialBulletHose = "rbxassetid://104119162401644",
+	SpecialRailshot = "rbxassetid://116058249545315",
+	SpecialDragonsBreath = "rbxassetid://109189887143297",
+	SpecialFlashFreeze = "rbxassetid://102223844253445",
+	SpecialClusterBarrage = "rbxassetid://114817689281342",
+	SpecialRingOfFire = "rbxassetid://125747811248014",
+	SpecialGrandHaul = "rbxassetid://112261299382167",
+	SpecialMissileSwarm = "rbxassetid://136542695892975",
+	SpecialSweepingBeam = "rbxassetid://116124520116330",
+	SpecialStormField = "rbxassetid://135640112827155",
+	SpecialSingularity = "rbxassetid://90387156311081",
+	SpecialArmageddon = "rbxassetid://104377995397619",
+
+	-- The dazed sit while stunned by a throw (CombatConfig.STUN), built by
+	-- tools/StunPoses and published like the specials (source in
+	-- ServerStorage.KeyframeSequences.Player).
+	PlayerStunned = "rbxassetid://89840158888026",
+
 	--Other animations
 	BatSwing = "rbxassetid://86249763798042", 
 	Slash1 = "rbxassetid://79542385645488",

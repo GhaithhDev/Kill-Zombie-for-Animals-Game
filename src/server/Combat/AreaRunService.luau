@@ -38,8 +38,10 @@ local Workspace = game:GetService("Workspace")
 --//Configs
 local AreasConfig = require(ReplicatedStorage.Shared.Configs.AreasConfig)
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
+local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
+local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 
 --//Modules
@@ -107,8 +109,21 @@ function AreaRunService.MarkCleared(partyId: number, areaName: string)
 	AreaRunService.Cleared:Fire(partyId, areaName)
 end
 
+-- Players being moved somewhere else on their way through the hub (a
+-- revive spawns them there, then moves them back to where they fell), who
+-- don't count as home meanwhile.
+local heldAway: { [Player]: true } = {}
+
+-- While `held`, `player` never counts as home (RespawnService's revives).
+function AreaRunService.HoldAway(player: Player, held: boolean)
+	heldAway[player] = if held then true else nil
+end
+
 -- Alive and standing in the safe zone.
 function AreaRunService.IsHome(player: Player): boolean
+	if heldAway[player] then
+		return false
+	end
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -212,7 +227,46 @@ function AreaRunService.Init()
 	PartyService.Disbanded:Connect(onDisbanded)
 end
 
+-- Studio only (CombatDevController's U): every stage but each biome's last
+-- counts as cleared on the player's party's run, so every boss can be fought
+-- without playing the stages before it. Sent as a party change, so the walls
+-- just go, without a toast for each.
+local function devOpenBossFights(player: Player)
+	local party = PartyService.GetParty(player)
+	if not RunService:IsStudio() or not party then
+		return
+	end
+	local cleared = {}
+	for _, areaName in AreasConfig.Order do
+		if AreasConfig.Items[areaName].Stage < AreasConfig.STAGE_COUNT then
+			cleared[areaName] = true
+		end
+	end
+	AreaRunService.SetClearedQuietly(party.Id, cleared, false)
+end
+
+-- Test tools (the U key, StageWarpService): the party's run counts
+-- `cleared` as cleared, added to what it had, or in its place when
+-- `replace`. Sent as a party change, so the walls just go, without a toast
+-- or a fresh clear's show for each. A replace starts a new run: the old one
+-- ends first, as a reset without its toast (Reset ends the party's fights and
+-- opens their unopened cages), so no fight from it is left behind.
+function AreaRunService.SetClearedQuietly(partyId: number, cleared: { [string]: true }, replace: boolean)
+	if replace and runs[partyId] then
+		runs[partyId] = nil
+		AreaRunService.Reset:Fire(partyId)
+	end
+	local run = runOf(partyId)
+	for areaName in cleared do
+		run.Cleared[areaName] = true
+	end
+	run.Away = true
+	AreaRunService.Merged:Fire(partyId)
+end
+
 function AreaRunService.Start(Services)
+	Net:Connect(RemoteConfig.Areas.DevOpenBossFights.Name, devOpenBossFights)
+
 	-- Walking into an area is what makes a run worth resetting.
 	Services.AreaPresence.Entered:Connect(function(player: Player)
 		local party = PartyService.GetParty(player)

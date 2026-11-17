@@ -25,7 +25,6 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
@@ -35,16 +34,14 @@ local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacks
 local Arms = require(script.Parent.Common.Arms)
 local AttackAnimations = require(script.Parent.Common.AttackAnimations)
 local AttackAssets = require(script.Parent.Common.AttackAssets)
-local Effects = require(script.Parent.Parent.Juice.Effects)
 local GroundSector = require(script.Parent.Common.GroundSector)
 local HoldStill = require(script.Parent.Common.HoldStill)
 local Impact = require(script.Parent.Common.Impact)
+local Spikes = require(script.Parent.Common.Spikes)
 local Stance = require(script.Parent.Common.Stance)
 local WindupGlow = require(script.Parent.Common.WindupGlow)
-local WorldFilter = require(script.Parent.Parent.WorldFilter)
 
 local FLAT = Vector3.new(1, 0, 1)
-local UP = Vector3.yAxis
 
 local get = EnemyAttacksConfig.Get
 
@@ -152,33 +149,6 @@ end
 -- Client
 ------------------------------------------------------------------------
 
--- One spike bursting up at `ground`, standing SpikeHold, then sinking away.
--- It outlives the attack.
-local function raiseSpike(config, ground: Vector3)
-	local spike = AttackAssets.Clone(config.AssetFolder, get(config, "SpikeAsset"))
-	local scale = get(config, "SpikeScale") * (1 + (math.random() * 2 - 1) * get(config, "SpikeScaleJitter"))
-	spike.Size *= scale
-	local height = spike.Size.Y
-	local final = CFrame.new(ground + UP * (height / 2 - get(config, "SpikeSink")))
-		* CFrame.Angles(0, math.random() * math.pi * 2, 0)
-	local buried = final - UP * height
-	spike.CFrame = buried
-	spike.Parent = WorldFilter.PropsFolder()
-	TweenService:Create(spike, TweenInfo.new(get(config, "RiseTime"), Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		CFrame = final,
-	}):Play()
-	Effects.Burst(ground + UP, get(config, "DustColor"), get(config, "SpikeDustParticles"))
-
-	local sink = get(config, "SinkTime")
-	task.delay(get(config, "RiseTime") + get(config, "SpikeHold"), function()
-		local info = TweenInfo.new(sink, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		TweenService:Create(spike, info, { CFrame = buried, Transparency = 1 }):Play()
-		task.delay(sink, function()
-			spike:Destroy()
-		end)
-	end)
-end
-
 -- Every slice of `wave` erupting: its spikes, scattered over the slice, and
 -- one landing (sound, shake, dust) at the spike nearest the local player.
 local function erupt(enemy, attack, wave: number)
@@ -201,7 +171,7 @@ local function erupt(enemy, attack, wave: number)
 			local x = center.X + math.cos(angle) * distance
 			local z = center.Z + math.sin(angle) * distance
 			local ground = Vector3.new(x, enemy:GroundAt(x, z), z)
-			raiseSpike(config, ground)
+			Spikes.Raise(config, ground)
 			local away = Impact.DistanceTo(ground)
 			if away < nearestDistance then
 				nearest, nearestDistance = ground, away

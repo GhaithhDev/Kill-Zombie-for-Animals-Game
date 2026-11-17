@@ -22,6 +22,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
@@ -141,6 +142,12 @@ local function judgeAttack(enemy, attack, root: BasePart, previous: number, cloc
 		if not Hazards.CanHit(hazard, state.JudgeHits[key], clock) then
 			continue
 		end
+		if hazard.Only ~= nil and hazard.Only ~= Players.LocalPlayer.UserId then
+			continue
+		end
+		if hazard.Immune and (Players.LocalPlayer:GetAttribute(hazard.Immune) or 0) > Workspace:GetServerTimeNow() then
+			continue
+		end
 		if Hazards.Test(hazard, root.Position, previous, clock, 0, airborne) then
 			if hazard.Victims and claimedByOthers(attack, hazard, root, clock) then
 				continue
@@ -172,15 +179,21 @@ function LocalJudge.Step(context, clock: number)
 	end
 	local airborne = now - airAt <= SETTINGS.AIR_BEFORE
 
-	for _, enemy in context.Enemies do
-		if not enemy.Alive then
-			continue
-		end
+	local function judgeAll(enemy)
 		for _, attack in Hazards.AttacksOf(enemy) do
 			if attack.Kind.Hazards then
 				judgeAttack(enemy, attack, root, previous, clock, now, airborne)
 			end
 		end
+	end
+	for _, enemy in context.Enemies do
+		if enemy.Alive then
+			judgeAll(enemy)
+		end
+	end
+	-- What dead enemies left going off (their DeathAttacks).
+	for _, remains in context.Remains or {} do
+		judgeAll(remains)
 	end
 end
 

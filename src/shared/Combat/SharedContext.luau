@@ -15,13 +15,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 --//Configs
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
-local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 
 --//Modules
+local AttackConfig = require(script.Parent.AttackConfig)
 local DamageMath = require(script.Parent.DamageMath)
 
 -- A prediction the server never answers (rejected, or lost to a leave) is
@@ -110,7 +110,7 @@ end
 
 -- Every contact is on the boss, so they make one hit.
 function SharedContext:ApplyHits(intent, contacts: { any }): { any }
-	local weaponConfig = WeaponsConfig.Items[intent.WeaponId]
+	local weaponConfig = AttackConfig.Of(intent.WeaponId, intent.Strike)
 	if not weaponConfig or not self:_UpdateAlive() then
 		return {}
 	end
@@ -119,13 +119,18 @@ function SharedContext:ApplyHits(intent, contacts: { any }): { any }
 	-- the point it burst at, which the server checks the boss against.
 	local blast = contacts[1].Blast
 	local scale = contacts[1].Scale
+	-- An Area strike's shape (FireModes/Area), checked against the boss.
+	local shape = contacts[1].Shape
 
 	self.AttackRemote:FireServer({
 		Seq = intent.Seq,
 		WeaponId = intent.WeaponId,
 		ChainStep = intent.ChainStep,
+		Strike = intent.Strike,
 		Count = count,
 		Blast = blast,
+		Origin = shape and shape.Origin,
+		Direction = shape and shape.Direction,
 	})
 
 	local clock = os.clock()

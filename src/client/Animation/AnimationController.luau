@@ -14,9 +14,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 --//Configs
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
-local AnimationsConfig = require(ReplicatedStorage.Shared.Configs.Animations.AnimationsConfig)
 
 --//Packages
+local AnimationIds = require(ReplicatedStorage.Shared.Packages.AnimationIds)
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 
 local AnimationController = {}
@@ -69,9 +69,12 @@ local function getTrack(animator: Animator, animationName: string): AnimationTra
 		return track
 	end
 
-	local animationId = AnimationsConfig[animationName]
-	if not animationId or animationId == "" then
-		warn("AnimationController: no animation configured for", animationName)
+	-- Also a Studio-only "kfs:" animation not published yet (AnimationIds).
+	local animationId = AnimationIds.Resolve(animationName)
+	if not animationId then
+		if not AnimationIds.IsUnpublished(animationName) then
+			warn("AnimationController: no animation configured for", animationName)
+		end
 		return nil
 	end
 

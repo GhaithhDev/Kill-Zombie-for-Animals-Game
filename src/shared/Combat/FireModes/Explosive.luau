@@ -75,8 +75,12 @@ function Explosive.FlightTime(weaponConfig, step: number): number
 	return time
 end
 
--- The share of full damage a blast does to a target `distance` studs from it.
+-- The share of full damage a blast does to a target `distance` studs from it
+-- (all of it with Falloff = false, a special's Burst).
 function Explosive.Falloff(weaponConfig, distance: number): number
+	if weaponConfig.Falloff == false then
+		return 1
+	end
 	local radius = weaponConfig.BlastRadius
 	local full = radius * EXPLOSIVE.FULL_DAMAGE_SHARE
 	if distance <= full then
@@ -170,7 +174,9 @@ local function nearSide(point: Vector3, target): Vector3
 end
 
 -- Every target the blast at `point` catches, for its share of the damage.
-local function strike(shot, point: Vector3)
+-- Also how FireModes/Burst strikes.
+function Explosive.StrikeAt(shot, point: Vector3)
+	runner()
 	local config = shot.Config
 	local radius = config.BlastRadius
 	local caught = {}
@@ -214,6 +220,7 @@ function Explosive.Fire(shot)
 		Seq = shot.Intent.Seq,
 		WeaponId = shot.Intent.WeaponId,
 		ChainStep = shot.Step,
+		Strike = shot.Intent.Strike,
 		Direction = direction,
 		Seed = seed,
 		Landing = landing,
@@ -221,7 +228,7 @@ function Explosive.Fire(shot)
 
 	local showRing = shot.Config.LandingRing ~= false
 	runner().Fire(spec(shot.Config, shot.Muzzle, landing, showRing, function(point: Vector3)
-		strike(shot, point)
+		Explosive.StrikeAt(shot, point)
 	end))
 end
 

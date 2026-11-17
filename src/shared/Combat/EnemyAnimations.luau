@@ -9,60 +9,30 @@
 	without an Animator plays nothing.
 
 	An AnimationsConfig value "kfs:<Folder>/<Name>" is an animation built in
-	Studio but not published yet: the KeyframeSequence at
-	ReplicatedStorage.Shared.Assets.KeyframeSequences.<Folder>.<Name> plays
-	itself, in Studio playtests only (KeyframeSequenceProvider). A live game
-	warns once and plays nothing for it: publish it and put its
-	"rbxassetid://..." in AnimationsConfig.
+	Studio but not published yet; it plays in Studio playtests only
+	(Packages/AnimationIds).
 ]]
 
-local KeyframeSequenceProvider = game:GetService("KeyframeSequenceProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local AnimationsConfig = require(ReplicatedStorage.Shared.Configs.Animations.AnimationsConfig)
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
 
+local AnimationIds = require(ReplicatedStorage.Shared.Packages.AnimationIds)
+
 local FADE_TIME = EncounterConfig.JUICE.ANIMATION_FADE_TIME
-local UNPUBLISHED = "^kfs:(.+)/(.+)$"
 
 -- One Animation per name, shared by every enemy.
 local animations: { [string]: Animation } = {}
 local warnedNoAnimator: { [string]: true } = {}
-
-local warnedUnpublished: { [string]: true } = {}
-
--- An unpublished animation's temporary id, or nil where that can't be made
--- (a live game).
-local function unpublishedId(name: string, folderName: string, sequenceName: string): string?
-	local root = ReplicatedStorage.Shared.Assets:FindFirstChild("KeyframeSequences")
-	local folder = root and root:FindFirstChild(folderName)
-	local sequence = folder and folder:FindFirstChild(sequenceName)
-	local ok, id = false, nil
-	if sequence and sequence:IsA("KeyframeSequence") then
-		ok, id = pcall(KeyframeSequenceProvider.RegisterKeyframeSequence, KeyframeSequenceProvider, sequence)
-	end
-	if not ok and not warnedUnpublished[name] then
-		warnedUnpublished[name] = true
-		warn(`EnemyAnimations: {name} isn't published, so it only plays in Studio; publish it and put its id in AnimationsConfig`)
-	end
-	return if ok then id else nil
-end
 
 local function getAnimation(name: string): Animation?
 	local cached = animations[name]
 	if cached then
 		return cached
 	end
-	local id = AnimationsConfig[name]
+	local id = AnimationIds.Resolve(name)
 	if not id then
 		return nil
-	end
-	local folderName, sequenceName = string.match(id, UNPUBLISHED)
-	if folderName then
-		id = unpublishedId(name, folderName, sequenceName)
-		if not id then
-			return nil
-		end
 	end
 	local animation = Instance.new("Animation")
 	animation.Name = name

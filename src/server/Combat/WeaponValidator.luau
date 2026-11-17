@@ -27,6 +27,19 @@
 	PinBlast(point) holds an Explosive shot to one burst: the first point its
 	hits name is the only one later hits may name.
 	What the attack hit is each fight type's own business.
+
+	A special attack's strikes (a record with Strike) skip the seq order:
+	SpecialAttackService opens a window when the special is used
+	(OpenSpecial), and each strike counts while that window is open, against
+	its weapon's special, up to the strike's Count and no faster than its
+	Interval (SpecialAttacksConfig). A strike with neither (Overdrive's
+	faster shots) spends the same fire budget as ordinary attacks, at its own
+	Cooldown, so the two can't be fired side by side. Each runs on its
+	strike's config (AttackConfig), so the shot's Config, reach and claims
+	are the strike's, and its reach is measured from where the player stood
+	when the special was used as well as from where they stand now (its
+	points were picked there). Strikes that share a SamePoint name must all
+	burst at one point (Singularity's pulls and burst).
 ]]
 
 --//Services
@@ -36,9 +49,11 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 --//Configs
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
+local SpecialAttacksConfig = require(ReplicatedStorage.Shared.Configs.SpecialAttacksConfig)
 local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 
 --//Modules
+local AttackConfig = require(ReplicatedStorage.Shared.Combat.AttackConfig)
 local WeaponStats = require(ReplicatedStorage.Shared.Combat.WeaponStats)
 
 --//Services
@@ -68,6 +83,25 @@ export type Shot = {
 	-- Where its shell burst, once a hit has said (Explosive).
 	BlastAt: Vector3?,
 	PinBlast: (self: Shot, point: Vector3) -> boolean,
+	-- The special attack strike it is, if it is one.
+	Strike: string?,
+	-- An Area strike's shape, once a hit has named it (FireModes/Area).
+	Shape: any?,
+}
+
+-- A special attack in use: its strikes count until ExpiresAt (os.clock).
+type Window = {
+	WeaponId: string,
+	OpenedAt: number,
+	ExpiresAt: number,
+	-- Where the player stood when they used it.
+	Origin: Vector3,
+	-- The point each SamePoint group burst at, once a hit has said.
+	Pins: { [string]: Vector3 },
+	-- Strikes opened so far, by strike name.
+	Opened: { [string]: number },
+	-- Every seq a strike has used, so none is opened twice.
+	Seqs: { [number]: true },
 }
 
 local FLAT = Vector3.new(1, 0, 1)
@@ -78,6 +112,8 @@ local lastSeq: { [Player]: number } = {}
 local budgets: { [Player]: { Value: number, At: number } } = {}
 -- A gun's shots whose hits may still come in: [player][seq] = Shot.
 local openShots: { [Player]: { [number]: Shot } } = {}
+-- The special attack each player last used.
+local windows: { [Player]: Window } = {}
 
 -- Spends a swing's cooldown from the player's fire-rate budget, or refuses.
 local function spendBudget(player: Player, cooldown: number): boolean
@@ -152,6 +188,33 @@ local function pinBlast(self: Shot, point: Vector3): boolean
 	return (point - self.BlastAt).Magnitude <= BLAST_MATCH
 end
 
+-- A shot of `weaponConfig` (a weapon's, or a special's strike's) at `step`,
+-- from where `root` stands.
+local function newShot(player: Player, weaponId: string, weaponConfig, step: number, root: BasePart): Shot
+	local pellets = weaponConfig.Pellets or 1
+	local fireMode = FireModes[weaponConfig.FireMode]
+	local lifetime = if fireMode.FlightTime then fireMode.FlightTime(weaponConfig, step) else 0
+	-- A tethered projectile can hit each target again on its way back.
+	local passes = if fireMode.Passes then fireMode.Passes(weaponConfig) else 1
+	return {
+		Player = player,
+		WeaponId = weaponId,
+		Config = weaponConfig,
+		Step = step,
+		Origin = root.Position,
+		ExpiresAt = os.clock() + lifetime + CombatConfig.SHOT_HIT_GRACE,
+		PerTarget = pellets * passes,
+		Total = pellets * WeaponStats.Get(weaponConfig, "MaxTargets", step) * passes,
+		Claimed = {},
+		ClaimedTotal = 0,
+		Claim = claim,
+		DistanceTo = distanceTo,
+		BlastAt = nil,
+		PinBlast = pinBlast,
+		Strike = weaponConfig.Strike,
+	}
+end
+
 -- Checks a new attack and spends its budget. Returns its shot, or nil.
 local function open(player: Player, record: any): Shot?
 	if typeof(record) ~= "table" or typeof(record.Seq) ~= "number" or typeof(record.WeaponId) ~= "string" then
@@ -179,28 +242,7 @@ local function open(player: Player, record: any): Shot?
 	if not step or not spendBudget(player, WeaponStats.Get(weaponConfig, "Cooldown", step)) then
 		return nil
 	end
-
-	local pellets = weaponConfig.Pellets or 1
-	local fireMode = FireModes[weaponConfig.FireMode]
-	local lifetime = if fireMode.FlightTime then fireMode.FlightTime(weaponConfig, step) else 0
-	-- A tethered projectile can hit each target again on its way back.
-	local passes = if fireMode.Passes then fireMode.Passes(weaponConfig) else 1
-	return {
-		Player = player,
-		WeaponId = weaponId,
-		Config = weaponConfig,
-		Step = step,
-		Origin = root.Position,
-		ExpiresAt = os.clock() + lifetime + CombatConfig.SHOT_HIT_GRACE,
-		PerTarget = pellets * passes,
-		Total = pellets * WeaponStats.Get(weaponConfig, "MaxTargets", step) * passes,
-		Claimed = {},
-		ClaimedTotal = 0,
-		Claim = claim,
-		DistanceTo = distanceTo,
-		BlastAt = nil,
-		PinBlast = pinBlast,
-	}
+	return newShot(player, weaponId, weaponConfig, step, root)
 end
 
 local function pruneShots(player: Player)
@@ -216,12 +258,104 @@ local function pruneShots(player: Player)
 	end
 end
 
+-- Whether a strike opened `opened` times so far may open again now: under
+-- its Count, and no faster than its Interval. One with neither spends the
+-- ordinary fire budget at its config's Cooldown.
+local function strikeAllowed(player: Player, window: Window, strike, config, opened: number, clock: number): boolean
+	if strike.Count == nil and strike.Interval == nil then
+		return spendBudget(player, config.Cooldown)
+	end
+	if strike.Count and opened >= strike.Count then
+		return false
+	end
+	local interval = strike.Interval
+	if not interval or interval <= 0 then
+		return true
+	end
+	local elapsed = clock - window.OpenedAt + SpecialAttacksConfig.STRIKE_SLACK
+	return opened < 1 + math.floor(elapsed / (interval * CombatConfig.COOLDOWN_TOLERANCE))
+end
+
+-- A special attack's strike: the one already open under this seq, or a new
+-- one if the player's open window allows it. Returns its shot, or nil.
+local function openStrike(player: Player, record: any): Shot?
+	if typeof(record.Seq) ~= "number" or not AttackConfig.HasStrike(record.WeaponId, record.Strike) then
+		return nil
+	end
+	pruneShots(player)
+	local root = livingRoot(player)
+	if not root then
+		return nil
+	end
+	local existing = openShots[player] and openShots[player][record.Seq]
+	if existing then
+		return if existing.Strike == record.Strike and existing.WeaponId == record.WeaponId then existing else nil
+	end
+
+	local clock = os.clock()
+	local window = windows[player]
+	if not window or window.WeaponId ~= record.WeaponId or clock > window.ExpiresAt or window.Seqs[record.Seq] then
+		return nil
+	end
+	local weaponId = WeaponService.GetEquipped(player)
+	if weaponId ~= record.WeaponId or not WeaponService.CanAttack(player) then
+		return nil
+	end
+	local strike = SpecialAttacksConfig.Items[weaponId].Strikes[record.Strike]
+	local config = AttackConfig.Of(weaponId, record.Strike)
+	local opened = window.Opened[record.Strike] or 0
+	if not strikeAllowed(player, window, strike, config, opened, clock) then
+		return nil
+	end
+	window.Opened[record.Strike] = opened + 1
+	window.Seqs[record.Seq] = true
+
+	local shot = newShot(player, weaponId, config, 1, root)
+	-- Measured from where the special was used too (DistanceTo takes the
+	-- nearer of this and where they stand now).
+	shot.Origin = window.Origin
+	local group = strike.SamePoint
+	if group then
+		shot.PinBlast = function(_self, point: Vector3): boolean
+			local pinned = window.Pins[group]
+			if not pinned then
+				window.Pins[group] = point
+				return true
+			end
+			return (point - pinned).Magnitude <= BLAST_MATCH
+		end
+	end
+	openShots[player] = openShots[player] or {}
+	openShots[player][record.Seq] = shot
+	return shot
+end
+
+-- SpecialAttackService: `player` just used `weaponId`'s special standing at
+-- `origin`; its strikes now count for `duration` seconds (plus
+-- WINDOW_GRACE).
+function WeaponValidator.OpenSpecial(player: Player, weaponId: string, duration: number, origin: Vector3)
+	local clock = os.clock()
+	windows[player] = {
+		WeaponId = weaponId,
+		OpenedAt = clock,
+		ExpiresAt = clock + duration + SpecialAttacksConfig.WINDOW_GRACE,
+		Origin = origin,
+		Pins = {},
+		Opened = {},
+		Seqs = {},
+	}
+end
+
 -- A gun fired (ShotService): checked and kept open for its hits. Returns the
 -- shot, or nil if it doesn't count.
 function WeaponValidator.OpenShot(player: Player, record: any): Shot?
 	pruneShots(player)
 	if typeof(record) ~= "table" or typeof(record.WeaponId) ~= "string" then
 		return nil
+	end
+	if record.Strike ~= nil then
+		local shot = openStrike(player, record)
+		return if shot and FireModes[shot.Config.FireMode].AnnouncesShots then shot else nil
 	end
 	local weaponConfig = WeaponsConfig.Items[record.WeaponId]
 	if not weaponConfig or not FireModes[weaponConfig.FireMode].AnnouncesShots then
@@ -239,6 +373,9 @@ end
 function WeaponValidator.Accept(player: Player, record: any): Shot?
 	if typeof(record) ~= "table" or typeof(record.Seq) ~= "number" or typeof(record.WeaponId) ~= "string" then
 		return nil
+	end
+	if record.Strike ~= nil then
+		return openStrike(player, record)
 	end
 	local weaponConfig = WeaponsConfig.Items[record.WeaponId]
 	if not weaponConfig then
@@ -261,6 +398,7 @@ function WeaponValidator.Start()
 		lastSeq[player] = nil
 		budgets[player] = nil
 		openShots[player] = nil
+		windows[player] = nil
 	end)
 end
 

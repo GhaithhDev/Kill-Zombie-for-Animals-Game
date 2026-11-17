@@ -41,6 +41,16 @@
 	builds a WeaponInstance around it whenever one appears on the character.
 	While any Tool is held the weapon is hidden, its EquipAnimation stops and
 	nothing here fires.
+
+	Special attacks (SpecialAttackController) fire through here too, so
+	their hits reach the same contexts and juice:
+	  - FireStrike lands one of the special's strikes now (AttackConfig),
+	    with its own seq
+	  - SetOverride makes every ordinary attack a strike until a time
+	    (Overdrive: faster fire)
+	  - SetBusy stops ordinary attacks and the facing while a special plays
+	    out and moves the character itself
+	A strike's hits shove or pull enemies by the strike's config (Knock).
 ]]
 
 --//Services
@@ -60,9 +70,12 @@ local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 --//Combat
 local Combat = ReplicatedStorage.Shared.Combat
 local IntroGate = require(script.Parent.Parent.UI.IntroGate)
+local AttackConfig = require(Combat.AttackConfig)
 local CombatCutscene = require(Combat.CombatCutscene)
 local ContextRouter = require(Combat.ContextRouter)
 local JuiceDirector = require(Combat.Juice.JuiceDirector)
+local Knock = require(Combat.Knock)
+local Stun = require(Combat.Stun)
 local Targeter = require(Combat.Targeter)
 local WeaponInstance = require(Combat.WeaponInstance)
 local WeaponStats = require(Combat.WeaponStats)
@@ -79,6 +92,7 @@ local WEAPON_ID_ATTRIBUTE = "WeaponId"
 local ATTACK_ACTION = CombatConfig.ATTACK_ACTION
 -- How far a click or tap looks into the world for the point it aims at.
 local AIM_RAY_LENGTH = 1000
+local FLAT = Vector3.new(1, 0, 1)
 
 local FireModes = {}
 for _, module in Combat.FireModes:GetChildren() do
@@ -125,6 +139,15 @@ local spinning = false
 local spinReadyAt = 0
 local lastWantedAt = 0
 
+-- A special attack's strike every ordinary attack becomes until Until
+-- (os.clock), on the weapon it was set for (SetOverride).
+type Override = { WeaponId: string, Strike: string, Config: any, Until: number }
+local override: Override? = nil
+-- Keys of the special attacks holding ordinary attacks off (SetBusy).
+local busyKeys: { [string]: true } = {}
+-- When the weapon in hand appeared (os.clock), for EquippedFor.
+local equippedAt = 0
+
 local aimParams = RaycastParams.new()
 aimParams.FilterType = Enum.RaycastFilterType.Exclude
 -- Past invisible trigger and zone parts.
@@ -142,17 +165,46 @@ local function canUseWeapon(): boolean
 	return weapon ~= nil
 		and humanoid ~= nil
 		and humanoid.Health > 0
-		-- Knocked down (KnockbackService).
-		and not humanoid.PlatformStand
+		-- Stunned (Shared.Combat.Stun): thrown, pulled or grabbed.
+		and not Stun.IsStunned()
 		and rootPart ~= nil
 		and character ~= nil
 		and not toolInHand()
+end
+
+local function isBusy(): boolean
+	return next(busyKeys) ~= nil
+end
+
+-- The config an ordinary attack starting at `now` runs on: the override's
+-- strike while it lasts, else the weapon's.
+local function activeConfig(now: number): any
+	if override and weapon and override.WeaponId == weapon.Id and now < override.Until then
+		return override.Config
+	end
+	return weapon.Config
+end
+
+-- A strike's hit moves the enemy by the strike's own config, as the server
+-- will (the Knockback juice leaves these alone).
+local function predictStrikeKnock(config, hit)
+	hit.AttackConfig = config
+	if not hit.Target.Push or not rootPart then
+		return
+	end
+	local knock = Knock.Of(config, hit.Target:GetPosition(), hit.Blast or rootPart.Position, hit.Count)
+	if knock then
+		hit.Target:Push(knock)
+	end
 end
 
 -- Hit events for the juice. Landed fires once per attack, on the first hits a
 -- gun's projectiles bring in.
 local function deliver(attackWeapon, attack, intent, hits: { any })
 	for _, hit in hits do
+		if attack.Config and attack.Config.Strike then
+			predictStrikeKnock(attack.Config, hit)
+		end
 		attackWeapon.Events.HitPredicted:Fire(hit)
 		if hit.Confirmed then
 			attackWeapon.Events.HitConfirmed:Fire(hit)
@@ -259,13 +311,14 @@ local function resolveAttack(attackWeapon, attack)
 		return
 	end
 
-	local config = attackWeapon.Config
+	local config = attack.Config
 	local target, aimPoint = finalAim(attack)
 	local intent = {
 		Seq = attack.Seq,
 		WeaponId = attackWeapon.Id,
 		ChainStep = attack.ChainStep,
 		TargetId = target and target.Id,
+		Strike = config.Strike,
 	}
 	attackWeapon:ModifyIntent(intent)
 	attackWeapon.Events.Fired:Fire(intent)
@@ -291,13 +344,21 @@ local function tryFire(target, aimPoint: Vector3?, aimSource: AimSource?)
 		return
 	end
 
-	local config = weapon.Config
-	local step = weapon:AdvanceChain(now)
+	local config = activeConfig(now)
+	-- A strike has no chain.
+	local step = if config.Strike then 1 else weapon:AdvanceChain(now)
 	local hitTime = WeaponStats.Get(config, "HitTime", step)
 	nextFireAt = now + WeaponStats.Get(config, "Cooldown", step)
 	seq += 1
 
-	local attack = { Seq = seq, Target = target, AimPoint = aimPoint, AimSource = aimSource, ChainStep = step }
+	local attack = {
+		Seq = seq,
+		Config = config,
+		Target = target,
+		AimPoint = aimPoint,
+		AimSource = aimSource,
+		ChainStep = step,
+	}
 	local attackWeapon = weapon
 
 	-- Faces what it was aimed at through the wind-up (a charge), even with the
@@ -325,8 +386,9 @@ end
 -- at) until the follow-through ends. AutoRotate is off meanwhile, or the
 -- Humanoid would turn it back to the walking direction every frame.
 local function updateFacing(dt: number)
-	-- Knocked down: turning would stand them back up.
-	if not humanoid or not rootPart or humanoid.PlatformStand then
+	-- Stunned: a throw faces them at the hit and a pull at what pulls them. A
+	-- busy special turns the character itself.
+	if not humanoid or not rootPart or Stun.IsStunned() or isBusy() then
 		return
 	end
 	local goal = nil
@@ -356,10 +418,38 @@ local function updateFacing(dt: number)
 	rootPart.CFrame = rootPart.CFrame:Lerp(lookAt, math.min(1, dt * CombatConfig.FACE_TURN_RATE))
 end
 
+-- What auto-target may pick from. In first person the camera turns the
+-- character, so a target behind it would be swung at backwards (melee) or
+-- shot back through the player (guns): only the ones inside
+-- FIRST_PERSON.AUTO_TARGET_CONE of where the camera looks count.
+local function autoTargetCandidates(): { any }
+	local candidates = ContextRouter.GetTargets()
+	local camera = Workspace.CurrentCamera
+	if not FirstPersonView.IsActive() or not camera or not rootPart then
+		return candidates
+	end
+	local look = camera.CFrame.LookVector * FLAT
+	if look.Magnitude < 0.01 then
+		return candidates
+	end
+	look = look.Unit
+	local minDot = math.cos(math.rad(CombatConfig.FIRST_PERSON.AUTO_TARGET_CONE))
+	local origin = (rootPart :: BasePart).Position
+	local ahead = {}
+	for _, candidate in candidates do
+		local offset = (candidate:GetPosition() - origin) * FLAT
+		-- Close enough to be in arm's reach counts at any angle.
+		if offset.Magnitude <= (candidate.Radius or 0) + 1 or offset.Unit:Dot(look) >= minDot then
+			table.insert(ahead, candidate)
+		end
+	end
+	return ahead
+end
+
 -- Spins a gun with SpinUpTime up while it wants to fire, and down once it
 -- hasn't for SPIN_DOWN_DELAY. Returns whether it may shoot.
 local function updateSpin(wants: boolean, now: number): boolean
-	local spinUpTime = weapon.Config.SpinUpTime
+	local spinUpTime = activeConfig(now).SpinUpTime
 	if not spinUpTime then
 		return true
 	end
@@ -399,8 +489,14 @@ local function onHeartbeat(dt: number)
 	local now = os.clock()
 	-- The range of the swing that would start now, since a chain's steps can
 	-- reach different distances.
-	local range = WeaponStats.Get(weapon.Config, "Range", weapon:PeekChainStep(now))
-	currentTarget = Targeter.Pick(rootPart.Position, range, ContextRouter.GetTargets(), currentTarget)
+	local config = activeConfig(now)
+	local range = WeaponStats.Get(config, "Range", if config.Strike then 1 else weapon:PeekChainStep(now))
+	currentTarget = Targeter.Pick(rootPart.Position, range, autoTargetCandidates(), currentTarget)
+	-- A special is playing out: it does the attacking.
+	if isBusy() then
+		stopSpin()
+		return
+	end
 
 	-- Aiming by hand beats auto-target, and keeps the character turned to the
 	-- point between shots.
@@ -460,6 +556,7 @@ end
 
 local function buildWeapon(model: Model)
 	destroyWeapon()
+	equippedAt = os.clock()
 	local weaponId = model:GetAttribute(WEAPON_ID_ATTRIBUTE)
 	weapon = WeaponInstance.new(weaponId, model, character, true)
 	nextFireAt = math.max(nextFireAt, os.clock() + CombatConfig.EQUIP_DELAY)
@@ -549,7 +646,7 @@ local function bindInput()
 end
 
 -- The enemy auto-attack is locked on to, while the weapon can be used (nil
--- with a Tool in hand, knocked down, or nothing in range). The target
+-- with a Tool in hand, stunned, or nothing in range). The target
 -- reticle follows it.
 function WeaponController.GetAutoTarget(): any?
 	return if canUseWeapon() then currentTarget else nil
@@ -559,6 +656,157 @@ end
 -- AimsAtClick, so not melee) and can be used right now.
 function WeaponController.HoldsAimingGun(): boolean
 	return canUseWeapon() and FireModes[weapon.Config.FireMode].AimsAtClick == true
+end
+
+------------------------------------------------------------------------
+-- Special attacks
+------------------------------------------------------------------------
+
+-- Whether the weapon in hand can attack right now (alive, on their feet,
+-- not stunned, no Tool in hand).
+function WeaponController.CanUse(): boolean
+	return canUseWeapon()
+end
+
+-- The local WeaponInstance in hand, if any.
+function WeaponController.GetWeapon(): any?
+	return weapon
+end
+
+-- Seconds the weapon in hand has been in hand.
+function WeaponController.EquippedFor(): number
+	return if weapon then os.clock() - equippedAt else 0
+end
+
+-- What a special attack aims at right now: a point the player aims a gun at
+-- by hand (the mouse held, the crosshair, a tap), else the auto-target, else
+-- the nearest enemy within `range` studs (a special reaches further than
+-- the weapon), else with a gun on a keyboard and mouse, the mouse. Nil, nil:
+-- straight ahead.
+function WeaponController.GetAim(range: number): (any?, Vector3?)
+	if not weapon or not rootPart then
+		return nil, nil
+	end
+	local point = getAimPoint(os.clock())
+	if point then
+		return nil, point
+	end
+	if FirstPersonView.IsActive() then
+		return nil, aimFrom("Crosshair")
+	end
+	if currentTarget and currentTarget.Alive then
+		return currentTarget, nil
+	end
+	local nearest = Targeter.Pick((rootPart :: BasePart).Position, range, autoTargetCandidates(), nil)
+	if nearest then
+		return nearest, nil
+	end
+	local lastInput = UserInputService:GetLastInputType()
+	local onMouse = lastInput == Enum.UserInputType.Keyboard
+		or lastInput == Enum.UserInputType.MouseMovement
+		or lastInput == Enum.UserInputType.MouseButton1
+	if onMouse and FireModes[weapon.Config.FireMode].AimsAtClick then
+		return nil, aimFrom("Mouse")
+	end
+	return nil, nil
+end
+
+-- While any key is on, ordinary attacks stop and the character isn't turned
+-- toward targets: a special is moving it.
+function WeaponController.SetBusy(key: string, on: boolean)
+	busyKeys[key] = if on then true else nil
+	if not humanoid then
+		return
+	end
+	if on then
+		humanoid.AutoRotate = false
+	elseif not isBusy() then
+		facingUntil = 0
+		humanoid.AutoRotate = true
+	end
+end
+
+-- Every ordinary attack of `weaponId` is its special's strike `strike` until
+-- `untilTime` (os.clock). The next one may come as soon as the strike's own
+-- cooldown allows.
+function WeaponController.SetOverride(weaponId: string, strike: string, untilTime: number)
+	local config = AttackConfig.Of(weaponId, strike)
+	override = { WeaponId = weaponId, Strike = strike, Config = config, Until = untilTime }
+	nextFireAt = math.min(nextFireAt, os.clock() + config.Cooldown)
+end
+
+function WeaponController.ClearOverride(weaponId: string)
+	if override and override.WeaponId == weaponId then
+		override = nil
+	end
+end
+
+export type StrikeOptions = {
+	-- What the fire mode aims at (as an ordinary attack's Target/AimPoint).
+	Target: any?,
+	AimPoint: Vector3?,
+	-- Burst: the point it bursts at. Area: where a Line starts and the way it
+	-- (or a Cone) points.
+	Center: Vector3?,
+	Origin: Vector3?,
+	Direction: Vector3?,
+	-- Fires the weapon's Swing, Fired and SwingEnd, so its gun juice (muzzle
+	-- flash, recoil, shot sound) plays with it.
+	Events: boolean?,
+}
+
+-- Lands one strike of `weaponId`'s special now, through its fire mode.
+-- Returns false when the weapon isn't in hand or can't be used.
+function WeaponController.FireStrike(weaponId: string, strike: string, options: StrikeOptions?): boolean
+	if not weapon or weapon.Id ~= weaponId or not canUseWeapon() or not rootPart then
+		return false
+	end
+	local opts: StrikeOptions = options or {}
+	local config = AttackConfig.Of(weaponId, strike)
+	local strikeWeapon = weapon
+	seq += 1
+	local attack = { Seq = seq, Config = config, Target = opts.Target, AimPoint = opts.AimPoint, ChainStep = 1 }
+	local intent = {
+		Seq = seq,
+		WeaponId = weaponId,
+		ChainStep = 1,
+		TargetId = opts.Target and opts.Target.Id,
+		Strike = strike,
+	}
+	strikeWeapon:ModifyIntent(intent)
+	if opts.Events then
+		strikeWeapon.Events.Swing:Fire(attack)
+		strikeWeapon.Events.Fired:Fire(intent)
+		task.delay(CombatConfig.SWING_FOLLOW_THROUGH, function()
+			strikeWeapon.Events.SwingEnd:Fire(attack)
+		end)
+	end
+	FireModes[config.FireMode].Fire({
+		Weapon = strikeWeapon,
+		Config = config,
+		Step = 1,
+		Intent = intent,
+		Root = (rootPart :: BasePart).CFrame,
+		Muzzle = muzzleOf(strikeWeapon),
+		Target = opts.Target,
+		AimPoint = opts.AimPoint,
+		Center = opts.Center,
+		Origin = opts.Origin,
+		Direction = opts.Direction,
+		Report = function(contacts)
+			deliver(strikeWeapon, attack, intent, ContextRouter.ApplyHits(intent, contacts))
+		end,
+	})
+	return true
+end
+
+-- The weapon's muzzle (or the root) right now, where a special's shots and
+-- beams leave from.
+function WeaponController.MuzzlePosition(): Vector3?
+	if not weapon or not rootPart then
+		return nil
+	end
+	return muzzleOf(weapon)
 end
 
 function WeaponController.Start()

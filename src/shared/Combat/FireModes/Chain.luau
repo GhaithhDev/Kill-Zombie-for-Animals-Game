@@ -173,6 +173,7 @@ function Chain.Fire(shot)
 		Seq = shot.Intent.Seq,
 		WeaponId = shot.Intent.WeaponId,
 		ChainStep = step,
+		Strike = shot.Intent.Strike,
 		Direction = direction,
 		Seed = math.random(0, MAX_SEED),
 		Path = path,

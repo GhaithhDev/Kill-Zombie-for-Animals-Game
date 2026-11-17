@@ -37,6 +37,12 @@ local Template = {
 	-- Cages = { { Animal, Size } } }, or {} when there are none (CageService).
 	PendingCages = {},
 
+	-- Paid Revives and Revenges that couldn't be used when they arrived (the
+	-- player had already respawned, or nothing was left to kill): the next
+	-- death popup offers them free (RespawnService).
+	ReviveCredits = 0,
+	RevengeCredits = 0,
+
 	-- False only for a brand new player: it makes their session a tutorial session,
 	-- which plays the opening cutscene (FirstRescueController) and holds back offers
 	-- and auto-opened rewards. Profiles from before this already saved true.

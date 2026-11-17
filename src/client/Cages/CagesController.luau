@@ -255,6 +255,17 @@ local function build(info: Shown, parent: Instance): Drop?
 	}
 end
 
+-- Grows the label with the animal's size (LABEL.SIZE_SCALES). It's attached
+-- after the animal was scaled, so ScaleTo never scaled it.
+local function sizeLabel(root: Part, size: string)
+	local billboard = root:FindFirstChildOfClass("BillboardGui")
+	local scale = CagesConfig.LABEL.SIZE_SCALES[size] or 1
+	if billboard and scale ~= 1 then
+		local current = billboard.Size
+		billboard.Size = UDim2.new(current.X.Scale * scale, current.X.Offset, current.Y.Scale * scale, current.Y.Offset)
+	end
+end
+
 -- Lines the cages up side by side across `spot` (the middle of the area's
 -- floor), standing on the ground and facing the player, and works out where
 -- each model sits relative to its spot. Returns the flat direction from the
@@ -317,7 +328,8 @@ local function layOut(root: BasePart, spot: Vector3?): Vector3
 		-- flies to the player; placeLabel puts it above its head, or above the
 		-- roof when it wouldn't fit under it.
 		local animalAnchor = drop.Animal.PrimaryPart or drop.Animal:FindFirstChildWhichIsA("BasePart", true)
-		AnimalStatsGui.Attach(drop.Animal, drop.Info.Animal, drop.Info.Size, drop.Animal, animalAnchor)
+		local labelRoot = AnimalStatsGui.Attach(drop.Animal, drop.Info.Animal, drop.Info.Size, drop.Animal, animalAnchor)
+		sizeLabel(labelRoot, drop.Info.Size)
 		placeLabel(drop, true)
 	end
 	return forward
@@ -586,7 +598,18 @@ local function showcase(mySession: number, drop: Drop, reveal: CagesConfig.Revea
 	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 	highlight.Parent = animal
 
+	-- Measured without the label's root part (a real part on top of the head),
+	-- which would lift the box's centre and make the spin wobble off-axis. Its
+	-- weld comes along with it, so it goes straight back on.
+	local labelRoot = animal:FindFirstChild("StatsGuiRoot", true)
+	local labelParent = labelRoot and labelRoot.Parent
+	if labelRoot then
+		labelRoot.Parent = nil
+	end
 	local box = animal:GetBoundingBox()
+	if labelRoot then
+		labelRoot.Parent = labelParent
+	end
 	local offset = box:ToObjectSpace(animal:GetPivot())
 	playSound(OPEN.SPIN_SOUND)
 	local spun = animate(mySession, OPEN.SPIN_TIME, function(alpha)

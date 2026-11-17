@@ -133,6 +133,12 @@ local function record(attack, player: Player, hazard, index: number, now: number
 end
 
 local function canHit(attack, player: Player, hazard, index: number, now: number): boolean
+	if hazard.Only ~= nil and hazard.Only ~= player.UserId then
+		return false
+	end
+	if hazard.Immune and (player:GetAttribute(hazard.Immune) or 0) > now then
+		return false
+	end
 	if hazard.Victims then
 		local victims = victimsOf(attack, hazard, index)
 		if not victims[player.UserId] then

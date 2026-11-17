@@ -427,7 +427,7 @@ local function landAttack(attack: ActiveAttack)
 		local character = player.Character :: Model
 		local humanoid = character:FindFirstChildOfClass("Humanoid") :: Humanoid
 		humanoid:TakeDamage(attackConfig.Damage)
-		KnockbackService.RagdollAndKnockback(
+		KnockbackService.Throw(
 			character,
 			attack.Origin.Position,
 			attackConfig.KnockbackForce,
@@ -585,6 +585,15 @@ local function onAttack(player: Player, record: any)
 			return
 		end
 		scale = fireMode.Falloff(weaponConfig, fromBlast)
+	end
+	-- An Area strike (a special) must have the boss inside the shape it names.
+	if fireMode.ReadShape then
+		local shape = fireMode.ReadShape(shot, record, WorldBossConfig.RANGE_TOLERANCE)
+		local inside = shape
+			and fireMode.Covers(weaponConfig, shape, currentBoss.Root.Position, currentBoss.Radius, WorldBossConfig.RANGE_TOLERANCE)
+		if not inside then
+			return
+		end
 	end
 
 	-- A gun's pellets that struck in the same frame come as one record.

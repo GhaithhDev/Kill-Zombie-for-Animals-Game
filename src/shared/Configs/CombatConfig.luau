@@ -88,11 +88,8 @@ CombatConfig.HAZARDS = {
 	-- Most reports one player can send a second; more are dropped.
 	MAX_REPORTS_PER_SECOND = 20,
 	-- A pull (a Knockback with Pull, LocalKnockback.Pull): the shortest it
-	-- takes in seconds, so one from close by still reads, and how hard the
-	-- character is held upright meanwhile (an AlignOrientation's
-	-- Responsiveness, higher is stiffer).
+	-- takes in seconds, so one from close by still reads.
 	MIN_PULL_TIME = 0.08,
-	PULL_UPRIGHT_RESPONSIVENESS = 60,
 }
 
 -- Guns (FireModes/Projectile). Every shot is a projectile per pellet that
@@ -218,11 +215,9 @@ CombatConfig.AUTO_SHOOT = {
 	KEY_LABEL = "[{key}]  Auto Shoot: {state}",
 	ON_TEXT = "ON",
 	OFF_TEXT = "OFF",
-	-- Width over height of the button: wider when the key is shown.
-	ASPECT = 3.4,
-	KEY_ASPECT = 4.4,
 	-- On a touch screen the button sits over the Attack button: this many of
-	-- its widths wide, and this many pixels above its top.
+	-- its widths wide (as tall as its Studio aspect ratio makes that), and this
+	-- many pixels above its top.
 	TOUCH_WIDTH = 2.4,
 	TOUCH_GAP = 12,
 	-- Seconds between looks for the Attack button while it doesn't exist yet.
@@ -233,9 +228,12 @@ CombatConfig.AUTO_SHOOT = {
 -- auto-shoot is on (TargetReticleController; Assets.BillBoards.TargetReticle).
 CombatConfig.TARGET_RETICLE = {
 	-- Its width in studs: this many times the enemy's own width (its model's
-	-- bounding box), at least MIN_SIZE.
+	-- bounding box), at least MIN_SIZE, and never wider than it is on a
+	-- MAX_SIZE_ENEMY (an area zombie, its model at its fight Scale), so it
+	-- doesn't cover a whole boss.
 	SIZE_SCALE = 1.3,
 	MIN_SIZE = 4,
+	MAX_SIZE_ENEMY = "FieldZombie",
 	SPIN_SPEED = 120, -- degrees per second
 	-- It breathes: up to PULSE_SIZE bigger (a share of its size), PULSE_SPEED
 	-- times a second, and pops in from POP_FROM of its size over POP_TIME
@@ -249,8 +247,9 @@ CombatConfig.TARGET_RETICLE = {
 -- The mouse cursor while aiming a gun by hand: auto-shoot off, a gun (not a
 -- melee weapon) in hand, on a keyboard and mouse (AimCursorController).
 CombatConfig.AIM_CURSOR = {
-	-- Roblox's own crosshair (the shift-lock one); any decal id works here.
-	IMAGE = "rbxasset://textures/MouseLockedCursor.png",
+	-- "White Crosshair Cursor" from the Creator Store (decal 12275825310):
+	-- four white bars with a dark outline. An image id, not a decal id.
+	IMAGE = "rbxassetid://9102463858",
 }
 
 -- A tap on the screen (touch) aims a gun at that point and holds its trigger
@@ -292,6 +291,105 @@ CombatConfig.FIRST_PERSON = {
 	MAX_PITCH = 70,
 	-- How quickly the arms catch up with the camera (per second; higher is snappier).
 	PITCH_RATE = 18,
+	-- Auto-target only picks enemies within this many degrees (either side,
+	-- flat) of where the camera looks, so it never swings or shoots backwards.
+	AUTO_TARGET_CONE = 60,
+}
+
+-- Stuns (Shared.Combat.Stun, the client Combat/Stun controllers): a thrown
+-- or pulled player can't move, jump or attack until the stun ends, and a bar
+-- under the middle of the screen (Main.StunBar, Studio) fills up to that
+-- moment. A thrown one also slides away sitting on their backside, dazed,
+-- with stars circling their head.
+CombatConfig.STUN = {
+	-- Seconds every stun lasts at least, whatever an attack's Stun (or a
+	-- world boss attack's StunDuration) says; a Stun of 0 still stuns
+	-- nobody. Applied in Shared.Combat.Stun, so it covers every source.
+	MIN_SECONDS = 1,
+	-- A throw's slide (LocalKnockback): seconds it takes to slow evenly from
+	-- the hit's Force to a stop, and the most force (in Roblox force units)
+	-- pushing the character meanwhile; it only has to beat the Humanoid's
+	-- own braking.
+	PUSH_TIME = 0.45,
+	PUSH_MAX_FORCE = 100000,
+	-- The dazed sit (StunPoseController): the AnimationsConfig key of the
+	-- looping animation (tools/StunPoses.luau), and the seconds it blends in
+	-- as the player goes down and out as they get up.
+	ANIMATION = "PlayerStunned",
+	ANIMATION_FADE_IN = 0.12,
+	ANIMATION_FADE_OUT = 0.2,
+	-- The stars round a dazed player's head (StunStarsController, from
+	-- Shared.Assets.Effects.StunStars, Studio: one neon star part each). Seen
+	-- on every client, on anyone playing ANIMATION.
+	STARS = {
+		-- Studs above the head's centre the ring circles, and its radius.
+		HEIGHT = 1.3,
+		RADIUS = 1.1,
+		-- Degrees a second the ring turns.
+		ORBIT_SPEED = 300,
+		-- Studs each star bobs up and down, and bobs a second.
+		BOB_HEIGHT = 0.15,
+		BOB_RATE = 2.5,
+		-- Degrees a second each star spins about the vertical.
+		SPIN_SPEED = 240,
+		-- Seconds the stars take to pop in and out.
+		POP_IN_TIME = 0.18,
+		POP_OUT_TIME = 0.12,
+		-- Studs from the camera beyond which stars aren't drawn.
+		DRAW_DISTANCE = 150,
+	},
+	-- The bar's words: TITLE over it, TIME_TEXT on it ({seconds} left, one
+	-- decimal).
+	TITLE = "STUNNED!",
+	TIME_TEXT = "{seconds}s",
+	-- Seconds the bar takes to pop in and out, and the scale it pops from.
+	POP_IN_TIME = 0.15,
+	POP_OUT_TIME = 0.12,
+	POP_FROM_SCALE = 0.6,
+	-- Played once as the stun ends and the player can move again.
+	FREE_SOUND = "SpeedBoost",
+}
+
+-- Studio test key (CombatDevController): throws the local player as if an
+-- enemy DISTANCE studs in front hit them, with this Force and Up (studs a
+-- second) and a Stun of STUN seconds (raised to STUN.MIN_SECONDS). Each
+-- press while stunned adds that much to what's left.
+CombatConfig.DEV_STUN = {
+	KEY = Enum.KeyCode.J,
+	DISTANCE = 3,
+	FORCE = 40,
+	UP = 30,
+	STUN = 0.5,
+}
+
+-- The prompt while a zombie holds the local player (a Grab attack:
+-- GrabHold, GrabEscapeController): Main.GrabEscape pops in, and every press
+-- fills its bar; a full bar breaks free.
+CombatConfig.GRAB_ESCAPE = {
+	-- Over the bar, and under it by device ({key} where one is named).
+	TITLE = "GRABBED!",
+	HINTS = {
+		Keyboard = "Mash [SPACE] or click!",
+		Gamepad = "Mash (A)!",
+		Touch = "Tap fast!",
+	},
+	-- On the bar: seconds until it lets go on its own, one decimal.
+	TIME_TEXT = "{seconds}s",
+	-- Presses that count: these keys and buttons, and any click or tap.
+	KEYS = { Enum.KeyCode.Space, Enum.KeyCode.ButtonA },
+	-- The bar drains this share of itself a second, so slow presses don't
+	-- add up.
+	DRAIN_PER_SECOND = 0.15,
+	-- Each press punches the prompt to this scale and back over PUNCH_TIME.
+	PUNCH_SCALE = 1.12,
+	PUNCH_TIME = 0.08,
+	-- Seconds it pops in and out, and the scale it pops from.
+	POP_IN_TIME = 0.15,
+	POP_OUT_TIME = 0.12,
+	POP_FROM_SCALE = 0.6,
+	-- Sounds (SoundService.SFX): each press, and breaking free.
+	PRESS_SOUND = "Click",
+	FREE_SOUND = "SpeedBoost",
 }
 
 return CombatConfig

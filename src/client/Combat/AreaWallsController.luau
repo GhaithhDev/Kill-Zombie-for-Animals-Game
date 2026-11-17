@@ -13,6 +13,10 @@
 	a toast (AreasConfig.LOCKED_WALL), any other wall that should be gone just
 	goes, and when the run resets every wall comes back.
 
+	Each wall reads LOCKED (AreasConfig.LOCKED_WALL). The one ahead of the
+	stage the local player is fighting in (their CombatArea attribute) counts
+	down the enemies still alive in that stage's fight instead.
+
 	The walls stay out of Workspace until the intro and opening cutscene are
 	over (IntroGate): the cutscene is filmed in Cherry Blossom, which is
 	locked, and its wall would stand in the shots. Movement is locked
@@ -20,6 +24,7 @@
 ]]
 
 --//Services
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
@@ -32,29 +37,96 @@ local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Controllers
 local AreaRunClient = require(script.Parent.AreaRunClient)
+local EncounterController = require(script.Parent.EncounterController)
 local IntroGate = require(script.Parent.Parent.UI.IntroGate)
 local NotificationController = require(script.Parent.Parent.UI.NotificationController)
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
 
 local WALL = AreasConfig.LOCKED_WALL
+local AREA_ATTRIBUTE = "CombatArea"
+local localPlayer = Players.LocalPlayer
 
 type Box = AreaRunClient.Box
 
 local AreaWallsController = {}
 
 local walls: { [string]: BasePart } = {}
+-- [encounterId] = true once that fight has had an enemy alive, so a wall
+-- doesn't read "0 LEFT" before the first ones have spawned.
+local started: { [number]: true } = {}
 -- False until the opening is over; walls built before then wait outside Workspace.
 local shown = false
 
 local fill = TextTemplate.Fill
 
--- Across the box's front (+Z) side, as wide as the box, standing on its floor.
+-- The wall's big line, or nil if the asset has none.
+local function titleOf(wall: BasePart): TextLabel?
+	local gui = wall:FindFirstChildOfClass("SurfaceGui")
+	local frame = gui and gui:FindFirstChild("Frame")
+	return frame and frame:FindFirstChild("Label") :: TextLabel?
+end
+
+local function setTitle(wall: BasePart, text: string)
+	local title = titleOf(wall)
+	if title and title.Text ~= text then
+		title.Text = text
+	end
+end
+
+-- Enemies still alive in the fight running in `areaName`, or nil when no
+-- fight is running there or its first enemies haven't spawned yet.
+local function enemiesLeft(areaName: string): number?
+	local context = EncounterController.GetContext()
+	local encounter = context:GetEncounterIn(areaName)
+	if not encounter then
+		return nil
+	end
+	local count = 0
+	for _, enemy in context.Enemies do
+		if enemy.EncounterId == encounter.Id and enemy.Alive then
+			count += 1
+		end
+	end
+	if count > 0 then
+		started[encounter.Id] = true
+	end
+	return if started[encounter.Id] then count else nil
+end
+
+-- LOCKED on every wall but the one ahead of the stage being fought in, which
+-- shows how many enemies are left there (0 too, while the fight is on).
+local function updateTexts()
+	local current = localPlayer:GetAttribute(AREA_ATTRIBUTE)
+	local index = current and table.find(AreasConfig.Order, current)
+	local ahead = index and AreasConfig.Order[index + 1]
+	local left = if ahead and walls[ahead] then enemiesLeft(current) else nil
+	for areaName, wall in walls do
+		if areaName == ahead and left then
+			setTitle(wall, fill(WALL.LEFT_TEXT, { count = left }))
+		else
+			setTitle(wall, WALL.LOCKED_TEXT)
+		end
+	end
+end
+
+-- WALL.FRONT_OFFSET out from the box's front (+Z) side (across the entrance of
+-- the exit corridor before it), centred, as wide as that corridor's opening
+-- (WALL.WIDTH, never wider than the box) and WALL.HEIGHT tall, standing on
+-- the box's floor.
 local function build(template: BasePart, box: Box): BasePart
 	local wall = template:Clone()
 	wall.Name = `NotUnlockedWall_{box.Area}`
-	wall.Size = Vector3.new(box.Size.X, template.Size.Y, template.Size.Z)
-	wall.CFrame = box.CFrame * CFrame.new(0, (wall.Size.Y - box.Size.Y) / 2, box.Size.Z / 2)
+	wall.Size = Vector3.new(math.min(box.Size.X, WALL.WIDTH), WALL.HEIGHT or template.Size.Y, template.Size.Z)
+	wall.CFrame = box.CFrame * CFrame.new(0, (wall.Size.Y - box.Size.Y) / 2, box.Size.Z / 2 + (WALL.FRONT_OFFSET or 0))
 	wall.Anchored = true
+	local title = titleOf(wall)
+	if title then
+		title.Text = WALL.LOCKED_TEXT
+		local subtitle = title.Parent:FindFirstChild("Subtitle") :: TextLabel?
+		if subtitle then
+			subtitle.Text = WALL.SUBTITLE_TEXT
+		end
+	end
 	wall.Parent = if shown then Workspace else nil
 	return wall
 end
@@ -109,6 +181,13 @@ function AreaWallsController.Start()
 		shown = true
 		for _, wall in walls do
 			wall.Parent = Workspace
+		end
+	end)
+
+	task.spawn(function()
+		while true do
+			updateTexts()
+			task.wait(WALL.COUNT_INTERVAL)
 		end
 	end)
 end

@@ -263,7 +263,8 @@ function Temple.Step(enemy, attack, now: number, context)
 	if now < attack.NextToppleAt then
 		return nil
 	end
-	attack.NextToppleAt += config.ToppleInterval
+	-- Never behind `now`: a paused fight doesn't make up its missed topples at once.
+	attack.NextToppleAt = math.max(attack.NextToppleAt + config.ToppleInterval, now)
 	for n, topple in attack.Topples do
 		if topple.FallAt < now - get(config, "ToppleKeep") then
 			attack.Topples[n] = nil

@@ -19,6 +19,11 @@
 	Common/SolidWhenClear) and enemies walk around it (Obstacles); when the
 	boss dies it crumbles.
 
+	With a PullRadius it also drags each player standing in the area toward
+	it at PullSpeed while within PullRadius (Common/PullZone, stopping
+	PullStopShort from its middle): the Cosmic Behemoth's black hole. The
+	same kind with other assets is Moldmaw's giant spore mushroom.
+
 	The server picks each landing spot as it launches (Step), and tells the
 	party (EnemyAttackUpdate). Its hazards (Shared.Combat.Hazards) are one
 	circle per blob, each its own Group and KnockGroup. With a
@@ -48,8 +53,10 @@ local Fields = require(script.Parent.Common.Fields)
 local GroundCircle = require(script.Parent.Common.GroundCircle)
 local HoldStill = require(script.Parent.Common.HoldStill)
 local Impact = require(script.Parent.Common.Impact)
+local InArea = require(script.Parent.Common.InArea)
 local JuiceDirector = require(script.Parent.Parent.Juice.JuiceDirector)
 local PhaseShot = require(script.Parent.Common.PhaseShot)
+local PullZone = require(script.Parent.Common.PullZone)
 local SolidWhenClear = require(script.Parent.Common.SolidWhenClear)
 local Stance = require(script.Parent.Common.Stance)
 local WindupGlow = require(script.Parent.Common.WindupGlow)
@@ -96,6 +103,10 @@ function Volcano.Validate(config: Config, where: string)
 	end
 	if get(config, "CameraEaseTime") * 2 > config.Windup + (config.Recovery or 0) then
 		error(`{where}: its CameraEaseTime, there and back, must fit in its Windup and Recovery`)
+	end
+	if config.PullRadius ~= nil then
+		positive(config, "PullRadius", where)
+		positive(config, "PullSpeed", where)
 	end
 	AttackAnimations.Check(config, { "SummonAnimation" }, where)
 	AttackAssets.Check(config.AssetFolder, get(config, "VolcanoAsset"), where)
@@ -171,7 +182,9 @@ function Volcano.Step(enemy, attack, now: number, context)
 	if now < attack.NextDropAt then
 		return nil
 	end
-	attack.NextDropAt += config.DropInterval
+	-- Never behind `now`: a fight that paused (nobody inside) doesn't make up
+	-- the drops it missed in one burst when someone comes back.
+	attack.NextDropAt = math.max(attack.NextDropAt + config.DropInterval, now)
 	attack.DropCount += 1
 	for n, drop in attack.Drops do
 		if drop.LandAt < now - get(config, "DropKeep") then
@@ -422,6 +435,18 @@ local function codePose(enemy, attack, clock: number): CFrame
 	return Stance.Slam(enemy, attack, clock, attackEnd(attack) - get(attack.Config, "SettleTime"))
 end
 
+-- With a PullRadius: the local player, standing in its area, dragged toward
+-- it every frame once it's up.
+local function pull(enemy, attack, clock: number)
+	local config, state = attack.Config, attack.State
+	local last = state.PulledAt
+	state.PulledAt = clock
+	if not config.PullRadius or not state.Ground or not last or not InArea.LocalPlayerIn(enemy) then
+		return
+	end
+	PullZone.Step(state.Ground, config.PullRadius, config.PullSpeed, get(config, "PullStopShort"), math.max(clock - last, 0))
+end
+
 function Volcano.Draw(enemy, attack, clock: number, now: number): (CFrame?, boolean)
 	local config, state = attack.Config, attack.State
 	if not state.Flights then
@@ -437,6 +462,7 @@ function Volcano.Draw(enemy, attack, clock: number, now: number): (CFrame?, bool
 	end
 	if clock >= attack.LandsAt then
 		rise(enemy, attack, clock)
+		pull(enemy, attack, clock)
 	end
 	shower(enemy, attack, clock, now)
 	-- Running on after it ended: its pose is the new attack's business.

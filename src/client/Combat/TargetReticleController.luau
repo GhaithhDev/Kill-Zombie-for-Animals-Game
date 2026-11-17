@@ -3,7 +3,8 @@
 
 	While auto-shoot is on (AutoShoot), a red reticle spins on the enemy
 	auto-attack is locked on to (WeaponController.GetAutoTarget): a ring with
-	four ticks and a dot, sized to the enemy, drawn over everything, gently
+	four ticks and a dot, sized to the enemy up to an area zombie's size (so
+	it never covers a whole boss), drawn over everything, gently
 	breathing. It pops in each time it moves to a new target and hides when
 	there's nothing in range, a Tool is in hand, or auto-shoot is off.
 
@@ -23,6 +24,7 @@ local Workspace = game:GetService("Workspace")
 
 --//Configs
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
+local EnemiesConfig = require(ReplicatedStorage.Shared.Configs.EnemiesConfig)
 
 --//Controllers
 local AutoShoot = require(script.Parent.AutoShoot)
@@ -44,7 +46,21 @@ local function measure(target: any): (Vector3, number)
 	return target:GetPosition(), (target.Radius or 1) * 2
 end
 
+-- The widest it gets: its size on RETICLE.MAX_SIZE_ENEMY, measured from that
+-- enemy's template at its fight Scale, so it follows if the zombies change.
+local function maxSize(): number
+	local config = EnemiesConfig.Items[RETICLE.MAX_SIZE_ENEMY]
+	local template = config and ReplicatedStorage.Shared.Assets.Enemies:FindFirstChild(config.Model)
+	if not (template and template:IsA("Model")) then
+		warn(`TargetReticleController: no model for MAX_SIZE_ENEMY {RETICLE.MAX_SIZE_ENEMY}; the reticle has no cap`)
+		return math.huge
+	end
+	local _, size = template:GetBoundingBox()
+	return math.max(RETICLE.MIN_SIZE, math.max(size.X, size.Z) * (config.Scale or 1) * RETICLE.SIZE_SCALE)
+end
+
 function TargetReticleController.Start()
+	local largest = maxSize()
 	local template = ReplicatedStorage.Shared.Assets.BillBoards:WaitForChild("TargetReticle") :: BillboardGui
 
 	local anchor = Instance.new("Part")
@@ -74,7 +90,7 @@ function TargetReticleController.Start()
 			return
 		end
 		local centre, width = measure(target)
-		local size = math.max(RETICLE.MIN_SIZE, width * RETICLE.SIZE_SCALE)
+		local size = math.clamp(width * RETICLE.SIZE_SCALE, RETICLE.MIN_SIZE, largest)
 		anchor.Position = centre
 		if anchor.Parent ~= Workspace then
 			anchor.Parent = Workspace

@@ -127,7 +127,9 @@ function EnemyBrain.Step(enemies: { any }, targets: { Vector3 }, dt: number, bou
 		if nearest and nearestDistance > reach and not enemy.Rooted then
 			-- No further than its stop point in one step: a fast enemy would
 			-- otherwise jump past the player and jitter back and forth.
-			local speed = if dt > 0 then math.min(config.WalkSpeed, (nearestDistance - reach) / dt) else 0
+			-- SpeedMultiplier: a boost it's under (a Howl), set by EncounterService.
+			local walkSpeed = config.WalkSpeed * (enemy.SpeedMultiplier or 1)
+			local speed = if dt > 0 then math.min(walkSpeed, (nearestDistance - reach) / dt) else 0
 			velocity = toTarget.Unit * speed
 		end
 

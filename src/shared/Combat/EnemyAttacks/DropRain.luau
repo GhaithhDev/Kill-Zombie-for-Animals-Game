@@ -27,6 +27,12 @@
 	circles to weave between. And with a LandAsset the drop doesn't stand
 	itself: it shatters on landing and LandAsset (a rubble pile) is left
 	standing in its place for StandTime.
+
+	With Sprout the drop grows up out of the ground over FallTime instead
+	of falling (Moldmaw's Mushroom Mines), swaps for PrimeAsset (the same
+	mushroom, swollen) PrimeTime before it goes off, blinking, and bursts
+	into a fireball of BurstColor at the moment it would have landed,
+	leaving nothing standing.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -94,6 +100,12 @@ function DropRain.Validate(config, where: string)
 	AttackAssets.Check(config.AssetFolder, get(config, "DropAsset"), where)
 	if get(config, "LandAsset") then
 		AttackAssets.Check(config.AssetFolder, get(config, "LandAsset"), where)
+	end
+	if config.Sprout and get(config, "PrimeAsset") then
+		AttackAssets.Check(config.AssetFolder, get(config, "PrimeAsset"), where)
+		if get(config, "PrimeTime") >= fall then
+			error(`{where}: its PrimeTime must be shorter than its FallTime (how long it takes to sprout)`)
+		end
 	end
 end
 
@@ -254,7 +266,8 @@ local function startDrop(enemy, attack, wave: number, drop: number, x: number, z
 	local rest = CFrame.new(ground + UP * (part.Size.Y / 2 - get(config, "DropSink")))
 		* CFrame.Angles(0, math.random() * math.pi * 2, 0)
 	local tilt = CFrame.Angles(math.rad((math.random() * 2 - 1) * get(config, "FallTilt")), 0, math.rad((math.random() * 2 - 1) * get(config, "FallTilt")))
-	part.CFrame = rest + UP * get(config, "DropHeight")
+	-- A sprout starts buried, a drop high above.
+	part.CFrame = if config.Sprout then rest - UP * part.Size.Y else rest + UP * get(config, "DropHeight")
 	part.Parent = WorldFilter.PropsFolder()
 	state.Drops[`{wave}:{drop}`] = {
 		Part = part,
@@ -286,6 +299,12 @@ local function land(config, entry)
 	entry.Part.CFrame = entry.Rest
 	removeDrop(entry, true)
 	Impact.Land(config, entry.Ground)
+	if config.Sprout then
+		-- A mine going off: nothing is left standing.
+		Effects.Fireball(entry.Ground + UP, config.Radius, get(config, "BurstColor"), get(config, "BurstTime"), get(config, "CrumbleParticles"))
+		entry.Part:Destroy()
+		return
+	end
 	local landAsset = get(config, "LandAsset")
 	if not landAsset then
 		standThenCrumble(config, entry.Part, entry.Ground)
@@ -299,6 +318,26 @@ local function land(config, entry)
 		* CFrame.Angles(0, math.random() * math.pi * 2, 0)
 	pile.Parent = WorldFilter.PropsFolder()
 	standThenCrumble(config, pile, entry.Ground)
+end
+
+-- A sprout growing up out of the ground (`alpha` 0 to 1 of FallTime),
+-- swapped for its PrimeAsset PrimeTime before it goes off, then blinking.
+local function sprout(config, entry, alpha: number, clock: number)
+	local grown = 1 - (1 - alpha) * (1 - alpha)
+	local primeAsset = get(config, "PrimeAsset")
+	if primeAsset and not entry.Primed and clock >= entry.LandsAt - get(config, "PrimeTime") then
+		entry.Primed = true
+		local primed = AttackAssets.Clone(config.AssetFolder, primeAsset)
+		primed.Size *= get(config, "DropScale")
+		primed.Parent = entry.Part.Parent
+		entry.Part:Destroy()
+		entry.Part = primed
+		Effects.Burst(entry.Ground + UP * 2, get(config, "BurstColor"), get(config, "CrumbleParticles"))
+	end
+	entry.Part.CFrame = entry.Rest - UP * (entry.Part.Size.Y * (1 - grown))
+	if entry.Primed then
+		entry.Part.Transparency = if math.floor(clock / get(config, "BlinkPeriod")) % 2 == 0 then 0 else get(config, "BlinkTransparency")
+	end
 end
 
 -- Moves every falling drop down (speeding up, as it would fall), and lands
@@ -315,6 +354,10 @@ local function fall(enemy, attack, clock: number, now: number)
 			continue
 		end
 		local a = math.max(alpha, 0)
+		if config.Sprout then
+			sprout(config, entry, a, clock)
+			continue
+		end
 		local lift = height * (1 - a * a)
 		entry.Part.CFrame = entry.Rest * entry.Tilt:Lerp(CFrame.identity, a) + UP * lift
 	end

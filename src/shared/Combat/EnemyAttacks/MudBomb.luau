@@ -9,12 +9,14 @@
 	lands at Windup, hitting everyone within Radius of it (its hazards,
 	Shared.Combat.Hazards: one circle per splash, a player hit once by all).
 
-	Each splash leaves a puddle of mud (Shared.Assets.BossAttacks.<AssetFolder>)
+	Each splash leaves a puddle of mud (Common/Puddle)
 	PuddleRadius studs across from its middle for PuddleTime seconds: a player
 	standing in one walks at SlowMultiplier of their speed (Common/PuddleSlow,
 	each client slowing only itself). The puddles outlive the attack, so the
-	ground fills up the longer a fight stays at range. Its look is in
-	EnemyAttacksConfig.Kinds.MudBomb.
+	ground fills up the longer a fight stays at range. With a PuddleDamage
+	a puddle also hurts whoever stands in it, every PuddleRehit seconds
+	without a throw (Moldmaw's spore clouds; SlowMultiplier 1 for no slow).
+	Its look is in EnemyAttacksConfig.Kinds.MudBomb.
 
 	With a ThrowAnimation set on the attack (Common/AttackAnimations, built so
 	the mud leaves the hands at LaunchTime) it plays that from the start
@@ -22,7 +24,6 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
@@ -37,7 +38,7 @@ local HoldStill = require(script.Parent.Common.HoldStill)
 local Impact = require(script.Parent.Common.Impact)
 local JuiceDirector = require(script.Parent.Parent.Juice.JuiceDirector)
 local Lean = require(script.Parent.Common.Lean)
-local PuddleSlow = require(script.Parent.Common.PuddleSlow)
+local Puddle = require(script.Parent.Common.Puddle)
 local WindupGlow = require(script.Parent.Common.WindupGlow)
 local WorldFilter = require(script.Parent.Parent.WorldFilter)
 
@@ -64,6 +65,9 @@ function MudBomb.Validate(config, where: string)
 	local launch = get(config, "LaunchTime")
 	if launch <= 0 or launch >= config.Windup then
 		error(`{where}: its LaunchTime must be above 0 and before its Windup, when the mud lands`)
+	end
+	if config.PuddleDamage ~= nil and (typeof(config.PuddleDamage) ~= "number" or typeof(config.PuddleRehit) ~= "number" or config.PuddleRehit <= 0) then
+		error(`{where}: a PuddleDamage needs a PuddleRehit above 0`)
 	end
 	AttackAnimations.Check(config, { "ThrowAnimation" }, where)
 	AttackAssets.Check(config.AssetFolder, get(config, "ProjectileAsset"), where)
@@ -123,38 +127,30 @@ function MudBomb.Hazards(attack)
 			Group = "Splash",
 		}
 	end
+	-- With a PuddleDamage, each puddle also hurts whoever stands in it
+	-- (Moldmaw's spore clouds), every PuddleRehit seconds without a throw.
+	local count = #points // 2
+	if config.PuddleDamage then
+		for index = 1, count do
+			hazards[count + index] = {
+				Shape = "Circle",
+				Center = Vector3.new(points[index * 2 - 1], 0, points[index * 2]),
+				Radius = config.PuddleRadius,
+				From = attack.LandsAt,
+				To = attack.LandsAt + config.PuddleTime,
+				Damage = config.PuddleDamage,
+				Rehit = config.PuddleRehit,
+				Knock = false,
+				Group = `Puddle{index}`,
+			}
+		end
+	end
 	return hazards
 end
 
 ------------------------------------------------------------------------
 -- Client
 ------------------------------------------------------------------------
-
--- The puddle a splash leaves: scaled to PuddleRadius, slowing the local
--- player while it lasts, then sinking away. It outlives the attack.
-local function leavePuddle(config, ground: Vector3)
-	local puddle = AttackAssets.Clone(config.AssetFolder, get(config, "PuddleAsset"))
-	-- By its narrow side, so the slow never reaches past the visible mud.
-	local across = math.min(puddle.Size.X, puddle.Size.Z)
-	puddle.Size *= (config.PuddleRadius * 2) / across
-	local final = CFrame.new(ground + UP * (puddle.Size.Y / 2 - get(config, "PuddleSink")))
-		* CFrame.Angles(0, math.random() * math.pi * 2, 0)
-	puddle.CFrame = final * CFrame.new(0, -puddle.Size.Y, 0)
-	puddle.Parent = WorldFilter.PropsFolder()
-	TweenService:Create(puddle, TweenInfo.new(get(config, "PuddleSpreadTime"), Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		CFrame = final,
-	}):Play()
-	PuddleSlow.Add(ground * FLAT, config.PuddleRadius, config.SlowMultiplier, config.PuddleTime)
-
-	local fade = get(config, "PuddleFadeTime")
-	task.delay(math.max(config.PuddleTime - fade, 0), function()
-		local info = TweenInfo.new(fade, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		TweenService:Create(puddle, info, { Transparency = 1, CFrame = final * CFrame.new(0, -puddle.Size.Y, 0) }):Play()
-		task.delay(fade, function()
-			puddle:Destroy()
-		end)
-	end)
-end
 
 -- Between its hands, where the mud is held and thrown from.
 local function handsOf(enemy, config): Vector3
@@ -249,7 +245,7 @@ function MudBomb.Draw(enemy, attack, clock: number, now: number): (CFrame?, bool
 		if alpha >= 1 then
 			for _, ball in state.Balls do
 				Impact.Land(config, ball.Ground)
-				leavePuddle(config, ball.Ground)
+				Puddle.Leave(config, ball.Ground)
 			end
 			removeBalls(state)
 			removeCircles(state)
@@ -290,7 +286,7 @@ function MudBomb.Stop(enemy, attack)
 	if state.Balls and #state.Balls > 0 and workspace:GetServerTimeNow() >= attack.LandsAt then
 		for _, ball in state.Balls do
 			Impact.Land(attack.Config, ball.Ground)
-			leavePuddle(attack.Config, ball.Ground)
+			Puddle.Leave(attack.Config, ball.Ground)
 		end
 	end
 	removeCircles(state)

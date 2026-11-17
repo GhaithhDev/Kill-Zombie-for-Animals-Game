@@ -40,6 +40,11 @@
 	  ClaimOrder   With Victims: a function of a player's position giving
 	               who it reaches first (lowest first), e.g. the distance
 	               along a line; default the distance from its middle.
+	  Only         A UserId: it hits that player alone (a grab's squeeze on
+	               the one it holds; -1 for nobody yet).
+	  Immune       The name of a Player attribute holding a server time:
+	               until then that player can't be hit by it (a grab's
+	               catch on someone just let go). The server sets it.
 
 	  Circle   Center (a Vector3, or a function of time for one that moves,
 	           like a charging boss or the enemy itself) and Radius.
@@ -52,12 +57,24 @@
 	  Sector   Center, Direction (flat, its middle's way), Angle (its full
 	           width in degrees) and Radius: a slice of a circle, like a
 	           cone in front of an enemy or one wedge of a pattern round it.
+	  Flood    Center, Direction, Length and Width (a box, like Box: the whole
+	           area) and Safe, a list of { Center, Radius, Inner? } circles it
+	           doesn't reach (Radius may be a function of time, for a safe
+	           circle that shrinks; with Inner, only the ring between Inner
+	           and Radius is safe): the whole area turning on players, bar a
+	           few spots to stand in.
+
+	A Box's or Sector's Direction may be a function of time too, for one that
+	turns (a line of lightning sweeping round its boss).
 
 	All positions are flat (Y ignored). Test sweeps the time between two
 	checks, so a fast shape can't skip a player between frames or ticks.
 ]]
 
 local FLAT = Vector3.new(1, 0, 1)
+
+-- A spot a Flood doesn't reach.
+export type SafeCircle = { Center: Vector3, Radius: number | (number) -> number, Inner: number? }
 
 export type Hazard = {
 	Shape: string,
@@ -71,10 +88,13 @@ export type Hazard = {
 	Rehit: number?,
 	KnockFrom: (Vector3 | (Vector3) -> Vector3)?,
 	Victims: number?,
+	Only: number?,
+	Immune: string?,
 	ClaimOrder: ((Vector3) -> number)?,
 	Center: Vector3 | (number) -> Vector3,
 	Radius: number?,
-	Direction: Vector3?,
+	Direction: (Vector3 | (number) -> Vector3)?,
+	Safe: { SafeCircle }?,
 	Length: (number | (number) -> number)?,
 	Angle: number?,
 	Width: number?,
@@ -92,6 +112,37 @@ function Hazards.CenterAt(hazard: Hazard, t: number): Vector3
 		return (center :: (number) -> Vector3)(t) * FLAT
 	end
 	return (center :: Vector3) * FLAT
+end
+
+-- The hazard's flat facing at time `t` (Box, Sector, Flood).
+function Hazards.DirectionAt(hazard: Hazard, t: number): Vector3
+	local direction = hazard.Direction
+	if typeof(direction) == "function" then
+		return (direction :: (number) -> Vector3)(t)
+	end
+	return direction :: Vector3
+end
+
+-- A safe circle's radius at time `t`.
+local function safeRadiusAt(safe: SafeCircle, t: number): number
+	local radius = safe.Radius
+	if typeof(radius) == "function" then
+		return (radius :: (number) -> number)(t)
+	end
+	return radius :: number
+end
+
+-- Whether `point` stands in one of a Flood's safe circles at `t`, each
+-- shrunk by `margin` (a hazard grown by `margin` leaves less room to hide).
+local function inSafe(hazard: Hazard, point: Vector3, t: number, margin: number): boolean
+	for _, safe in hazard.Safe or {} do
+		local distance = (point - safe.Center * FLAT).Magnitude
+		local inner = safe.Inner
+		if distance <= safeRadiusAt(safe, t) - margin and (not inner or distance >= inner + margin) then
+			return true
+		end
+	end
+	return false
 end
 
 -- The box's length at time `t`.
@@ -116,12 +167,11 @@ end
 
 -- Whether `offset` (flat, from the sector's point) is inside the sector
 -- grown by `margin` studs on every side (shrunk, for a negative one).
-local function inSector(hazard: Hazard, offset: Vector3, margin: number): boolean
+local function inSector(hazard: Hazard, offset: Vector3, margin: number, direction: Vector3): boolean
 	local distance = offset.Magnitude
 	if distance > (hazard.Radius :: number) + margin then
 		return false
 	end
-	local direction = hazard.Direction :: Vector3
 	local half = math.rad(hazard.Angle :: number) / 2
 	-- Its two edges, as unit vectors.
 	local left = CFrame.Angles(0, half, 0):VectorToWorldSpace(direction)
@@ -165,7 +215,7 @@ function Hazards.Test(hazard: Hazard, position: Vector3, t0: number, t1: number,
 	elseif hazard.Shape == "Box" then
 		-- A box that moves along its length (a rolling log) covers all it
 		-- travelled between the two checks, so it can't step over a player.
-		local direction = hazard.Direction :: Vector3
+		local direction = Hazards.DirectionAt(hazard, b)
 		local from, to = Hazards.CenterAt(hazard, a), Hazards.CenterAt(hazard, b)
 		local travelled = math.abs((to - from):Dot(direction))
 		local offset = point - (from + to) / 2
@@ -180,7 +230,22 @@ function Hazards.Test(hazard: Hazard, position: Vector3, t0: number, t1: number,
 		local slack = math.max(margin, 0)
 		return distance >= inner - slack and distance <= outer + slack
 	elseif hazard.Shape == "Sector" then
-		return inSector(hazard, point - Hazards.CenterAt(hazard, b), margin)
+		-- A turning sector is tested at both ends of the time between two
+		-- checks, so it can't skip a player as long as it turns less than its
+		-- own width between them (the Rotor: about 3 degrees a server tick
+		-- against a 30-degree wedge).
+		local offset = point - Hazards.CenterAt(hazard, b)
+		if inSector(hazard, offset, margin, Hazards.DirectionAt(hazard, b)) then
+			return true
+		end
+		return typeof(hazard.Direction) == "function" and inSector(hazard, offset, margin, Hazards.DirectionAt(hazard, a))
+	elseif hazard.Shape == "Flood" then
+		local offset = point - Hazards.CenterAt(hazard, b)
+		local direction = Hazards.DirectionAt(hazard, b)
+		local along = offset:Dot(direction)
+		local across = (offset - direction * along).Magnitude
+		local inArea = math.abs(along) <= lengthAt(hazard, b) / 2 + margin and across <= (hazard.Width :: number) / 2 + margin
+		return inArea and not inSafe(hazard, point, b, margin)
 	end
 	error(`Hazards: unknown shape {tostring(hazard.Shape)}`)
 end

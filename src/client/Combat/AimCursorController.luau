@@ -4,10 +4,12 @@
 	While the player aims by hand, the mouse cursor turns into a crosshair:
 	auto-shoot off (AutoShoot), a gun in hand that aims at clicks (its fire
 	mode's AimsAtClick, so not a melee weapon) and usable (no Tool held, not
-	knocked down), on a keyboard and mouse, with no panel open. Anything else
-	puts the normal
-	cursor back. Only this module sets the cursor, so it restores "" (the
-	default) rather than remembering an earlier one.
+	stunned), on a keyboard and mouse, with no panel open. Anything else
+	puts the normal cursor back.
+
+	Roblox's shift lock writes its own icon on toggle and restores the one
+	from before (the default), so the crosshair is put back every frame while
+	aiming, and cleared only while it's still ours.
 
 	Tunables: CombatConfig.AIM_CURSOR.
 ]]
@@ -41,12 +43,14 @@ local function aimingByHand(): boolean
 end
 
 function AimCursorController.Start()
-	local showing = false
+	local image = CombatConfig.AIM_CURSOR.IMAGE
 	RunService.RenderStepped:Connect(function()
-		local want = aimingByHand()
-		if want ~= showing then
-			showing = want
-			UserInputService.MouseIcon = if want then CombatConfig.AIM_CURSOR.IMAGE else ""
+		if aimingByHand() then
+			if UserInputService.MouseIcon ~= image then
+				UserInputService.MouseIcon = image
+			end
+		elseif UserInputService.MouseIcon == image then
+			UserInputService.MouseIcon = ""
 		end
 	end)
 end

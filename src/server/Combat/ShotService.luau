@@ -40,6 +40,8 @@ local PARTY_ID_ATTRIBUTE = "PartyId"
 
 local ShotService = {}
 
+-- Whether `viewer` draws what `shooter` fires: the same party, or both
+-- fighting the world boss. SpecialAttackService relays specials by it too.
 local function seesShotsOf(viewer: Player, shooter: Player): boolean
 	if viewer == shooter then
 		return false
@@ -95,6 +97,8 @@ local function onShot(player: Player, record: any)
 	local data = {
 		UserId = player.UserId,
 		WeaponId = record.WeaponId,
+		-- A special attack's strike draws with its own config (AttackConfig).
+		Strike = shot.Strike,
 		Direction = direction.Unit,
 		Seed = record.Seed,
 		Landing = landing,
@@ -106,6 +110,8 @@ local function onShot(player: Player, record: any)
 		end
 	end
 end
+
+ShotService.SeesShotsOf = seesShotsOf
 
 function ShotService.Start()
 	Net:Connect(RemoteConfig.Combat.Shot.Name, onShot)

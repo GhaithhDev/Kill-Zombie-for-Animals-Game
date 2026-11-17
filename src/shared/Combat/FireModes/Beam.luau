@@ -154,6 +154,7 @@ function Beam.Fire(shot)
 		Seq = shot.Intent.Seq,
 		WeaponId = shot.Intent.WeaponId,
 		ChainStep = step,
+		Strike = shot.Intent.Strike,
 		Direction = aim,
 		Seed = math.random(0, MAX_SEED),
 	})

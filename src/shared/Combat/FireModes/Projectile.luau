@@ -181,6 +181,7 @@ function Projectile.Fire(shot)
 		Seq = shot.Intent.Seq,
 		WeaponId = shot.Intent.WeaponId,
 		ChainStep = shot.Step,
+		Strike = shot.Intent.Strike,
 		Direction = aim,
 		Seed = seed,
 	})

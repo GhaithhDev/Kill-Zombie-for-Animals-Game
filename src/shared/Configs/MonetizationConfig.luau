@@ -33,6 +33,11 @@ return {
 	},
 
 	DevProducts = {
+		-- Bought from the death popup (RespawnService, ReviveConfig): back to
+		-- where you fell, or back with every zombie in that fight dead.
+		-- 0 until they're created on the Creator Dashboard.
+		Revive = 0,
+		Revenge = 0,
 		MoneyPack = {
 			3712826366,
 			3712826385,

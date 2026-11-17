@@ -23,7 +23,7 @@ local GroundCircle = {}
 GroundCircle.__index = GroundCircle
 
 export type GroundCircle = typeof(setmetatable(
-	{} :: { Ground: Vector3, Radius: number, Ring: BasePart?, Fill: BasePart? },
+	{} :: { Ground: Vector3, Radius: number, Progress: number?, Ring: BasePart?, Fill: BasePart? },
 	GroundCircle
 ))
 
@@ -73,8 +73,27 @@ end
 
 -- `alpha` (0 to 1) is how far the fill has grown.
 function GroundCircle.SetProgress(self: GroundCircle, alpha: number)
+	self.Progress = alpha
 	if self.Fill then
 		place(self.Fill, self.Ground, math.max(self.Radius * 2 * math.clamp(alpha, 0, 1), MIN_DIAMETER), 0.1)
+	end
+end
+
+-- Resizes it, for a circle that shrinks (Flood's closing safe circle).
+function GroundCircle.SetRadius(self: GroundCircle, radius: number)
+	self.Radius = math.max(radius, MIN_DIAMETER)
+	if self.Ring then
+		place(self.Ring, self.Ground, self.Radius * 2, 0.05)
+	end
+	self:SetProgress(self.Progress or 0)
+end
+
+-- Recolours both its parts (a safe-looking circle revealed as a trap).
+function GroundCircle.SetColor(self: GroundCircle, color: Color3)
+	for _, part in { self.Ring, self.Fill } do
+		if part then
+			part.Color = color
+		end
 	end
 end
 
