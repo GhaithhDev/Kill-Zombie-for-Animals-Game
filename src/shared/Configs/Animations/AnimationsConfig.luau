@@ -201,9 +201,18 @@ return {
 	["ShotgunHold"] = "rbxassetid://105911232114660",
 	["ShotgunShoot"] = "rbxassetid://120268736358994",
 
+	-- The Sword's chain and hold, built by tools/MeleePoses.luau and published
+	-- to the group through Open Cloud (sources in ServerStorage.MeleeAnimations).
+	-- A rebuilt one needs a new upload.
+	SwordHold = "rbxassetid://130847471933199",
+	SwordSlash1 = "rbxassetid://124182595502304",
+	SwordSlash2 = "rbxassetid://72325175991816",
+	SwordThrust = "rbxassetid://84566059217332",
+
 	KatanaHold = "rbxassetid://97739953084237",
 	KatanaSwing1 = "rbxassetid://135350835022735",
 	KatanaSwing2 = "rbxassetid://127826090184614",
+	KatanaSwing3 = "rbxassetid://124731825131220", -- Rising Moon Cut, tools/MeleePoses.luau, published to the group
 
 	["GreatSwordHold"] = "rbxassetid://122914406914598",
 	["GreatSwordSwing1"] = "rbxassetid://139653636692107",

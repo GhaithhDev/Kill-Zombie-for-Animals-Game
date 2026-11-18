@@ -25,8 +25,8 @@
 	                         apart, paidOut is studs from its tip back to the
 	                         gun, docked is true once it's back (or dropped)
 
-	Other players' weapons (IsLocal = false) only get Swing and SwingEnd, plus
-	Fired for guns.
+	Other players' weapons (IsLocal = false) only get Swing, Fired and
+	SwingEnd; a melee swing's Fired is timed from its animation starting.
 
 	Juice listens to events and can't change the outcome. Behaviors change the
 	outcome through hooks instead, and must also run on the server:

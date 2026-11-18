@@ -1,18 +1,13 @@
 --[[
 	AutoShootButtonController
 
-	The HUD's auto-shoot button (AutoShoot): green "Auto Shoot: ON" while the
-	weapon fires by itself, red "Auto Shoot: OFF" while it waits for a press.
-	A keyboard and mouse player sees the key in front ("[T]  Auto Shoot: ON"),
-	since only they can press it. Its shape is always Studio's (its
-	UIAspectRatioConstraint); the text scales to fit. Clicking it, or the key,
-	flips it and saves the pick.
-
-	On a keyboard or gamepad it stays where it was placed in Studio, at the
-	right of the screen. On a touch screen it moves over the Attack button
-	(ContextActionService's, CombatConfig.ATTACK_ACTION), sized from it, and
-	follows it if the screen resizes. Which one the player is on comes from
-	the input they used last, and the button follows it as it changes.
+	The HUD's auto-shoot button (AutoShoot): green "[T]  Auto Shoot: ON" while
+	the weapon fires by itself, red "[T]  Auto Shoot: OFF" while it waits for
+	a press. Only a keyboard and mouse player can flip it, so only they see
+	it; on a touch screen or a gamepad auto-shoot is always on and the button
+	hides. Which device that is comes from the input they used last, and the
+	button follows it as it changes. Clicking it, or the key, flips it and
+	saves the pick. Its place, size and shape are Studio's.
 
 	Reads from StarterGui.HUD: AutoShoot (a raised two-look TextButton, Main
 	with ReadyColor/NotReadyColor and TextLabel, ReadyShade/NotReadyShade, and
@@ -20,7 +15,6 @@
 ]]
 
 --//Services
-local ContextActionService = game:GetService("ContextActionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
@@ -30,7 +24,6 @@ local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 --//Packages
 local InputDevice = require(ReplicatedStorage.Shared.Packages.InputDevice)
 local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
-local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 
 --//Controllers
 local AutoShoot = require(script.Parent.AutoShoot)
@@ -39,89 +32,40 @@ local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local CONFIG = CombatConfig.AUTO_SHOOT
 
-type Device = InputDevice.Device
-
 local AutoShootButtonController = {}
 
-local deviceOf = InputDevice.Of
-local currentDevice = InputDevice.Current
-
-local function labelFor(device: Device): (boolean) -> string
-	return function(on: boolean): string
-		return TextTemplate.Fill(if device == "Keyboard" then CONFIG.KEY_LABEL else CONFIG.LABEL, {
-			key = CONFIG.KEY.Name,
-			state = if on then CONFIG.ON_TEXT else CONFIG.OFF_TEXT,
-		})
-	end
-end
-
--- Keeps the button's place, size and text in line with the device: Studio's
--- spot on a keyboard or gamepad, over the Attack button on a touch screen.
-local function followDevice(button: TextButton, toggle: any)
-	local studio = { Position = button.Position, Size = button.Size, AnchorPoint = button.AnchorPoint }
-	local aspect = button:FindFirstChildOfClass("UIAspectRatioConstraint")
-	local follow = Trove.new()
-	local device: Device? = nil
-
-	local function overAttack(attack: GuiObject)
-		-- Into the HUD's own space (the button sits right in it). AbsolutePositions
-		-- share one space, so this holds whatever either ScreenGui's insets are.
-		local hud = button:FindFirstAncestorOfClass("ScreenGui") :: ScreenGui
-		local origin = attack.AbsolutePosition - hud.AbsolutePosition
-		local width = attack.AbsoluteSize.X * CONFIG.TOUCH_WIDTH
-		button.AnchorPoint = Vector2.new(0.5, 1)
-		button.Size = UDim2.fromOffset(width, width / (if aspect then aspect.AspectRatio else 1))
-		button.Position = UDim2.fromOffset(origin.X + attack.AbsoluteSize.X / 2, origin.Y - CONFIG.TOUCH_GAP)
-	end
-
-	local function place()
-		follow:Clean()
-		device = currentDevice()
-		toggle.labelFor = labelFor(device :: Device)
-		toggle:Set(AutoShoot.IsOn())
-		local attack = device == "Touch" and ContextActionService:GetButton(CombatConfig.ATTACK_ACTION)
-		if not attack then
-			button.Position, button.Size, button.AnchorPoint = studio.Position, studio.Size, studio.AnchorPoint
-			if device == "Touch" then
-				-- The Attack button is made when the weapon binds its input; look again.
-				follow:Add(task.delay(CONFIG.TOUCH_RETRY, place))
-			end
-			return
-		end
-		local function update()
-			overAttack(attack)
-		end
-		update()
-		follow:Connect(attack:GetPropertyChangedSignal("AbsolutePosition"), update)
-		follow:Connect(attack:GetPropertyChangedSignal("AbsoluteSize"), update)
-	end
-
-	place()
-	UserInputService.LastInputTypeChanged:Connect(function(inputType)
-		local newDevice = deviceOf(inputType)
-		if newDevice and newDevice ~= device then
-			place()
-		end
-	end)
+local function labelFor(on: boolean): string
+	return TextTemplate.Fill(CONFIG.LABEL, {
+		key = CONFIG.KEY.Name,
+		state = if on then CONFIG.ON_TEXT else CONFIG.OFF_TEXT,
+	})
 end
 
 function AutoShootButtonController.Start()
 	UIRef.OnReady({ "HUD", "AutoShoot" }, function(resolved)
 		local button = resolved :: TextButton
-		local toggle = ToggleButton.new(button, AutoShoot.Set, AutoShoot.IsOn(), labelFor(currentDevice()))
-		AutoShoot.Changed:Connect(function(on: boolean)
-			toggle:Set(on)
+		local toggle = ToggleButton.new(button, AutoShoot.Set, AutoShoot.IsOn(), labelFor)
+
+		-- Shown only where it can be flipped; redrawn with the state either way.
+		local function refresh()
+			button.Visible = AutoShoot.CanToggle()
+			toggle:Set(AutoShoot.IsOn())
+		end
+		AutoShoot.Changed:Connect(refresh)
+		UserInputService.LastInputTypeChanged:Connect(function(inputType)
+			-- Focus and text input say nothing about the device.
+			if InputDevice.Of(inputType) ~= nil then
+				refresh()
+			end
 		end)
 		-- It may have flipped between reading it above and connecting.
-		toggle:Set(AutoShoot.IsOn())
+		refresh()
 
 		UserInputService.InputBegan:Connect(function(input, gameProcessed)
-			if not gameProcessed and input.KeyCode == CONFIG.KEY then
+			if not gameProcessed and input.KeyCode == CONFIG.KEY and AutoShoot.CanToggle() then
 				toggle:OnToggle()
 			end
 		end)
-
-		followDevice(button, toggle)
 	end)
 end
 

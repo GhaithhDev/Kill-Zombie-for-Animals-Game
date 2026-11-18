@@ -14,4 +14,11 @@ PlotConfig.ICON_SIZE = UDim2.fromScale(20, 20)
 PlotConfig.ICON_HIDDEN_SIZE = UDim2.fromOffset(0, 0)
 PlotConfig.ICON_WORLD_OFFSET = Vector3.new(0, -5, 0)
 
+-- Placing an animal with a gamepad (PlaceAnimalController): R2 drops the held
+-- animal on the ground this many studs in front of the character.
+PlotConfig.GAMEPAD_PLACE_KEY = Enum.KeyCode.ButtonR2
+PlotConfig.GAMEPAD_PLACE_DISTANCE = 5
+-- How far up and down from the character's middle the ground is looked for.
+PlotConfig.GAMEPAD_PLACE_PROBE = 12
+
 return PlotConfig

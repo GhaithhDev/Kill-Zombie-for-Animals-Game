@@ -912,6 +912,23 @@ local function onDropped(id: string, cages: { Shown }, spot: Vector3?)
 	enablePrompts(mySession, id)
 end
 
+-- The cages that can be opened right now (landed, prompt on), for anything
+-- pointing the player at them (the tutorial). Empty once one is picked.
+function CagesController.GetOpenable(): { Model }
+	local openable = {}
+	for _, drop in drops do
+		if drop.Landed and drop.Prompt and drop.Prompt.Enabled and drop.Cage.Parent then
+			table.insert(openable, drop.Cage)
+		end
+	end
+	return openable
+end
+
+-- Whether this client has cages out (falling, waiting or being opened).
+function CagesController.IsShowing(): boolean
+	return #drops > 0
+end
+
 function CagesController.Start()
 	-- The server opened these for the player (the run ended with them
 	-- unopened): they go, unless a newer drop has replaced them.

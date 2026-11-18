@@ -28,6 +28,7 @@ SettingsConfig.Items = {
 	-- The camera follows the reward cages as they fall; off, they just land.
 	CageCutscene = { Type = "boolean", Default = true },
 	-- The weapon fires on its own at the nearest enemy (the HUD's ON/OFF button).
+	-- Keyboard and mouse only; touch and gamepads always auto-shoot.
 	AutoShoot = { Type = "boolean", Default = nil },
 } :: { [string]: Item }
 

@@ -233,6 +233,13 @@ local function BuildCards()
 	end
 end
 
+-- The weapon's card's raised Buy button, while it is for sale (the tutorial
+-- spotlights it).
+function WeaponShopController.GetBuyButton(weaponId: string): GuiButton?
+	local button = GetBuyButton(cards[weaponId])
+	return if button and button.Visible then button else nil
+end
+
 -- Opens the shop scrolled to `weaponId` (the "New Weapon!" popup's button).
 function WeaponShopController.ShowWeapon(weaponId: string)
 	if not frame then

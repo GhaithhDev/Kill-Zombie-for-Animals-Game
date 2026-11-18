@@ -36,6 +36,7 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Modules
@@ -48,6 +49,7 @@ local DataManager = require(ServerScriptService.Server.Data.Manager)
 local AnimalsService
 local InventoryService
 local PartyService
+local TutorialService
 
 local PENDING_KEY = "PendingCages"
 
@@ -56,6 +58,10 @@ type Cage = { Animal: string, Size: string }
 type Pending = { Id: string, Area: string, Cages: { Cage }, Picked: number? }
 
 local CageService = {}
+
+-- (player): a cage's animal reached the player, the picked one after its
+-- reveal or one opened for them.
+CageService.Opened = Signal.new()
 
 local fill = TextTemplate.Fill
 
@@ -72,7 +78,9 @@ local function finishPick(player: Player, id: string)
 	end
 	DataManager.Set(player, PENDING_KEY, {})
 	local cage = pending.Cages[pending.Picked]
-	InventoryService.GrantAnimal(player, cage.Animal, cage.Size)
+	if InventoryService.GrantAnimal(player, cage.Animal, cage.Size) then
+		CageService.Opened:Fire(player)
+	end
 end
 
 -- Grants the player's waiting cages when they didn't get to finish opening
@@ -88,6 +96,7 @@ local function openForThem(player: Player)
 		Notify.Send(player, CagesConfig.AUTO_OPENED_KIND, fill(CagesConfig.AUTO_OPENED_TEXT, {
 			animal = AnimalsConfig.GetDisplayName(cage.Animal, cage.Size),
 		}))
+		CageService.Opened:Fire(player)
 	end
 end
 
@@ -101,14 +110,16 @@ local function drop(player: Player, areaName: string)
 	local stage = AreasConfig.Items[areaName]
 	local biome = AreasConfig.BiomeOf(areaName)
 	local rareOdds = stage and stage.CageRareOdds
+	-- A new player's first cages are luckier (TutorialConfig's Cage step).
+	local luck = TutorialService.CageLuck(player)
 	local cages = {}
 	for i = 1, CagesConfig.CAGE_COUNT do
-		local animal = AnimalsConfig.RollAnimal(biome, rareOdds)
+		local animal = AnimalsConfig.RollAnimal(biome, rareOdds, luck and luck.SkipRarities)
 		if not animal then
 			warn(`CageService: area "{areaName}" has no animals in AnimalsConfig, so it drops no cages`)
 			return
 		end
-		cages[i] = { Animal = animal, Size = AnimalsConfig.RollSize() }
+		cages[i] = { Animal = animal, Size = luck and luck.Size or AnimalsConfig.RollSize() }
 	end
 
 	local pending: Pending = { Id = HttpService:GenerateGUID(false), Area = areaName, Cages = cages }
@@ -162,6 +173,7 @@ function CageService.Start(Services)
 	AnimalsService = Services.AnimalsService
 	InventoryService = Services.InventoryService
 	PartyService = Services.PartyService
+	TutorialService = Services.TutorialService
 
 	Services.AreaRunService.Reset:Connect(onRunReset)
 

@@ -21,4 +21,10 @@ DataConfig.DATA_LOADED_ATTRIBUTE = "DataLoaded"
 -- PlayerDataClient, so proceeding early costs nothing but a brief 0.
 DataConfig.BOOT_WAIT_TIMEOUT = 10
 
+-- Studio only: true plays every test as a brand-new player, on an in-memory
+-- profile (ProfileStore's Mock) that starts from the template and is never
+-- saved, so the saved Studio profile is untouched. For testing the first run
+-- (the cutscene and the tutorial). Live servers ignore it.
+DataConfig.FRESH_PROFILE_IN_STUDIO = false
+
 return DataConfig

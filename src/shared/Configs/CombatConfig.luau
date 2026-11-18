@@ -144,7 +144,7 @@ CombatConfig.EXPLOSIVE = {
 -- MaxTargets and JumpFalloff), drawn as jagged lightning (Lightning).
 CombatConfig.CHAIN = {
 	-- Its first target: with a click or tap, the one nearest that point,
-	-- within CLICK_RADIUS studs of it; with R2 or the Attack button, the
+	-- within CLICK_RADIUS studs of it; with R2, the
 	-- nearest within AIM_CONE degrees of where the character faces.
 	CLICK_RADIUS = 6,
 	AIM_CONE = 40,
@@ -199,29 +199,36 @@ CombatConfig.FREEZE = {
 -- send (HIT_FLUSH_INTERVAL) and then crosses the network.
 CombatConfig.SHOT_HIT_GRACE = 1
 
--- The ContextActionService action of the attack input (R2, and the Attack
--- button on touch screens), which the auto-shoot button sits above.
+-- The ray from the camera that finds what a click, tap or the first-person
+-- crosshair aims at (WeaponController).
+CombatConfig.AIM_RAY = {
+	-- Studs it looks into the world; past that it aims at the ray's far end.
+	LENGTH = 1000,
+	-- It passes through collidable parts at least this transparent, as the
+	-- Roblox camera does (its Poppercam ignores them too). So a see-through
+	-- wall the camera sits behind, like an area's red locked wall, never
+	-- catches a shot meant for the zombie the player sees through it.
+	SEE_THROUGH_TRANSPARENCY = 0.25,
+	-- At most this many see-through parts are passed before it gives up and
+	-- aims at the last one.
+	MAX_PASSES = 8,
+}
+
+-- The ContextActionService action of the gamepad's attack input (R2). It
+-- makes no touch button: touch screens always auto-shoot.
 CombatConfig.ATTACK_ACTION = "WeaponAttack"
 
 -- Auto-shoot (AutoShoot, AutoShootButtonController): while on, the weapon
 -- fires by itself at the nearest enemy in range; while off, only on a press.
--- Until the player picks with the HUD's ON/OFF button it follows the input
--- they last used: on for touch and gamepads, off for keyboard and mouse.
+-- Always on for touch and gamepads; keyboard and mouse players flip it with
+-- the HUD's ON/OFF button or KEY (off until they do).
 CombatConfig.AUTO_SHOOT = {
 	KEY = Enum.KeyCode.T, -- flips it on a keyboard
-	-- The button's text. {state} is ON_TEXT or OFF_TEXT. A keyboard and mouse
-	-- player also sees the key in front ({key}), since only they have it.
-	LABEL = "Auto Shoot: {state}",
-	KEY_LABEL = "[{key}]  Auto Shoot: {state}",
+	-- The button's text (only keyboard and mouse players see the button).
+	-- {key} is KEY's name, {state} is ON_TEXT or OFF_TEXT.
+	LABEL = "[{key}]  Auto Shoot: {state}",
 	ON_TEXT = "ON",
 	OFF_TEXT = "OFF",
-	-- On a touch screen the button sits over the Attack button: this many of
-	-- its widths wide (as tall as its Studio aspect ratio makes that), and this
-	-- many pixels above its top.
-	TOUCH_WIDTH = 2.4,
-	TOUCH_GAP = 12,
-	-- Seconds between looks for the Attack button while it doesn't exist yet.
-	TOUCH_RETRY = 0.5,
 }
 
 -- The spinning reticle on the enemy auto-attack is locked on to, shown while

@@ -2,11 +2,14 @@
 	AutoShoot
 
 	Whether the local player's weapon fires by itself at the nearest enemy
-	(WeaponController asks IsOn every frame). It's the saved AutoShoot setting
-	(SettingsClient) once the player has picked one with the HUD button; until
-	then it follows the input they last used: on for touch and gamepads, where
-	aiming by hand is awkward, off for keyboard and mouse. Changed fires (on)
-	whenever it flips, for the button.
+	(WeaponController asks IsOn every frame). On a touch screen or a gamepad
+	it's always on: aiming by hand there is awkward, so those players can't
+	turn it off (the HUD button hides for them). On a keyboard and mouse it's
+	the saved AutoShoot setting (SettingsClient), off until the player turns it
+	on with the HUD button or its key. Which device that is comes from the
+	input they used last (InputDevice), and it follows as that changes.
+	Changed fires (on) whenever it flips. CanToggle says whether the player
+	may flip it now, for the button.
 ]]
 
 --//Services
@@ -14,6 +17,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 --//Packages
+local InputDevice = require(ReplicatedStorage.Shared.Packages.InputDevice)
 local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 
 --//Controllers
@@ -28,27 +32,13 @@ AutoShoot.Changed = Signal.new()
 
 local current = false
 
-local function isAutoInput(inputType: Enum.UserInputType): boolean?
-	if inputType == Enum.UserInputType.Touch or inputType.Name:find("^Gamepad") then
-		return true
-	elseif inputType == Enum.UserInputType.Keyboard or inputType.Name:find("^Mouse") then
-		return false
-	end
-	return nil -- focus, text input...: says nothing about the device
-end
-
--- On for a touch screen or a gamepad, by what the player used last (or, before
--- any input, what the device has).
-local function deviceDefault(): boolean
-	local fromInput = isAutoInput(UserInputService:GetLastInputType())
-	if fromInput ~= nil then
-		return fromInput
-	end
-	return not UserInputService.KeyboardEnabled and (UserInputService.TouchEnabled or UserInputService.GamepadEnabled)
+-- Only a keyboard and mouse player picks; everyone else always auto-shoots.
+function AutoShoot.CanToggle(): boolean
+	return InputDevice.Current() == "Keyboard"
 end
 
 local function refresh()
-	local on = if SettingsClient.IsChosen(SETTING) then SettingsClient.Get(SETTING) == true else deviceDefault()
+	local on = not AutoShoot.CanToggle() or SettingsClient.Get(SETTING) == true
 	if on ~= current then
 		current = on
 		AutoShoot.Changed:Fire(on)
@@ -59,9 +49,12 @@ function AutoShoot.IsOn(): boolean
 	return current
 end
 
--- The player's pick, saved from now on.
+-- The keyboard and mouse player's pick, saved from now on. Ignored on other
+-- devices, where it's always on.
 function AutoShoot.Set(on: boolean)
-	SettingsClient.Set(SETTING, on)
+	if AutoShoot.CanToggle() then
+		SettingsClient.Set(SETTING, on)
+	end
 end
 
 function AutoShoot.Start()
@@ -72,7 +65,7 @@ function AutoShoot.Start()
 		end
 	end)
 	UserInputService.LastInputTypeChanged:Connect(function(inputType)
-		if not SettingsClient.IsChosen(SETTING) and isAutoInput(inputType) ~= nil then
+		if InputDevice.Of(inputType) ~= nil then
 			refresh()
 		end
 	end)

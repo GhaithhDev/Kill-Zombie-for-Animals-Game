@@ -33,6 +33,7 @@ local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 
 --//Modules
 local BigNumber = require(ReplicatedStorage.Shared.Modules.BigNumber)
@@ -55,6 +56,9 @@ local AFFORD_KEY = "Weapon"
 local TEXT = WeaponShopConfig.TEXT
 
 local WeaponService = {}
+
+-- (player, weaponId): a weapon was bought (Weapons.Buy).
+WeaponService.Bought = Signal.new()
 
 local equipped: { [Player]: string } = {}
 local equippedAt: { [Player]: number } = {}
@@ -195,6 +199,10 @@ local function owns(player: Player, weaponId: string): boolean
 	return weaponId == WeaponsConfig.STARTER or DataManager.Owns(player, OWNED_KEY, weaponId) == true
 end
 
+function WeaponService.Owns(player: Player, weaponId: string): boolean
+	return owns(player, weaponId)
+end
+
 local function sendOwned(player: Player, boughtId: string?)
 	local list = {}
 	for _, weaponId in WeaponsConfig.Order do
@@ -255,6 +263,7 @@ local function onBuy(player: Player, weaponId: any): (boolean, string?)
 	equipAndSave(player, weaponId)
 	AffordabilityService.Refresh(player, AFFORD_KEY)
 	sendOwned(player, weaponId)
+	WeaponService.Bought:Fire(player, weaponId)
 	return true
 end
 

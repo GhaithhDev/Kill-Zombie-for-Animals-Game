@@ -98,8 +98,10 @@ function Manager.SetupLeaderstats(Player)
 	CashPerSecond.Parent = Leaderstats
 end
 
+-- Waits until the profile is loaded, or the player has left (callers check
+-- which). It once kept waiting forever for a player who left first.
 function Manager.YieldUntilLoadedOrReleased(Player: Player)
-	while not Manager.GetData(Player) or not Player or not Player.Parent do
+	while Player and Player.Parent and not Manager.GetData(Player) do
 		task.wait()
 	end
 end

@@ -5,15 +5,15 @@
 	  - auto: whenever the Targeter finds an enemy in range, swing at it, while
 	    auto-shoot is on (AutoShoot; the HUD's ON/OFF button). Off, the nearest
 	    enemy only aims a press
-	  - manual: while the attack input is held (left mouse, R2, or the mobile
-	    Attack button), swing even with nothing in range
+	  - manual: while the attack input is held (left mouse or R2), swing
+	    even with nothing in range
 	Both share one cooldown, so manual input never adds damage; it only lets
 	the weapon swing when there's nothing to auto-target.
 
 	Guns (a fire mode with AimsAtClick) aim by hand: while the left mouse is
 	held, or just after a tap on the screen, the character turns toward that
-	point and shoots at it, ahead of any auto-target. R2 and the mobile Attack
-	button shoot where the character faces. A gun with SpinUpTime spins that
+	point and shoots at it, ahead of any auto-target. R2 shoots
+	where the character faces. A gun with SpinUpTime spins that
 	long before its first shot (the Spin event) and keeps spinning while it
 	keeps firing.
 
@@ -90,8 +90,7 @@ local localPlayer = Players.LocalPlayer
 
 local WEAPON_ID_ATTRIBUTE = "WeaponId"
 local ATTACK_ACTION = CombatConfig.ATTACK_ACTION
--- How far a click or tap looks into the world for the point it aims at.
-local AIM_RAY_LENGTH = 1000
+local AIM_RAY = CombatConfig.AIM_RAY
 local FLAT = Vector3.new(1, 0, 1)
 
 local FireModes = {}
@@ -112,7 +111,7 @@ local equipTrack: AnimationTrack? = nil
 local nextFireAt = 0
 local seq = 0
 local currentTarget = nil
--- R2 or the mobile Attack button, and the left mouse button. A press that
+-- R2 and the left mouse button. A press that
 -- starts while a Tool is in hand (placing an animal on the base) never sets
 -- these, so it doesn't turn into an attack once the Tool is gone.
 local manualHeld = false
@@ -231,11 +230,32 @@ local function muzzleOf(attackWeapon): Vector3
 	return (rootPart :: BasePart).Position
 end
 
--- The world point under a ray from the camera, or far along it.
+-- Whether the camera sees through a part (Poppercam's rule), so the aim
+-- should too.
+local function seeThrough(part: BasePart): boolean
+	return part.Transparency + part.LocalTransparencyModifier >= AIM_RAY.SEE_THROUGH_TRANSPARENCY
+end
+
+-- The world point under a ray from the camera, or far along it. It passes
+-- through see-through parts (AIM_RAY): restarting just past one leaves the
+-- new ray inside it, and a ray never hits the part it starts in.
 local function worldPointAlong(ray: Ray): Vector3
 	aimParams.FilterDescendantsInstances = { character :: Model }
-	local result = Workspace:Raycast(ray.Origin, ray.Direction * AIM_RAY_LENGTH, aimParams)
-	return if result then result.Position else ray.Origin + ray.Direction * AIM_RAY_LENGTH
+	local direction = ray.Direction.Unit
+	local origin = ray.Origin
+	local farEnd = ray.Origin + direction * AIM_RAY.LENGTH
+	for pass = 1, AIM_RAY.MAX_PASSES do
+		local result = Workspace:Raycast(origin, farEnd - origin, aimParams)
+		if not result then
+			return farEnd
+		end
+		local part = result.Instance
+		if pass == AIM_RAY.MAX_PASSES or not (part:IsA("BasePart") and seeThrough(part)) then
+			return result.Position
+		end
+		origin = result.Position + direction * 0.01
+	end
+	return farEnd
 end
 
 -- The point a hand-aimed shot points at right now.
@@ -260,7 +280,7 @@ local function getAimPoint(now: number): (Vector3?, AimSource?)
 	if mouseHeld then
 		return aimFrom("Mouse"), "Mouse"
 	end
-	-- R2 and the Attack button shoot where the character faces; in first
+	-- R2 shoots where the character faces; in first
 	-- person that's the crosshair.
 	if manualHeld and FirstPersonView.IsActive() then
 		return aimFrom("Crosshair"), "Crosshair"
@@ -535,10 +555,43 @@ local function refreshEquipAnimation()
 	local name = weapon and weapon.Config.EquipAnimation
 	if name and character and character:FindFirstChildOfClass("Tool") == nil then
 		if not equipTrack then
-			equipTrack = AnimationController.Play(character, name, false, Enum.AnimationPriority.Action)
+			-- Play can wait for the Animator; if the weapon changed, a Tool came
+			-- out or another call already set a track meanwhile, this one is
+			-- stale. keepEquipAnimation would replay a stale one for good.
+			local forWeapon, forCharacter = weapon, character
+			local track = AnimationController.Play(character, name, false, Enum.AnimationPriority.Action)
+			local stale = weapon ~= forWeapon
+				or character ~= forCharacter
+				or equipTrack ~= nil
+				or (character ~= nil and character:FindFirstChildOfClass("Tool") ~= nil)
+			if stale then
+				if track and track ~= equipTrack then
+					track:Stop()
+				end
+			else
+				equipTrack = track
+			end
 		end
 	else
 		stopEquipAnimation()
+	end
+end
+
+-- Restarts the hold pose if Roblox dropped it. A track started the moment a
+-- respawned character appears (it arrives with the weapon already in hand)
+-- can be dropped without Stopped firing, leaving the arm hanging until the
+-- next equip. Runs every frame; it only plays a track already loaded, so it
+-- never yields.
+local function keepEquipAnimation()
+	if
+		equipTrack
+		and not equipTrack.IsPlaying
+		and humanoid
+		and humanoid.Health > 0
+		and character
+		and character:FindFirstChildOfClass("Tool") == nil
+	then
+		equipTrack:Play()
 	end
 end
 
@@ -626,7 +679,7 @@ local function bindInput()
 		end
 	end)
 	-- A tap on the world (not on UI, not a camera drag) aims a gun there and
-	-- fires it. Melee ignores taps; it has the Attack button.
+	-- fires it. Melee ignores taps (touch always auto-shoots).
 	UserInputService.TouchTap:Connect(function(positions, gameProcessed)
 		local camera = Workspace.CurrentCamera
 		if gameProcessed or touchBeganWithTool or IntroGate.IsActive() or not weapon or not character or not camera then
@@ -640,9 +693,9 @@ local function bindInput()
 		tapUntil = os.clock() + CombatConfig.TAP_FIRE_TIME
 	end)
 
-	ContextActionService:BindAction(ATTACK_ACTION, onAttackAction, true, Enum.KeyCode.ButtonR2)
-	ContextActionService:SetTitle(ATTACK_ACTION, "Attack")
-	ContextActionService:SetPosition(ATTACK_ACTION, UDim2.new(1, -170, 1, -170))
+	-- R2 only: touch screens always auto-shoot (AutoShoot), so they get no
+	-- Attack button; a tap still aims a gun.
+	ContextActionService:BindAction(ATTACK_ACTION, onAttackAction, false, Enum.KeyCode.ButtonR2)
 end
 
 -- The enemy auto-attack is locked on to, while the weapon can be used (nil
@@ -835,7 +888,10 @@ function WeaponController.Start()
 		task.spawn(track, localPlayer.Character)
 	end
 
-	RunService.Heartbeat:Connect(onHeartbeat)
+	RunService.Heartbeat:Connect(function(dt: number)
+		keepEquipAnimation()
+		onHeartbeat(dt)
+	end)
 end
 
 return WeaponController

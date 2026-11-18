@@ -10,6 +10,8 @@ return {
 
 	Tutorial = {
 		CutsceneFinished = { Name = "TutorialCutsceneFinished", Type = "Event" }, -- Client to server, played through or skipped
+		GetProgress = { Name = "TutorialGetProgress", Type = "Function" }, -- Client to server, no arguments; returns { Completed, Done = { [stepId] = boolean } }
+		Progress = { Name = "TutorialProgress", Type = "Event" }, -- Server to client, the same table after every change
 	},
 
 	GroupRewards = {

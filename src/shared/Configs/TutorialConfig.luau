@@ -1,0 +1,199 @@
+--[[
+	TutorialConfig
+
+	The guided first run (TutorialService, Tutorial/TutorialController). A new
+	player is walked through Steps in order: clear the first stage, open a cage,
+	place the animal at home, buy the next weapon, then beat the biome's boss.
+	The opening cutscene plays before it (CutsceneConfig.FinishesTutorial is off,
+	so the last step is what sets TutorialCompleted).
+
+	Every step has a Kind, which says what finishes it and how the player is
+	guided to it. A kind is a server module in server/Tutorial/Kinds (what
+	completes it, whether it is already done) and a client module in
+	client/Tutorial/Kinds (the banner's hint and what the arrow, beam and
+	spotlight point at). Adding a step of an existing kind is one entry here.
+
+	Text: the banner's line. Hints: a second line by input device ("Keyboard",
+	"Touch", "Gamepad"), or "Any" for every device; a kind may pick among
+	several (Stage's InAreaHints, and its "AutoShoot" line for a keyboard player
+	with auto-shoot on). Label: the text by the arrow.
+]]
+
+local TutorialConfig = {}
+
+export type Hints = { Keyboard: string?, Touch: string?, Gamepad: string?, AutoShoot: string?, Any: string? }
+
+export type Step = {
+	Id: string, -- saved in the profile's TutorialSteps, so never rename one that has shipped
+	Kind: "Stage" | "Cage" | "Place" | "Buy",
+	Text: string,
+	Hints: Hints?,
+	Label: string?,
+	-- Stage: the stage whose clear (on the player's run) finishes it.
+	Stage: string?,
+	-- Stage: shown instead of Hints while the player fights in the step's Stage.
+	-- Place: shown at the base.
+	InAreaHints: Hints?,
+	-- Cage: luck for the cages this step drops. SkipRarities never roll (unless
+	-- the stage has nothing else), and Size is every cage's size.
+	Luck: { SkipRarities: { string }?, Size: string? }?,
+	-- Buy: the weapon to buy. The server tops the player's Cash up to its price
+	-- once, when the step starts (a toast says so: GrantText, a Notify kind
+	-- GrantKind).
+	Weapon: string?,
+	GrantText: string?,
+	GrantKind: string?,
+	-- Cage: with no cage waiting (the player missed the drop), the arrow leads
+	-- to the next stage of this one's biome not cleared on the run, up to it.
+	CageStage: string?,
+	-- Place / Buy: labels for the arrow's two targets.
+	PadLabel: string?,
+	-- Buy: the Main.Frames popup the step happens in. Once the step is done, its
+	-- close button is spotlit while it stays open.
+	Frame: string?,
+}
+
+TutorialConfig.Steps = {
+	{
+		Id = "Fight",
+		Kind = "Stage",
+		Stage = "GreenFields_1",
+		Text = "Walk into Green Fields and defeat the zombies!",
+		Label = "Fight here",
+		InAreaHints = {
+			Keyboard = "Click to attack! (or press T for Auto Shoot)",
+			AutoShoot = "Your weapon attacks on its own!",
+			Touch = "Your weapon attacks on its own!",
+			Gamepad = "Your weapon attacks on its own!",
+		},
+	},
+	{
+		Id = "Rescue",
+		Kind = "Cage",
+		Text = "Open a cage to rescue an animal!",
+		Hints = { Keyboard = "Walk up to a cage and press E", Touch = "Walk up to a cage and tap Open", Gamepad = "Walk up to a cage and press X" },
+		Label = "Open me!",
+		CageStage = "GreenFields_3",
+		Luck = { SkipRarities = { "Common" }, Size = "Big" },
+	},
+	{
+		Id = "PlaceAnimal",
+		Kind = "Place",
+		Text = "Take your animal home and place it in your base!",
+		Hints = { Any = "It earns you Cash every second" },
+		Label = "Your base",
+		PadLabel = "Go Home",
+		InAreaHints = {
+			Keyboard = "Click inside your base to place it",
+			Touch = "Tap inside your base to place it",
+			Gamepad = "Press R2 to place it",
+		},
+	},
+	{
+		Id = "BuyWeapon",
+		Kind = "Buy",
+		Weapon = "Katana",
+		Frame = "WeaponShop",
+		Text = "Buy the Katana in the weapon shop!",
+		Hints = { Any = "Better weapons beat tougher zombies" },
+		GrantText = "Here's ${cash} for your first new weapon!",
+		GrantKind = "success",
+	},
+	{
+		Id = "Boss",
+		Kind = "Stage",
+		Stage = "GreenFields_3",
+		Text = "Beat the Undead Scarecrow at the end of Green Fields!",
+		Hints = { Any = "Clear every stage to reach it" },
+		Label = "Fight here",
+		InAreaHints = { Any = "Dodge its attacks: get out of the red!" },
+	},
+} :: { Step }
+
+-- Toast when the last step is done.
+TutorialConfig.COMPLETE_TEXT = "Tutorial complete! Keep going: more areas await!"
+TutorialConfig.COMPLETE_KIND = "success"
+-- Sound when a step is done (a name or "Folder/Name" under SoundService.SFX).
+TutorialConfig.STEP_SOUND = "Sparkle"
+
+-- The banner (StarterGui.Tutorial.Banner, Studio: a CanvasGroup with a UIScale,
+-- Title and Subtitle, in its own ScreenGui above the button spotlight). It pops
+-- in from POP_FROM of its size over POP_TIME seconds whenever its text changes,
+-- and fades over FADE_TIME when it goes.
+TutorialConfig.BANNER = {
+	POP_FROM = 0.6,
+	POP_TIME = 0.3,
+	FADE_TIME = 0.25,
+	-- It steps aside (the arrow stays) while any popup in Main.Frames is open,
+	-- and while any of these shows (paths under PlayerGui; for a folder, any
+	-- visible child): the walk-in area banners, the recommended weapon and the
+	-- clear banner, which sit where it does.
+	YIELD_TO = {
+		{ "Main", "Notifications", "AreasIndicator" },
+		{ "Main", "RecommendedWeapon" },
+		{ "Main", "ClearedBanner" },
+	},
+}
+
+-- The arrow (ObjectiveIndicator), the beam from the character to the target
+-- (Shared.Assets.Tutorial.TutorialBeam) and the button spotlight (UIHighlight).
+TutorialConfig.POINTER = {
+	-- Seconds between re-picking what each step points at (targets stream in,
+	-- cages land, the player moves between the hub and the areas).
+	REFRESH_INTERVAL = 0.25,
+	-- Dim the screen round the arrow while walking somewhere (never in a fight).
+	FOCUS = false,
+	-- Colour of the arrow and its box.
+	COLOR = Color3.fromRGB(255, 220, 90),
+	-- Studs above the floor where an area's entrance is pointed at.
+	ENTRANCE_HEIGHT = 3,
+}
+
+-- Place step: how the player is led home and helped to place the animal.
+TutorialConfig.PLACE = {
+	-- The arrow leads to the Go Home pad instead of the base while the nearest
+	-- pad is closer than the base by this share of the base's distance (a pad
+	-- at the far end of a stage, the base back in the hub).
+	PAD_PREFERENCE = 0.6,
+	-- Within this many studs (flat) of the base's edge, the animal Tool in the
+	-- backpack is taken out for them, ready to place.
+	EQUIP_DISTANCE = 6,
+}
+
+-- Funnel step names (Creator Hub > Analytics > Funnels > Onboarding). Step 1 is
+-- reaching the tutorial, step 2 the end of the opening cutscene, then one per
+-- Steps entry (its Id).
+TutorialConfig.FUNNEL = {
+	STARTED = "TutorialStarted",
+	CUTSCENE = "CutsceneFinished",
+}
+
+local KINDS = { Stage = true, Cage = true, Place = true, Buy = true }
+local seen = {}
+for index, step in TutorialConfig.Steps do
+	assert(type(step.Id) == "string" and not seen[step.Id], `TutorialConfig: step {index} needs a unique Id`)
+	assert(KINDS[step.Kind], `TutorialConfig: step {step.Id} has unknown Kind {tostring(step.Kind)}`)
+	assert(type(step.Text) == "string", `TutorialConfig: step {step.Id} needs Text`)
+	assert(step.Kind ~= "Stage" or type(step.Stage) == "string", `TutorialConfig: Stage step {step.Id} needs Stage`)
+	assert(step.Kind ~= "Buy" or type(step.Weapon) == "string", `TutorialConfig: Buy step {step.Id} needs Weapon`)
+	seen[step.Id] = true
+end
+
+function TutorialConfig.Get(id: string): Step?
+	for _, step in TutorialConfig.Steps do
+		if step.Id == id then
+			return step
+		end
+	end
+	return nil
+end
+
+-- The step's hint for a device, from `hints` (a step's Hints or InAreaHints).
+function TutorialConfig.HintFor(hints: Hints?, device: string): string?
+	if not hints then
+		return nil
+	end
+	return (hints :: any)[device] or hints.Any
+end
+
+return TutorialConfig

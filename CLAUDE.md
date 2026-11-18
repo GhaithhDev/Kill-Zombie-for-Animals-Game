@@ -61,18 +61,23 @@ the shop and the admin panel.
   `toolnone` pose and point held animals at the ground. A single-keyframe animation holds its pose
   until stopped, so a hold pose needs no looping. Swing and shoot animations play at Action2, above
   it; at the same priority the two would blend half and half. The model streams to clients
-  atomically, so juice always finds its parts and attachments.
+  atomically, so juice always finds its parts and attachments. A hold started the moment a
+  respawned character appears (weapon already in hand) can be dropped by Roblox without
+  `Stopped` firing, so `keepEquipAnimation` replays it every frame it isn't playing.
 - **The ladder (buying and switching):** see "Weapon ladder" below.
 - **Targeting:** auto-attack sticks to the nearest enemy (`Targeter`, which measures to the enemy's
   edge using its `Radius`). Manual input shares the same cooldown.
 - **Auto-shoot (`AutoShoot`, `AutoShootButtonController`, `CombatConfig.AUTO_SHOOT`):** auto-attack
   only fires on its own while auto-shoot is on; off, the nearest enemy only aims a press (left
-  mouse, R2, the Attack button, a tap). `HUD.AutoShoot` is a raised two-look button reading
-  "Auto Shoot: ON/OFF", with "[T]  " in front on a keyboard and mouse (only they have the key,
-  `AUTO_SHOOT.KEY`); its shape is always the Studio aspect ratio. Until the player picks, it follows the last
-  input type: on for touch and gamepads, off for keyboard and mouse; the pick is saved (the
-  `AutoShoot` setting). On touch it moves over the ContextActionService Attack button
-  (`CombatConfig.ATTACK_ACTION`), sized from it.
+  mouse, R2, a tap). Touch and gamepads always auto-shoot (`AutoShoot.CanToggle` is false,
+  by the last input type); there's no touch Attack button (`ATTACK_ACTION` binds R2 only). Only
+  keyboard and mouse players see `HUD.AutoShoot`, a raised two-look button reading "[T]  Auto
+  Shoot: ON/OFF" (`AUTO_SHOOT.KEY`), placed and shaped in Studio; off until they turn it on, the
+  pick saved (the `AutoShoot` setting).
+- **Aim ray (`CombatConfig.AIM_RAY`):** a click, tap or the crosshair aims at what the camera ray
+  meets, passing through collidable parts at least `SEE_THROUGH_TRANSPARENCY` transparent, as the
+  Roblox camera does, so a see-through wall behind the player (an area's red locked wall)
+  never catches the shot.
 - **Target reticle (`TargetReticleController`, `CombatConfig.TARGET_RETICLE`):** while auto-shoot is
   on, `Assets.BillBoards.TargetReticle` (a ring, ticks and a dot, all frames) spins on the
   auto-target (`WeaponController.GetAutoTarget`), sized to the enemy's model in studs, popping in
@@ -91,12 +96,12 @@ the shop and the admin panel.
   the camera's pitch (`MAX_PITCH`, `PITCH_RATE`), so the weapon points where the player looks; the
   hold and swing animations play on top. A Motor6D shoulder is tilted through its C0; an
   AnimationConstraint one (newer avatars) through its `Transform` on `PreSimulation`, after the
-  Animator writes it. Meanwhile `WeaponController` lets the camera turn the character, R2 or
-  the Attack button aim a gun at the crosshair, and auto-target only picks enemies within
+  Animator writes it. Meanwhile `WeaponController` lets the camera turn the character, R2
+  aim a gun at the crosshair, and auto-target only picks enemies within
   `AUTO_TARGET_CONE` of the camera's look, so it never fires backwards. The check measures the
   camera without this frame's `JuiceDirector` push (`AppliedPush`; it runs at Camera + 2, after
   JuiceDirector's step), so a push doesn't flip first person off. Third person is the default; players zoom in.
-- **Tools come first:** a press (left mouse, a touch, R2 or the Attack button) that starts while a
+- **Tools come first:** a press (left mouse, a touch or R2) that starts while a
   Tool is in hand belongs to the Tool (placing an animal on the base), so it never becomes an
   attack, even once the Tool is gone and the button is still down. Putting a Tool away re-arms the
   weapon after `EQUIP_DELAY`, like a fresh equip.
@@ -139,7 +144,7 @@ the shop and the admin panel.
       weapon's `Tether` event follows it out and back.
     - Aim: at the auto-target's centre. Holding the left mouse, or tapping the screen
       (`TAP_FIRE_TIME`), turns the character to that point and shoots there, ahead of auto-target.
-      R2 and the mobile Attack button shoot where the character faces. Melee ignores clicks for aim.
+      R2 shoots where the character faces. Melee ignores clicks for aim.
     - `SpinUpTime` (the Minigun): it spins that long before its first shot (`Spin` event,
       `BarrelSpin` juice) and stops `SPIN_DOWN_DELAY` after it stops wanting to fire.
     - Teammates' shots: `ShotService` relays each counted shot (`Combat.ShotFired`) to the
@@ -154,7 +159,7 @@ the shop and the admin panel.
     - Aim: a landing point on the ground, never past `Range` + `ExtraDistance`. With an
       auto-target it leads: where the target will be when the shell arrives (its position plus
       `GetVelocity()` times the flight time; area enemies have it, from their last two server
-      positions). A click or tap aims at that point; R2 and the Attack button at `Range` ahead.
+      positions). A click or tap aims at that point; R2 at `Range` ahead.
     - Flight (`Explosives`): a lob takes its distance across the ground over `ProjectileSpeed`
       (at least `MIN_ARC_TIME`), arcing under `Gravity`; without it, it flies straight. It bursts on
       the first enemy it touches, the world, or its landing point. The shell is the gun's
@@ -190,7 +195,7 @@ the shop and the admin panel.
     Prongs).
   - `Chain`, the Tesla Gun. Needs `JumpRange` and `JumpFalloff`. Each shot is a bolt that strikes
     at once: its first target (the auto-target; a click or tap takes the target nearest that point
-    within `CHAIN.CLICK_RADIUS`; R2 and the Attack button the nearest within `CHAIN.AIM_CONE`
+    within `CHAIN.CLICK_RADIUS`; R2 the nearest within `CHAIN.AIM_CONE`
     degrees ahead), then the nearest target not yet struck within `JumpRange` of the last (flat,
     edge to edge), up to `MaxTargets` in all. Each jump does `JumpFalloff` of the one before
     (`Chain.HitScale`: 90, 68, 51, 38, 28 on the Tesla Gun); contacts carry that `Scale`. With
@@ -201,8 +206,12 @@ the shop and the admin panel.
     its Electrodes up first.
   - **Freeze** (any weapon; the Freeze Gun): `Freeze = { Share, Duration, Sound?, MeltSound? }`.
     Its hits chill area enemies; see "Freezing" under Area fights.
-- **Chains:** `ChainAttack = true` (the Katana and Greatsword chain; guns can't). `SwingAnimations`
-  sets the chain length, and every stat in `PER_STEP_STATS` may be a per-step table.
+- **Chains:** `ChainAttack = true` (the Sword, Katana and Greatsword chain; guns can't).
+  `SwingAnimations` sets the chain length, and every stat in `PER_STEP_STATS` may be a per-step
+  table. The Sword's is Forehand Slash, Backhand Rise and Lunging Thrust (a narrow, longer
+  finisher); the Katana's a diagonal cut, a flat cut and the Rising Moon Cut (a vertical cut up
+  from a crouch, with a taller hitbox). Their holds and swings, like the Greatsword's, are built by
+  `tools/MeleePoses.luau` (sources in `ServerStorage.MeleeAnimations`, published to the group).
 - **Animation speed:** any `SwingAnimations` entry can be `{ Name = key, Speed = n }`
   (`WeaponStats.AnimationOf`); hit-stop resumes the swing at that speed. `HitTime` and `Cooldown`
   are real seconds, so scale them with it (the Greatsword plays at 2 with halved HitTimes).
@@ -230,6 +239,29 @@ the shop and the admin panel.
     disabled. So Tint keeps one Highlight per model and mixes two layers into it, a glow the
     caller keeps up to date and a flash that fades on its own over it. Never add another
     Highlight to an enemy or character, or it will hide these.
+  - **Slash** (melee, `Juice/Slash`, sizes and timings in `SlashConfig`): at each swing's
+    `Fired` its chain step plays in the world: a glowing crescent whose head races through the
+    swing and dissolves from its tail (`Arc`, its `Tilt`, `Mirror` for left to right, `Center`;
+    flat swings tip `ARC.PITCH` toward the camera) or a spear of light (`Thrust`), plus a `Ring`
+    shockwave at a thrust's tip or on the ground under a smash, with shards. Every enemy hit
+    gets an impact (local only): a star flare, shards and a streak across it (crossed on a
+    thrust or `Finisher`). A Finisher is bigger. The steps live in the weapon's `Slash` juice
+    entry. Every texture is from the VFX Studio plugin's library. Arcs are textured Beams
+    (`BeamArc`: a row of curved segments, a coloured `GlowBeam` of wispy strands under a white
+    `CoreBeam` of thin edge lines) with crescent images from the VFX Studio plugin's library laid over
+    them (`ARC.LAYERS`); rings are VFX Studio ring images (`RING.LAYERS`). Both images go on
+    `TextureQuad`s (the `ImageQuad` template: a thin part with a glowing SurfaceGui on both
+    faces, since a Beam squeezes a whole image and a flat particle's spin can't be aimed).
+    Streaks are camera-facing beams (`Streak`, VFX Studio "trail" textures; a thrust tapers to
+    `TIP_WIDTH`); shards (VFX Studio "shard" #4) and the hit flashes (`Flare` star over a
+    `Burst` of spikes, VFX Studio textures) are particles (`Particles`). The look lives on the templates in
+    `Shared.Assets.Effects.Slash` (Studio). A Beam lays its texture's height along its length
+    and its width across it (the left edge on the attachments' SecondaryAxis side), so beam
+    textures are tall strips (VFX Studio's "trail" results). The beam effects run on the
+    juice clock (`Slash/Animate`): hit-stop freezes them once they've opened
+    (`FREEZE_AFTER`); particles keep their own speed. Teammates see the arcs:
+    `RemoteWeaponsController` reads the step from which swing animation played and fires
+    `Fired` at its `HitTime`.
   - Gun juice: `MuzzleFlash`, `Recoil` (moves the hand weld on each client), `ImpactBurst` (at
     `hit.Contact`), `BarrelSpin` (turns a part's `<Part>Weld` about its axis: the Minigun's
     `Barrels`, or the `Part` given, the Laser Rifle's `Prongs`), `HarpoonReel` (on `Tether`: hides
@@ -478,8 +510,9 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
 - **Go Home pads (`GoHomePadsController`, `GoHomeService`, `AreasConfig.GO_HOME`):** a glowing
   platform (`Assets.GoHomePad`, Studio: a neon disc, a force-field glow, sparkles, a light and a
   "Go Home" BillboardGui) rises `APPEAR_DELAY` after a stage is cleared, near its far end
-  (`GoHomePadCFrame`: `EDGE_INSET`, or the biome's `GoHomeEdgeInset`, from the -Z edge and
-  `SIDE_INSET` from the -X edge), on every party member's client, and stays for the whole run.
+  (`GoHomePadCFrame`: `EDGE_OFFSET`, or the biome's `GoHomeEdgeOffset`, past the -Z edge, in
+  the exit corridor by the next stage's sign, and `SIDE_OFFSET` left of the centre line), on
+  every party member's client, and stays for the whole run.
   Standing on it locks movement, fades to white (`Main.ClearFlash`) and asks the server
   (`Areas.GoHome`), which checks the stage is cleared on the player's run, they're alive and within
   `MAX_DISTANCE` of the pad, and `COOLDOWN`, then streams the hub in and moves them to
@@ -1126,8 +1159,10 @@ Pieces:
 - `Main.CageSkip`: hidden TextLabel at the bottom with a UIScale, cloned from
   `WeaponRevealContinue`. `HUD.AutoShoot`: a raised two-look TextButton (a clone of the Settings
   toggle) with a UIAspectRatioConstraint, at the right above the world boss timer.
-- `Main.Frames.Settings.Content`: SFX (slider), HiderPlayerPets, HideOthersPets and CageCutscene
-  (each `ToggleFrame.Toggle`).
+- `Main.Frames.Settings.Content`: a vertical ScrollingFrame (AutomaticCanvasSize Y), rows SFX
+  (slider), HiderPlayerPets, HideOthersPets and CageCutscene (each `ToggleFrame.Toggle`), each
+  held to its shape by a `RowAspect` UIAspectRatioConstraint (so the canvas can grow), 10 px apart.
+  A new row needs one too.
 
 ## Settings (`SettingsConfig`, `SettingsService`, `SettingsClient`, `SettingsController`)
 
@@ -1264,9 +1299,9 @@ before anything else has replicated, so everything is in ReplicatedFirst. The sc
 ## Cutscene: The First Rescue (`src/client/Cutscene`, `CutsceneConfig`)
 
 Plays once the intro hands over. It plays on a tutorial session only: `TutorialCompleted` false in the profile, so a
-new player (profiles from before it existed saved true). Finishing or skipping it fires
-`Tutorial.CutsceneFinished`, and `TutorialService` marks the tutorial done while
-`CutsceneConfig.FinishesTutorial` is on; leaving part way plays it again next time. About 73s. It's set in
+new player (profiles from before it existed saved true), and only until it has been seen (`CutsceneSeen`). Finishing
+or skipping it fires `Tutorial.CutsceneFinished`, which sets `CutsceneSeen` and logs the onboarding funnel; the guided
+first run follows (`CutsceneConfig.FinishesTutorial` is off). Leaving part way plays it again next time. About 73s. It's set in
 `Workspace.Map.CutsceneStage.CherryBlossom`, a full-size copy of Cherry Blossom 1200 studs to the
 side of the map, made before the areas shrank (the shots use its whole width); it stars the `Sakura Red Panda`, and the story is cosmetic:
 nothing it shows is granted, and the losing phase explains why the player starts from zero. The
@@ -1298,12 +1333,42 @@ last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick
 - **`IntroGate.IsActive`** covers the intro and the cutscene. The attribute goes up in
   `FirstRescueController.Start`, before the intro can end, so there's no gap between them.
 
+## Guided first run (`TutorialConfig`, `TutorialService`, `src/client/Tutorial`)
+
+After the opening cutscene a new player (`TutorialCompleted` false) is walked through
+`TutorialConfig.Steps`: clear Green Fields I, open a cage, place the animal at home, buy the Katana,
+beat the Undead Scarecrow. The last step sets `TutorialCompleted` (confetti and a toast); the offer,
+new-item popup and reward auto-open gates read it, so they come in after the boss.
+
+- **Kinds:** every step has a `Kind` (`Stage`, `Cage`, `Place`, `Buy`): a server module in
+  `server/Tutorial/Kinds` (`Connect`: the event that finishes it; `IsDone`: already satisfied;
+  `Activate`: runs as it starts) and a client one in `client/Tutorial/Kinds` (`Guide`: the banner's
+  hint and what to point at). Each folder's `Kind.luau` documents the interface. A new step of an
+  existing kind is one config entry.
+- **Server owns progress:** saved per step in the profile's `TutorialSteps`, so a rejoin carries on.
+  Only server events finish steps (`EncounterService.Cleared`, `CageService.Opened`,
+  `AnimalsService.Placed`, `WeaponService.Bought`). Run changes (`AreaRunService.Cleared`/`Merged`) and
+  `InventoryService.AnimalRemoved` recheck `IsDone`, so a teammate's clear or a sold animal can't
+  stall it. `Tutorial.GetProgress` (once a session) and `Tutorial.Progress` carry it to the client.
+- **Help along the way:** the first cage drop is lucky (`Luck`: no Commons, all Big, read by
+  CageService through `TutorialService.CageLuck`); the Buy step tops Cash up to the Katana's price
+  once (`Granted:BuyWeapon`); arriving at the base takes the animal out of the backpack, once per
+  arrival.
+- **Client:** `TutorialController` refreshes every `POINTER.REFRESH_INTERVAL` and steps aside while
+  `ScriptedCamera` is held, the intro runs or the character is dead. `TutorialPointer` draws the
+  ObjectiveIndicator arrow and `Shared.Assets.Tutorial.TutorialBeam` (Studio: a Beam with a VFX
+  Studio chevron, from the target (Attachment0, an Attachment in Terrain) to the root; it needs
+  `Segments` above 1 or its end fades hide it all) and spotlights buttons (UIHighlight).
+  `TutorialBanner` is `StarterGui.Tutorial.Banner` (its own ScreenGui at DisplayOrder 170, above the
+  spotlight; a clone of `Main.RecommendedWeapon`), hidden while a `Main.Frames` popup or anything in
+  `BANNER.YIELD_TO` shows.
+- **Analytics:** the Onboarding funnel (Creator Hub > Analytics > Funnels) logs reaching the
+  tutorial, the cutscene's end and every step (`FunnelAnalytics`), so drop-off shows per step.
+- Gamepad players place a held animal with R2 (`PlotConfig.GAMEPAD_PLACE_*`), on the ground in
+  front of them.
+
 ## Hooks waiting for future features
 
-- **Tutorial:** none yet. New players start with `TutorialCompleted` false and the opening cutscene
-  completes it; the offer and auto-open gates read it. A tutorial should turn off
-  `CutsceneConfig.FinishesTutorial` and set it when it ends. `ObjectiveIndicatorController` and
-  `UIHighlightController` are kept for one.
 - **Battle button:** would teleport the player to the furthest area open on their run
   (`AreaUnlockService.IsUnlocked` along `AreasConfig.Order`).
 - **More waves and spawning:** count could scale per wave by members inside when the wave spawns.
@@ -1465,6 +1530,10 @@ last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick
 - The cutscene only plays on a tutorial session, so an account that has played won't see it. Set
   `CutsceneConfig.ForceInStudio` to watch it, or set `Player.PlayerData.TutorialCompleted.Value` to
   false from the Server window before pressing start (the saved profile isn't touched).
+- **Playing as a new player:** Studio API access is on, so tests load the saved Studio profile
+  (`Studio_Store_49`). `DataConfig.FRESH_PROFILE_IN_STUDIO = true` plays on a brand-new in-memory
+  profile (ProfileStore's Mock, never saved): the cutscene and the whole guided first run play.
+  Turn it back off after.
 - To review a cutscene shot: set `ReviewSpeed` and `StartAt`, poll the player's `CutsceneShot`
   attribute, then `screen_capture`. A capture can land a few seconds late, so send the polls and
   captures for a scene in one batch.
@@ -1520,8 +1589,9 @@ last scene is in Green Fields (`Stage.CrashOrigin`), where a tutorial would pick
 - A timed-out `start_stop_play` can leave the MCP plugin stuck ("Start play hasn't finished yet");
   have the user press Play themselves.
 - `ProximityPrompt:InputHoldBegin()` / `InputHoldEnd()` trigger a prompt from a client execute.
-- Studio API access is off, so profiles load from the template and never save. Anything that must
-  survive a rejoin (like `UnlockedAreas`) can only be checked with API access on or in a live server.
+- Studio API access is on (checked 2026-11-18): Studio tests load and save the Studio profile
+  (`Studio_Store_49`, separate from live's), so what a test does to it sticks. Use
+  `DataConfig.FRESH_PROFILE_IN_STUDIO` to test as a new player without touching it.
 - Animations can be built in code as KeyframeSequences. To preview one unpublished, a Client
   execute can pass it to `KeyframeSequenceProvider:RegisterKeyframeSequence` and load the returned
   id on the character's Animator. Publishing needs the user (right-click > Save to Roblox).

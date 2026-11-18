@@ -1,3 +1,12 @@
+--[[
+	PlaceAnimalController
+
+	Holding an animal Tool, a click or tap on the ground asks the server to put
+	it there (AnimalsService.ValidatePlaceAnimal checks it's inside the base).
+	A gamepad has no pointer, so R2 (PlotConfig.GAMEPAD_PLACE_KEY) places it on
+	the ground just in front of the character.
+]]
+
 --//Services
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -5,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
+local PlotConfig = require(ReplicatedStorage.Shared.Configs.PlotConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
@@ -24,32 +34,51 @@ local function IsAnimalTool(instance: Instance): boolean
 	return instance:IsA("Tool") and instance:GetAttribute("AnimalId") ~= nil
 end
 
-local function OnInputBegan(input: InputObject, gameProcessedEvent: boolean)
-	if gameProcessedEvent or not equippedAnimalTool then
-		return
-	end
-	if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
-		return
-	end
-
-	local camera = Workspace.CurrentCamera
-	local character = localPlayer.Character
-	if not camera or not character then
-		return
-	end
-
-	local ray = camera:ScreenPointToRay(input.Position.X, input.Position.Y)
-
+local function CharacterParams(character: Model): RaycastParams
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { character }
+	return params
+end
 
-	local result = Workspace:Raycast(ray.Origin, ray.Direction * 500, params)
-	if not result then
+-- Where the camera ray under the click or tap meets the world.
+local function PointerSpot(input: InputObject, character: Model): Vector3?
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return nil
+	end
+	local ray = camera:ScreenPointToRay(input.Position.X, input.Position.Y)
+	local result = Workspace:Raycast(ray.Origin, ray.Direction * 500, CharacterParams(character))
+	return result and result.Position
+end
+
+-- The ground just in front of the character, for a gamepad.
+local function FrontSpot(character: Model): Vector3?
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return nil
+	end
+	local probe = PlotConfig.GAMEPAD_PLACE_PROBE
+	local above = root.Position + root.CFrame.LookVector * PlotConfig.GAMEPAD_PLACE_DISTANCE + Vector3.new(0, probe, 0)
+	local result = Workspace:Raycast(above, Vector3.new(0, -probe * 2, 0), CharacterParams(character))
+	return result and result.Position
+end
+
+local function OnInputBegan(input: InputObject, gameProcessedEvent: boolean)
+	local character = localPlayer.Character
+	if gameProcessedEvent or not equippedAnimalTool or not character then
 		return
 	end
 
-	Net:RemoteEvent(RemoteConfig.Animals.PlaceAnimal.Name):FireServer(result.Position)
+	local spot: Vector3?
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		spot = PointerSpot(input, character)
+	elseif input.KeyCode == PlotConfig.GAMEPAD_PLACE_KEY then
+		spot = FrontSpot(character)
+	end
+	if spot then
+		Net:RemoteEvent(RemoteConfig.Animals.PlaceAnimal.Name):FireServer(spot)
+	end
 end
 
 local function ListenToCharacter(character: Model)

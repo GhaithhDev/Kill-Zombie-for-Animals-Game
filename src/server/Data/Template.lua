@@ -48,6 +48,12 @@ local Template = {
 	-- and auto-opened rewards. Profiles from before this already saved true.
 	-- TutorialService sets it.
 	TutorialCompleted = false,
+	-- The guided first run's finished steps ([TutorialConfig step Id] = true),
+	-- plus one-off grants ("Granted:<Id>"), so a rejoin carries on where it left.
+	TutorialSteps = {},
+	-- The opening cutscene was played through or skipped (TutorialService), so
+	-- it plays once even if the first run is left part way.
+	CutsceneSeen = false,
 
 	-- Days claimed in the current 7-day cycle (0..7) and os.time() of the last
 	-- claim (0 = never). Both scalar so they replicate to Player.PlayerData.

@@ -62,9 +62,9 @@ export type Biome = {
 	-- first is recommended for its first stage, the last for the rest
 	-- (Area.RecommendedWeapon, the popup as a fight starts).
 	Weapons: { string },
-	-- Studs in from each stage's far edge to its Go Home pad, when something
-	-- stands at GO_HOME.EDGE_INSET (Stormpeak's end gate). Default EDGE_INSET.
-	GoHomeEdgeInset: number?,
+	-- Studs past each stage's far edge to its Go Home pad, when something
+	-- stands at GO_HOME.EDGE_OFFSET in this biome. Default EDGE_OFFSET.
+	GoHomeEdgeOffset: number?,
 }
 
 local function group(enemyType: string, count: number): EnemyGroup
@@ -210,14 +210,16 @@ AreasConfig.RUN = {
 -- stage the party has cleared on this run. Stepping on it takes that player
 -- back to the safe zone (GoHomeService, GoHomePadsController).
 AreasConfig.GO_HOME = {
-	-- Studs in from the stage box's far (-Z) edge to the pad's middle, and in
-	-- from its left (-X, the left of a player walking on) edge. Every stage box
-	-- ends in a 30-stud exit corridor (Map.Areas.<stage>.Walls.ExitWalls, 44
-	-- studs wide inside, centred on the box): 15 puts the pad halfway down it,
-	-- 27 next to its left wall, so walking on to the next stage never steps
-	-- on it by mistake.
-	EDGE_INSET = 15,
-	SIDE_INSET = 27,
+	-- Where the pad's middle stands. Past every stage box's far (-Z) edge is a
+	-- 30-stud exit corridor (Map.Areas.<stage>.Walls.ExitWalls, 44 studs wide
+	-- inside, centred on the box) leading to the next stage's sign.
+	-- EDGE_OFFSET: studs past the box's far edge, into that corridor (20 puts
+	-- it near the corridor's far end, by the next stage's sign).
+	-- SIDE_OFFSET: studs sideways from the box's centre line, negative to the
+	-- left of a player walking on (-13 sits 9 studs in from the corridor's
+	-- left wall, off the path, so walking on never steps on it by mistake).
+	EDGE_OFFSET = 20,
+	SIDE_OFFSET = -13,
 	-- Seconds after the clear before the pad rises (the cages drop first), and
 	-- how long it takes to pop up to full size.
 	APPEAR_DELAY = 2.5,
@@ -264,19 +266,20 @@ AreasConfig.GO_HOME = {
 	ARRIVE_HEIGHT = 4,
 }
 
--- Where a stage's Go Home pad stands: on the floor of its box, EDGE_INSET
--- (or its biome's GoHomeEdgeInset) in from the far (-Z) edge and SIDE_INSET in
--- from the left (-X) one. The same on the server and every client.
+-- Where a stage's Go Home pad stands: at its box's floor height, EDGE_OFFSET
+-- (or its biome's GoHomeEdgeOffset) past the far (-Z) edge, in the exit
+-- corridor, and SIDE_OFFSET from the centre line. The same on the server and
+-- every client.
 function AreasConfig.GoHomePadCFrame(areaName: string, boxCFrame: CFrame, boxSize: Vector3): CFrame
 	local goHome = AreasConfig.GO_HOME
 	local biomeName = AreasConfig.BiomeOf(areaName)
-	local edgeInset = goHome.EDGE_INSET
+	local edgeOffset = goHome.EDGE_OFFSET
 	for _, biome in AreasConfig.Biomes do
-		if biome.Name == biomeName and biome.GoHomeEdgeInset then
-			edgeInset = biome.GoHomeEdgeInset
+		if biome.Name == biomeName and biome.GoHomeEdgeOffset then
+			edgeOffset = biome.GoHomeEdgeOffset
 		end
 	end
-	return boxCFrame * CFrame.new(-boxSize.X / 2 + goHome.SIDE_INSET, -boxSize.Y / 2, -boxSize.Z / 2 + edgeInset)
+	return boxCFrame * CFrame.new(goHome.SIDE_OFFSET, -boxSize.Y / 2, -boxSize.Z / 2 - edgeOffset)
 end
 
 -- The NotUnlockedWall (Assets) each player sees in front of every area they

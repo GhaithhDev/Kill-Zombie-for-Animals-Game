@@ -6,18 +6,24 @@ local ProfileStore = require(ReplicatedStorage.Shared.Packages.ProfileStore)
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 local PROFILE_TEMPLATE = require(ServerScriptService.Server.Data.Template)
 local Migrations = require(ServerScriptService.Server.Data.Migrations)
+local DataConfig = require(ReplicatedStorage.Shared.Configs.DataConfig)
 
 local Players = game:GetService("Players")
-local Key = RunService:IsStudio() and "Studio_Store_49" or "Test_Store_6"
+local Key = RunService:IsStudio() and "Studio_Store_49as" or "Test_Store_6"
 
 local PlayerStore = ProfileStore.New(Key, PROFILE_TEMPLATE)
+-- A brand-new, never-saved profile on every Studio test (DataConfig).
+local SessionStore = if RunService:IsStudio() and DataConfig.FRESH_PROFILE_IN_STUDIO then PlayerStore.Mock else PlayerStore
+if SessionStore ~= PlayerStore then
+	warn("[Data] FRESH_PROFILE_IN_STUDIO is on: playing on a new in-memory profile that won't be saved")
+end
 
 local InitData = {}
 
 local function PlayerAdded(player)
 	-- Start a profile session for this player's data:
 
-	local profile = PlayerStore:StartSessionAsync(`{player.UserId}`, {
+	local profile = SessionStore:StartSessionAsync(`{player.UserId}`, {
 		Cancel = function()
 			return player.Parent ~= Players
 		end,

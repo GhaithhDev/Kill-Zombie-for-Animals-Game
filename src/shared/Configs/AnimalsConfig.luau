@@ -227,8 +227,21 @@ end
 -- One of the area's animals, weighted by DropChance; nil for an area with
 -- none. rareOdds (optional, 1 = none) multiplies the weight of its
 -- RARE_ODDS_COUNT rarest animals, for the lucky rewards.
-function AnimalsConfig.RollAnimal(area: string, rareOdds: number?): string?
+-- skipRarities: rarities that never roll (the tutorial's first cage), unless
+-- the area has nothing else.
+function AnimalsConfig.RollAnimal(area: string, rareOdds: number?, skipRarities: { string }?): string?
 	local list = AnimalsConfig.GetAreaAnimals(area)
+	if skipRarities then
+		local kept = {}
+		for _, animalName in list do
+			if not table.find(skipRarities, AnimalsConfig.Pets[animalName].Rarity) then
+				table.insert(kept, animalName)
+			end
+		end
+		if #kept > 0 then
+			list = kept
+		end
+	end
 	local boosted = if rareOdds and rareOdds ~= 1 then AnimalsConfig.GetRarest(area, AnimalsConfig.RARE_ODDS_COUNT) else {}
 	local function weightOf(animalName: string): number
 		local weight = AnimalsConfig.Pets[animalName].DropChance

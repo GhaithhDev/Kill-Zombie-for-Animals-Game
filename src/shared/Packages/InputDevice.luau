@@ -4,7 +4,9 @@
 	What the local player is playing with, for prompts and labels that name
 	a key: "Keyboard" (keyboard and mouse), "Touch" or "Gamepad", by the last
 	input type. Of(inputType) is nil for input that says nothing about it
-	(focus, text input).
+	(focus, text input). Current remembers the last device an input named, so
+	a focus change (alt-tabbing back) doesn't turn a gamepad player on PC into
+	"Keyboard".
 ]]
 
 --!strict
@@ -26,10 +28,18 @@ function InputDevice.Of(inputType: Enum.UserInputType): Device?
 	return nil
 end
 
--- The device in use now: the last input's, else the first the platform has.
+-- The last device an input named; nil until one has.
+local lastKnown: Device? = nil
+
+-- The device in use now: the last input's, else the last one known, else the
+-- first the platform has.
 function InputDevice.Current(): Device
-	return InputDevice.Of(UserInputService:GetLastInputType())
-		or (if UserInputService.KeyboardEnabled then "Keyboard" elseif UserInputService.TouchEnabled then "Touch" else "Gamepad")
+	local device = InputDevice.Of(UserInputService:GetLastInputType()) or lastKnown
+	if device then
+		lastKnown = device
+		return device
+	end
+	return if UserInputService.KeyboardEnabled then "Keyboard" elseif UserInputService.TouchEnabled then "Touch" else "Gamepad"
 end
 
 return InputDevice

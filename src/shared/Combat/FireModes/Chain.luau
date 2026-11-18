@@ -10,7 +10,7 @@
 
 	Its first target: the auto-target; with a click or tap (shot.AimPoint),
 	the target nearest that point within CHAIN.CLICK_RADIUS of it; otherwise
-	(R2, the Attack button) the nearest within Range and CHAIN.AIM_CONE
+	(R2) the nearest within Range and CHAIN.AIM_CONE
 	degrees of where the character faces. With none, the bolt crackles out
 	to Range and strikes nothing.
 

@@ -2,8 +2,10 @@
 	FirstRescueController
 
 	Plays The First Rescue once the intro hands over, on a tutorial session only
-	(TutorialCompleted is false, so a new player). Leaving part way through plays
-	it again next time; finishing or skipping it tells the server.
+	(TutorialCompleted is false, so a new player) that hasn't seen it yet
+	(CutsceneSeen, so leaving part way through the guided first run doesn't play
+	it again). Leaving part way through the cutscene plays it again next time;
+	finishing or skipping it tells the server.
 
 	The attribute goes up in Start, before the intro can end, so IntroGate keeps
 	popups and attacks held back with no gap between the two.
@@ -79,7 +81,7 @@ local function shouldPlay(): boolean
 	end
 	-- == false, not `not`: nil means the save still hasn't arrived. Nothing is lost
 	-- by waiting, since a new player who misses it here gets it next session.
-	return PlayerDataClient.Get("TutorialCompleted") == false
+	return PlayerDataClient.Get("TutorialCompleted") == false and PlayerDataClient.Get("CutsceneSeen") ~= true
 end
 
 function FirstRescueController.Start()

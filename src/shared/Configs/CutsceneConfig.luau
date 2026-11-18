@@ -16,9 +16,9 @@ local CutsceneConfig = {}
 CutsceneConfig.PlayInStudio = true
 CutsceneConfig.PlayLive = true
 CutsceneConfig.ForceInStudio = false -- plays on every Studio run, tutorial session or not
--- There's no tutorial yet, so the cutscene ending counts as finishing it. A tutorial
--- should set this false and mark TutorialCompleted itself.
-CutsceneConfig.FinishesTutorial = true
+-- Whether the cutscene ending counts as finishing the tutorial. Off: the guided
+-- first run (TutorialConfig) follows it and marks TutorialCompleted itself.
+CutsceneConfig.FinishesTutorial = false
 CutsceneConfig.ReviewSpeed = 1 -- Studio only: multiplies every shot's length, to study it
 
 -- LocalPlayer attribute: true from before the intro ends until the cutscene does.

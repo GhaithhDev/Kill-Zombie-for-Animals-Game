@@ -264,6 +264,18 @@ local function step()
 	end
 end
 
+-- Every pad standing now (risen and placed), for anything pointing the player
+-- home (the tutorial).
+function GoHomePadsController.GetPads(): { Model }
+	local standing = {}
+	for _, pad in pads do
+		if pad.Model.Parent and os.clock() >= pad.ReadyAt then
+			table.insert(standing, pad.Model)
+		end
+	end
+	return standing
+end
+
 function GoHomePadsController.Start()
 	UIRef.OnReady({ "Main", "ClearFlash" }, function(frame)
 		fader = frame :: Frame

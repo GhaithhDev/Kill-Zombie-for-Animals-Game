@@ -9,7 +9,9 @@
 
 	A melee swing costs no network traffic: swing animations played on a
 	character already replicate, so a swing is detected when one of that
-	weapon's SwingAnimations starts playing on their Animator. A gun's shots
+	weapon's SwingAnimations starts playing on their Animator. Which animation
+	it is gives the chain step, and Fired follows at that step's HitTime, so
+	step-by-step juice (the slash effects) matches what they swung. A gun's shots
 	come from the server instead (Combat.ShotFired), and are drawn from the
 	gun's muzzle here (its fire mode's Replay). A Stream's or Beam's ticks draw
 	nothing there: its spray or beam is its juice (FlameStream, LaserBeam), on
@@ -34,6 +36,7 @@ local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 local Combat = ReplicatedStorage.Shared.Combat
 local AttackConfig = require(Combat.AttackConfig)
 local WeaponInstance = require(Combat.WeaponInstance)
+local WeaponStats = require(Combat.WeaponStats)
 
 local FireModes = {}
 for _, module in Combat.FireModes:GetChildren() do
@@ -54,33 +57,42 @@ local RemoteWeaponsController = {}
 local watched: { [Player]: any } = {} -- [player] = Trove
 -- Each watched player's weapon, while they have one.
 local weapons: { [Player]: any } = {}
-local swingIdCache: { [string]: { [string]: true } } = {}
+local swingIdCache: { [string]: { [string]: number } } = {}
 
--- The numeric asset ids of a weapon's SwingAnimations, however they're nested.
-local function swingIdsFor(weaponId: string): { [string]: true }
+-- The numeric asset ids of a weapon's SwingAnimations, however they're nested,
+-- each to the chain step it plays (1 on a weapon that doesn't chain).
+local function swingIdsFor(weaponId: string): { [string]: number }
 	local cached = swingIdCache[weaponId]
 	if cached then
 		return cached
 	end
 
 	local ids = {}
-	local function add(value: any)
+	local function add(value: any, step: number)
 		if typeof(value) == "table" and value.Name ~= nil then
-			add(value.Name) -- { Name, Speed }
+			add(value.Name, step) -- { Name, Speed }
 		elseif typeof(value) == "table" then
 			for _, entry in value do
-				add(entry)
+				add(entry, step)
 			end
 		elseif typeof(value) == "string" then
 			local id = AnimationsConfig[value]
 			local digits = id and string.match(id, "%d+")
-			if digits then
-				ids[digits] = true
+			if digits and not ids[digits] then
+				ids[digits] = step
 			end
 		end
 	end
 	local config = WeaponsConfig.Items[weaponId]
-	add(config and config.SwingAnimations)
+	local animations = config and config.SwingAnimations
+	if config and config.ChainAttack and typeof(animations) == "table" and animations.Name == nil then
+		-- One entry per step, each maybe a set of variants.
+		for step, entry in animations do
+			add(entry, step)
+		end
+	else
+		add(animations, 1)
+	end
 
 	swingIdCache[weaponId] = ids
 	return ids
@@ -127,7 +139,8 @@ local function bindCharacter(player: Player, character: Model, trove)
 		local current = weapons[player]
 		local animation = track.Animation
 		local digits = animation and string.match(animation.AnimationId, "%d+")
-		if not current or not digits or not swingIdsFor(current.Id)[digits] then
+		local step = current and digits and swingIdsFor(current.Id)[digits]
+		if not current or not step then
 			return
 		end
 		-- A gun's shots arrive from the server (onShotFired).
@@ -135,8 +148,14 @@ local function bindCharacter(player: Player, character: Model, trove)
 			return
 		end
 
-		local attack = { ChainStep = 1 }
+		local attack = { ChainStep = step }
 		current.Events.Swing:Fire(attack)
+		task.delay(WeaponStats.Get(current.Config, "HitTime", step), function()
+			-- Still the same weapon in hand: a swap or death destroys it.
+			if weapons[player] == current then
+				current.Events.Fired:Fire({ ChainStep = step })
+			end
+		end)
 		local ended = false
 		local function finish()
 			if not ended then

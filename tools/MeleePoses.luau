@@ -3,6 +3,14 @@
 
 	Builds the melee weapons' animations as KeyframeSequences in
 	ServerStorage.MeleeAnimations:
+	  SwordHold         the Sword's hold pose: one hand, the blade low and
+	                    forward, tip up
+	  SwordSlash1       a flat forehand cut from right to left, the right foot
+	                    sliding in (hit at 0.12 s)
+	  SwordSlash2       a backhand rising left to right, hip to shoulder (hit
+	                    at 0.1 s)
+	  SwordThrust       the finisher: pulled back to the hip, then a deep
+	                    lunge and a straight stab, held a beat (hit at 0.2 s)
 	  GreatswordSlash1  a horizontal slash from left to right, stepping in
 	                    with the left foot
 	  GreatswordSlash2  its mirror image, right to left, stepping in with the
@@ -14,11 +22,14 @@
 	  KatanaHold        the Katana's hold pose: two hands, a raised guard
 	  KatanaSwing1      a fast diagonal cut, upper right to lower left, sliding
 	                    the right foot in
-	  KatanaSwing2      a flat cut from left to right, the finisher, ending
-	                    back in the guard
+	  KatanaSwing2      a flat cut from left to right, ending back in the guard
+	  KatanaSwing3      the finisher, Rising Moon Cut: a deep crouch, then the
+	                    blade rips straight up from low behind the right hip
+	                    to high overhead (hit at 0.18 s)
 	Not synced by Rojo: run it in Edit mode (Studio's command bar, or an MCP
-	execute_luau in the Edit DataModel), then publish each KeyframeSequence
-	(right-click > Save to Roblox) and add the ids to AnimationsConfig.
+	execute_luau in the Edit DataModel), then publish each changed
+	KeyframeSequence through Open Cloud as the group and put the new ids in
+	AnimationsConfig (a rebuilt one needs a new upload).
 
 	Each keyframe says where the sword and the feet are, not how the joints
 	bend, like GunPoses (whose solver this extends to the legs):
@@ -71,7 +82,8 @@
 	chest. Standing, these legs are straight (hip to sole is 2.0), so a wider
 	stance or a step needs the Hips to Drop.
 
-	Timing: the Greatsword's slashes connect at 0.3 s and the smash hits the
+	Timing: the Sword's three swings hit at 0.12, 0.1 and 0.2 s, played at
+	Speed 1, matching its HitTime { 0.12, 0.1, 0.2 }. The Greatsword's slashes connect at 0.3 s and the smash hits the
 	ground at 0.45 s; WeaponsConfig plays them at Speed 2, with HitTime
 	{ 0.15, 0.15, 0.225 }.
 ]]
@@ -125,6 +137,7 @@ local RIG = {
 -- right hand's grip point down to the left hand's. A SingleEdge blade cuts
 -- only with its -X side, so that side always leads a swing.
 local WEAPONS = {
+	Sword = { BladeTip = 4.61 }, -- one-handed: every keyframe is OneHand or gives LeftHand
 	Greatsword = { BladeTip = 7.18, LeftHand = 0.72 },
 	Katana = { BladeTip = 5.25, LeftHand = 0.6, SingleEdge = true },
 }
@@ -539,6 +552,40 @@ local KATANA_SWING2 = {
 	guard({ Time = 0.52, Hips = { Drop = 0.2 }, Waist = {}, Feet = { Right = { X = 0.4, Z = -0.85 }, Left = { X = -0.45, Z = 0.3, Yaw = 20 } } }),
 }
 
+-- Swing 3, Rising Moon Cut (HitTime 0.18), the finisher: from the guard it
+-- sinks into a deep crouch, the blade dropping low and trailing back past
+-- the right hip, then rips straight up through the target as the body
+-- surges upright onto the front foot, ending with the blade high overhead,
+-- the free hand flung down and back; it settles back into the guard.
+local KATANA_RISE_STANCE = { Right = { X = 0.45, Z = -0.95, Yaw = 5 }, Left = { X = -0.5, Z = 0.45, Yaw = 20 } }
+local KATANA_SWING3 = {
+	{
+		Time = 0, Hips = { Drop = 0.2 }, Waist = {},
+		Feet = { Right = { X = 0.4, Z = -0.85 }, Left = { X = -0.45, Z = 0.3, Yaw = 20 } },
+		Grip = V(0.15, 0.4, -1.2), Blade = V(0.32, 0.85, -0.42), Edge = V(-0.7, -0.7, 0),
+		RightPole = V(1, -0.8, 0.2), LeftPole = V(-1, -0.8, 0.2), Style = CUBIC, Direction = OUT,
+	},
+	{
+		Time = 0.1, Hips = { Yaw = -20, Pitch = 12, Drop = 0.6, Shift = V(0, 0, 0.1) }, Waist = { Yaw = -15, Pitch = 18 },
+		Feet = KATANA_RISE_STANCE,
+		Grip = V(0.75, -0.6, -0.55), Blade = V(0.35, -0.4, 0.85), LeftHand = V(-1.0, -0.2, -0.75),
+		RightPole = V(1, 0, 0.5), Style = CUBIC, Direction = IN,
+	},
+	{
+		Time = 0.18, Hit = true, Hips = { Yaw = 5, Pitch = 0, Drop = 0.25, Shift = V(0, 0, -0.15) }, Waist = { Yaw = 5, Pitch = -5 },
+		Feet = KATANA_RISE_STANCE,
+		Grip = V(0.15, 0.25, -1.4), Blade = V(0.05, 0.65, -0.75), LeftHand = V(-1.3, -0.45, 0.35),
+		RightPole = V(1, -0.6, 0.3), Style = CUBIC, Direction = OUT,
+	},
+	{
+		Time = 0.3, Hips = { Yaw = 10, Pitch = -6, Drop = 0.1, Shift = V(0, 0, -0.15) }, Waist = { Yaw = 5, Pitch = -12 },
+		Feet = { Right = KATANA_RISE_STANCE.Right, Left = { X = -0.5, Z = 0.45, Yaw = 20, Lift = 0.08 } },
+		Grip = V(0.3, 1.1, -0.75), Blade = V(0.05, 0.95, 0.3), LeftHand = V(-1.25, -0.5, 0.5),
+		RightPole = V(1, -0.2, 0.3), Style = CUBIC, Direction = IN_OUT,
+	},
+	guard({ Time = 0.6, Hips = { Drop = 0.2 }, Waist = {}, Feet = { Right = { X = 0.4, Z = -0.85 }, Left = { X = -0.45, Z = 0.3, Yaw = 20 } } }),
+}
+
 -- Raised guard: both hands at chest height, far enough forward to clear the
 -- torso (these arms are short, so the hands sit high to reach that far), the
 -- blade steep and leaning right so the camera behind the player sees it above
@@ -547,10 +594,123 @@ local KATANA_SWING2 = {
 local KATANA_HOLD = { guard({ Time = 0 }) }
 
 ------------------------------------------------------------------------
+-- Sword (the starter): one hand, a three-step chain
+------------------------------------------------------------------------
+
+-- The ready stance: right foot a little ahead, where every swing ends.
+local SWORD_STANCE = { Right = { X = 0.45, Z = -0.35, Yaw = 0 }, Left = { X = -0.5, Z = 0.25, Yaw = 15 } }
+
+-- Hold: one hand, the blade low and forward, tip up toward the target.
+local SWORD_HOLD = {
+	{ Time = 0, OneHand = true, Grip = V(0.85, -0.3, -0.95), Blade = V(0.15, 0.5, -0.85), RightPole = V(1, -1, 0.3) },
+}
+
+-- Swing 1, Forehand Slash (HitTime 0.12): cocked back over the right side,
+-- then a flat cut right to left at chest height, the right foot sliding in
+-- and the free hand swinging back for balance; it carries on to the left,
+-- where the backhand starts.
+local SWORD_SLASH1 = {
+	{
+		Time = 0, Hips = { Yaw = -20, Drop = 0.12 }, Waist = { Yaw = -15 },
+		Feet = { Right = { X = 0.5, Z = -0.2, Lift = 0.2 }, Left = SWORD_STANCE.Left },
+		Grip = V(0.95, 0.3, -0.6), Blade = V(0.8, 0.25, 0.55), LeftHand = V(-1.2, -0.2, -0.5),
+		RightPole = V(1, -0.5, 0.4), Style = CUBIC, Direction = IN,
+	},
+	{
+		Time = 0.12, Hit = true, Hips = { Yaw = 10, Drop = 0.25, Shift = V(0, 0, -0.1) }, Waist = { Yaw = 10 },
+		Feet = { Right = { X = 0.45, Z = -0.6, Yaw = 5 }, Left = { X = -0.5, Z = 0.3, Yaw = 20 } },
+		Grip = V(0.15, 0.1, -1.35), Blade = V(-0.15, 0, -1), LeftHand = V(-1.3, -0.4, 0.3), Style = CUBIC, Direction = OUT,
+	},
+	{
+		Time = 0.2, Hips = { Yaw = 30, Drop = 0.28, Shift = V(0, 0, -0.1) }, Waist = { Yaw = 20 },
+		Feet = { Right = { X = 0.45, Z = -0.6, Yaw = 5 }, Left = { X = -0.5, Z = 0.3, Yaw = 30 } },
+		Grip = V(-0.5, 0, -1.05), Blade = V(-0.95, -0.05, -0.25), LeftHand = V(-1.35, -0.2, 0.5), Style = CUBIC, Direction = IN_OUT,
+	},
+	{
+		Time = 0.4, Hips = { Yaw = 15, Drop = 0.15 }, Waist = { Yaw = 10 },
+		Feet = { Right = { X = 0.45, Z = -0.6 }, Left = { X = -0.5, Z = 0.3, Yaw = 20 } },
+		Grip = V(-0.3, -0.25, -1.05), Blade = V(-0.7, 0.15, -0.7), LeftHand = V(-1.3, -0.35, 0.3),
+	},
+}
+
+-- Swing 2, Backhand Rise (HitTime 0.1): from low on the left, where the
+-- forehand ended, the torso twists back and the blade rises left to right
+-- from hip to shoulder, the back foot pivoting through; it ends high on the
+-- right, cocked for the thrust.
+local SWORD_SLASH2 = {
+	{
+		Time = 0, Hips = { Yaw = 25, Drop = 0.2 }, Waist = { Yaw = 20 },
+		Feet = { Right = { X = 0.45, Z = -0.6 }, Left = { X = -0.5, Z = 0.3, Yaw = 25 } },
+		Grip = V(-0.5, -0.4, -0.95), Blade = V(-0.8, -0.35, -0.45), LeftHand = V(-1.3, -0.3, 0.4), Style = CUBIC, Direction = IN,
+	},
+	{
+		Time = 0.1, Hit = true, Hips = { Yaw = 0, Drop = 0.25, Shift = V(0, 0, -0.1) }, Waist = { Yaw = -5, Pitch = 5 },
+		Feet = { Right = { X = 0.45, Z = -0.7 }, Left = { X = -0.5, Z = 0.3, Yaw = 10, Lift = 0.05 } },
+		Grip = V(0.15, 0.15, -1.35), Blade = V(0.2, 0.25, -1), LeftHand = V(-1.3, -0.35, 0.2), Style = CUBIC, Direction = OUT,
+	},
+	{
+		Time = 0.18, Hips = { Yaw = -25, Drop = 0.22, Shift = V(0, 0, -0.1) }, Waist = { Yaw = -20 },
+		Feet = { Right = { X = 0.45, Z = -0.7, Yaw = -10 }, Left = { X = -0.5, Z = 0.3, Yaw = -5, Lift = 0.08 } },
+		Grip = V(0.75, 0.75, -0.8), Blade = V(0.75, 0.6, -0.25), LeftHand = V(-1.25, -0.4, -0.1),
+		RightPole = V(1, -0.3, 0.3), Style = CUBIC, Direction = IN_OUT,
+	},
+	{
+		Time = 0.4, Hips = { Yaw = -15, Drop = 0.15 }, Waist = { Yaw = -10 },
+		Feet = { Right = { X = 0.45, Z = -0.7 }, Left = { X = -0.5, Z = 0.3 } },
+		Grip = V(0.9, 0.2, -0.9), Blade = V(0.4, 0.5, -0.75), LeftHand = V(-1.2, -0.35, -0.3),
+		RightPole = V(1, -0.6, 0.3),
+	},
+}
+
+-- Swing 3, Lunging Thrust (HitTime 0.2), the finisher: the sword pulls back
+-- to the hip while the body coils and the free hand reaches forward; then a
+-- deep lunge onto the right foot drives the point straight ahead, the free
+-- hand flung back. It holds the stab for a beat, then recovers to the stance.
+local SWORD_LUNGE = { Right = { X = 0.5, Z = -1.1, Yaw = -5 }, Left = { X = -0.55, Z = 0.65, Yaw = 30 } }
+local SWORD_STAB = {
+	Hips = { Yaw = 15, Pitch = 10, Drop = 0.6, Shift = V(0, 0, -0.35) }, Waist = { Yaw = 10, Pitch = 8 },
+	Feet = SWORD_LUNGE,
+	Grip = V(0.3, -0.05, -1.9), Blade = V(-0.05, 0.02, -1), LeftHand = V(-1.2, -0.35, 0.6),
+}
+local function stab(extra)
+	local spec = table.clone(SWORD_STAB)
+	for k, v in extra do
+		spec[k] = v
+	end
+	return spec
+end
+local SWORD_THRUST = {
+	{
+		Time = 0, Hips = { Yaw = -15, Drop = 0.15 }, Waist = { Yaw = -10 },
+		Feet = { Right = { X = 0.45, Z = -0.7 }, Left = { X = -0.5, Z = 0.3 } },
+		Grip = V(0.9, 0.2, -0.9), Blade = V(0.4, 0.5, -0.75), LeftHand = V(-1.2, -0.35, -0.3),
+		RightPole = V(1, -0.6, 0.3), Style = CUBIC, Direction = OUT,
+	},
+	{
+		Time = 0.12, Hips = { Yaw = -25, Drop = 0.22, Shift = V(0, 0, 0.15) }, Waist = { Yaw = -15 },
+		Feet = { Right = { X = 0.45, Z = -0.35, Lift = 0.25 }, Left = { X = -0.5, Z = 0.35, Yaw = 20 } },
+		Grip = V(1.05, -0.25, 0.05), Blade = V(0.05, 0.1, -1), LeftHand = V(-1.0, 0.0, -0.8),
+		RightPole = V(0.4, -0.3, 1), Style = CUBIC, Direction = IN,
+	},
+	stab({ Time = 0.2, Hit = true, Style = CUBIC, Direction = OUT }),
+	stab({ Time = 0.38, Hips = { Yaw = 15, Pitch = 8, Drop = 0.62, Shift = V(0, 0, -0.35) }, Style = CUBIC, Direction = IN_OUT }),
+	{
+		Time = 0.7, Hips = { Drop = 0.12 }, Waist = {},
+		Feet = SWORD_STANCE,
+		Grip = V(0.85, -0.3, -0.95), Blade = V(0.15, 0.5, -0.85), LeftHand = V(-1.2, -0.4, 0.1),
+		RightPole = V(1, -1, 0.3),
+	},
+}
+
+------------------------------------------------------------------------
 -- Build
 ------------------------------------------------------------------------
 
 local SEQUENCES = {
+	{ Name = "SwordHold", Weapon = "Sword", Frames = SWORD_HOLD, Priority = Enum.AnimationPriority.Action },
+	{ Name = "SwordSlash1", Weapon = "Sword", Frames = SWORD_SLASH1, Swing = Vector3.yAxis, Priority = Enum.AnimationPriority.Action2 },
+	{ Name = "SwordSlash2", Weapon = "Sword", Frames = SWORD_SLASH2, Swing = V(1, -1, 0).Unit, Priority = Enum.AnimationPriority.Action2 },
+	{ Name = "SwordThrust", Weapon = "Sword", Frames = SWORD_THRUST, Priority = Enum.AnimationPriority.Action2 },
 	{ Name = "GreatswordSlash1", Weapon = "Greatsword", Frames = SLASH1, Swing = -Vector3.yAxis, Priority = Enum.AnimationPriority.Action2 },
 	{ Name = "GreatswordSlash2", Weapon = "Greatsword", Frames = SLASH2, Swing = Vector3.yAxis, Priority = Enum.AnimationPriority.Action2 },
 	{ Name = "GreatswordSlash3", Weapon = "Greatsword", Frames = SMASH, Swing = -Vector3.xAxis, Priority = Enum.AnimationPriority.Action2 },
@@ -558,6 +718,7 @@ local SEQUENCES = {
 	{ Name = "KatanaHold", Weapon = "Katana", Frames = KATANA_HOLD, Priority = Enum.AnimationPriority.Action },
 	{ Name = "KatanaSwing1", Weapon = "Katana", Frames = KATANA_SWING1, Swing = V(-1, 1, 0).Unit, Priority = Enum.AnimationPriority.Action2 },
 	{ Name = "KatanaSwing2", Weapon = "Katana", Frames = KATANA_SWING2, Swing = -Vector3.yAxis, Priority = Enum.AnimationPriority.Action2 },
+	{ Name = "KatanaSwing3", Weapon = "Katana", Frames = KATANA_SWING3, Swing = Vector3.xAxis, Priority = Enum.AnimationPriority.Action2 },
 }
 
 local recording = ChangeHistoryService:TryBeginRecording("MeleePoses")

@@ -14,6 +14,7 @@ local AnimalStatsGui = require(ReplicatedStorage.Shared.Packages.AnimalStatsGui)
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local PartUtils = require(ReplicatedStorage.Shared.Packages.PartUtils)
+local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 
 --//Services
 local DataManager = require(ServerScriptService.Server.Data.Manager)
@@ -30,6 +31,9 @@ local AnimalsService
 local AnimalModels = ReplicatedStorage.Shared.Assets.Animals
 
 local InventoryService = {}
+
+-- (player): an animal left the backpack (placed, sold, gifted away).
+InventoryService.AnimalRemoved = Signal.new()
 
 -- The Handle's weld to the built model. Named so the teardown can find it:
 -- it hangs off the Handle, which survives, so an unnamed one would be left
@@ -328,6 +332,7 @@ function InventoryService.RemoveAnimal(player: Player, animalId: string): { Anim
 		end
 	end
 
+	InventoryService.AnimalRemoved:Fire(player)
 	return removed
 end
 

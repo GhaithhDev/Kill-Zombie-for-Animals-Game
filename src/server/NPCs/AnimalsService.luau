@@ -33,6 +33,7 @@ local WeightConfig = require(ReplicatedStorage.Shared.Configs.WeightConfig)
 local AnimalStatsGui = require(ReplicatedStorage.Shared.Packages.AnimalStatsGui)
 local ModelUtils = require(ReplicatedStorage.Shared.Packages.ModelUtils)
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 
 --//Modules
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
@@ -69,6 +70,10 @@ type BaseAnimalData = {
 }
 
 local AnimalsService = {}
+
+-- (player, animalId): an animal moved from the backpack into the base, by
+-- either route (an in-world click or the Pets panel). Not on a rejoin's restore.
+AnimalsService.Placed = Signal.new()
 
 -- Populated by SpawnBaseAnimal (via PathfindingAgent.SpawnNPC's opts.registry)
 -- so UnequipBaseAnimal/DespawnBaseAnimalModel can look up a running animal's
@@ -476,6 +481,7 @@ function AnimalsService.ValidatePlaceAnimal(player: Player, clickedPosition: Vec
 	baseAnimals[animalId] = data
 
 	AnimalsService.SpawnBaseAnimal(plotFolder, player, animalId, data)
+	AnimalsService.Placed:Fire(player, animalId)
 end
 
 -- Re-spawns every base animal saved in this player's profile - called once
@@ -568,6 +574,7 @@ function AnimalsService.EquipAnimalFromInventory(player: Player, animalId: strin
 	baseAnimals[animalId] = data
 
 	AnimalsService.SpawnBaseAnimal(plotFolder, player, animalId, data)
+	AnimalsService.Placed:Fire(player, animalId)
 end
 
 -- Mirror of EquipAnimalFromInventory: moves one animal back out of the base -

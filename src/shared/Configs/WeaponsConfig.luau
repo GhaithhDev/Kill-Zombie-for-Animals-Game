@@ -224,19 +224,39 @@ WeaponsConfig.Items = {
 		Price = 0,
 		Model = "Sword",
 		FireMode = "Melee",
-		Damage = 25,
-		Cooldown = 0.55,
-		HitTime = 0.15,
-		Range = 7.5,
-		Hitbox = Vector3.new(7, 6, 8),
-		HitboxOffset = 4,
+		-- A three-step chain: Forehand Slash, Backhand Rise, Lunging Thrust
+		-- (tools/MeleePoses.luau; each HitTime matches its animation's hit
+		-- keyframe). The two slashes are quick and wide; the thrust is the
+		-- finisher, slower, longer and narrow, skewering a line.
+		ChainAttack = true,
+		Damage = { 22, 22, 38 },
+		Cooldown = { 0.42, 0.42, 0.75 },
+		HitTime = { 0.12, 0.1, 0.2 },
+		Range = { 7.5, 7.5, 10 },
+		Hitbox = { Vector3.new(8, 6, 8), Vector3.new(8, 6, 8), Vector3.new(4, 6, 11) },
+		HitboxOffset = { 4, 4, 5.5 },
 		MaxTargets = 3,
-		SwingAnimations = "BatSwing",
-		SwingSounds = { "Weapons/SwordSwing1", "Weapons/SwordSwing2", "Weapons/SwordSwing3" },
-		ImpactSounds = FLESH_HITS,
-		EquipAnimation = nil,
+		SwingAnimations = { "SwordSlash1", "SwordSlash2", "SwordThrust" },
+		-- One entry for every chain step, itself a set of variants.
+		SwingSounds = {
+			{ "Weapons/SwordSwing1", "Weapons/SwordSwing2" },
+			{ "Weapons/SwordSwing2", "Weapons/SwordSwing3" },
+			{ "Weapons/SwordSwing3" },
+		},
+		ImpactSounds = { FLESH_HITS },
+		EquipAnimation = "SwordHold",
 		Juice = {
 			{ Component = "SwingTrail", Color = Color3.fromRGB(200, 230, 255), Lifetime = 0.15 },
+			-- Matches its three animations (tools/MeleePoses.luau).
+			{
+				Component = "Slash",
+				Color = Color3.fromRGB(40, 150, 255),
+				Steps = {
+					{ Style = "Arc", Tilt = 8 }, -- Forehand Slash: flat, right to left
+					{ Style = "Arc", Tilt = 25, Mirror = true, Height = 0.6 }, -- Backhand Rise: left low to right high
+					{ Style = "Thrust", Ring = "Tip", Finisher = true }, -- Lunging Thrust
+				},
+			},
 			{ Component = "HitFlash" },
 			{ Component = "HitReaction", Strength = 1 },
 			{ Component = "DamageNumbers" },
@@ -252,20 +272,34 @@ WeaponsConfig.Items = {
 		Price = 5_000,
 		Model = "Katana",
 		FireMode = "Melee",
+		-- A three-step chain: a diagonal cut, a flat cut, then the Rising Moon
+		-- Cut finisher, a vertical cut ripping straight up from a crouch
+		-- (tools/MeleePoses.luau; each HitTime matches its animation's hit
+		-- keyframe). The finisher's hitbox is taller, for the upward sweep.
 		ChainAttack = true,
-		Damage = { 35, 49 },
-		Cooldown = { 0.45, 0.7 },
-		HitTime = { 0.1, 0.15},
-		Range = { 8.5, 9.5 },
-		Hitbox = { Vector3.new(5, 6, 9), Vector3.new(5, 6, 9) },
-		HitboxOffset = { 4.5, 4.5 },
-		MaxTargets = { 2, 3 },
-		SwingAnimations = { "KatanaSwing1", "KatanaSwing2"},
-		SwingSounds = { "KatanaSlash1", "KatanaSlash1" },
-		ImpactSounds = { "KatanaSlash2", "KatanaSlash2"},
+		Damage = { 32, 36, 58 },
+		Cooldown = { 0.42, 0.45, 0.75 },
+		HitTime = { 0.1, 0.15, 0.18 },
+		Range = { 8.5, 9.5, 9 },
+		Hitbox = { Vector3.new(5, 6, 9), Vector3.new(5, 6, 9), Vector3.new(5, 9, 9) },
+		HitboxOffset = { 4.5, 4.5, 4.5 },
+		MaxTargets = { 2, 3, 4 },
+		SwingAnimations = { "KatanaSwing1", "KatanaSwing2", "KatanaSwing3" },
+		SwingSounds = { "KatanaSlash1", "KatanaSlash1", "KatanaSlash1" },
+		ImpactSounds = { "KatanaSlash2", "KatanaSlash2", "KatanaSlash2" },
 		EquipAnimation = "KatanaHold",
 		Juice = {
 			{ Component = "SwingTrail", Color = Color3.fromRGB(255, 120, 160), Lifetime = 0.1 },
+			{
+				Component = "Slash",
+				Color = Color3.fromRGB(255, 50, 140),
+				Size = 1.1,
+				Steps = {
+					{ Style = "Arc", Tilt = 40, Mirror = true, Height = 0.6 }, -- diagonal, sweeping left to right like its animation
+					{ Style = "Arc", Tilt = -5 }, -- flat, sweeping right to left like its animation
+					{ Style = "Arc", Tilt = 90, Mirror = true, Height = 0.6, Finisher = true }, -- Rising Moon Cut: vertical, bottom to top
+				},
+			},
 			{ Component = "HitFlash" },
 			{ Component = "HitReaction", Strength = 1 },
 			{ Component = "DamageNumbers" },
@@ -300,6 +334,16 @@ WeaponsConfig.Items = {
 		EquipAnimation = "GreatSwordHold",
 		Juice = {
 			{ Component = "SwingTrail", Color = Color3.fromRGB(255, 170, 60), Lifetime = 0.22 },
+			{
+				Component = "Slash",
+				Color = Color3.fromRGB(255, 110, 20),
+				Size = 1.45,
+				Steps = {
+					{ Style = "Arc", Tilt = -10, Height = 0 }, -- right to left, like its animation
+					{ Style = "Arc", Tilt = 10, Mirror = true, Height = 0 }, -- left to right, like its animation
+					{ Style = "Arc", Tilt = 60, Center = 25, Height = 0.5, Ring = "Ground", Finisher = true }, -- overhead smash, angled so it reads from behind
+				},
+			},
 			{ Component = "HitFlash" },
 			{ Component = "HitReaction", Strength = 1.4 },
 			{ Component = "DamageNumbers" },
