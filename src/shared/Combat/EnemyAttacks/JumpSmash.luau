@@ -10,7 +10,9 @@
 	so players can run out of it.
 
 	The server moves the enemy across in X/Z while it's in the air (Step);
-	the height is only drawn, by each client. Its look is in
+	the height is only drawn, by each client. With a JumpAnimation (one
+	shot from the attack's start: crouch, leap, land, Common/AttackAnimations)
+	the animation crouches it; without one, the code sinks the whole body. Its look is in
 	EnemyAttacksConfig.Kinds.JumpSmash.
 ]]
 
@@ -18,6 +20,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
+local AttackAnimations = require(script.Parent.Common.AttackAnimations)
 local EnemyBrain = require(script.Parent.Parent.EnemyBrain)
 local GroundCircle = require(script.Parent.Common.GroundCircle)
 local Impact = require(script.Parent.Common.Impact)
@@ -41,6 +44,7 @@ function JumpSmash.Validate(config, where: string)
 	if config.Windup <= get(config, "CrouchTime") then
 		error(`{where}: its Windup must be longer than its CrouchTime, or it never leaves the ground`)
 	end
+	AttackAnimations.Check(config, { "JumpAnimation" }, where)
 end
 
 function JumpSmash.Plan(enemy, config, context)
@@ -119,7 +123,14 @@ function JumpSmash.Draw(enemy, attack, clock: number, now: number): (CFrame?, bo
 	if clock < attack.StartAt then
 		return nil, false
 	end
-	local depth = get(config, "CrouchDepth")
+	if state.Animated == nil then
+		state.Animated = AttackAnimations.Available(enemy, config.JumpAnimation)
+	end
+	if state.Animated then
+		AttackAnimations.Play(enemy, state, config.JumpAnimation, clock - attack.StartAt)
+	end
+	-- An animation crouches it with its legs; the code sinks the whole body.
+	local depth = if state.Animated then 0 else get(config, "CrouchDepth")
 	local leave = leavesAt(attack)
 	if clock < leave then
 		local alpha = (clock - attack.StartAt) / (leave - attack.StartAt)
@@ -143,8 +154,9 @@ function JumpSmash.Draw(enemy, attack, clock: number, now: number): (CFrame?, bo
 	return CFrame.new(0, -depth * math.sin(alpha * math.pi), 0), false
 end
 
-function JumpSmash.Stop(_enemy, attack)
+function JumpSmash.Stop(enemy, attack)
 	removeTelegraph(attack.State)
+	AttackAnimations.StopAll(enemy, attack.State)
 end
 
 return JumpSmash

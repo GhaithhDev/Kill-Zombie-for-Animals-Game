@@ -23,6 +23,12 @@
 	Who's caught: the caught player's own client knows the moment its judge
 	calls the hit; the server tells everyone else (Step's update, as Lash
 	does), and when it let go. Its look is in EnemyAttacksConfig.Kinds.Grab.
+
+	With ReachAnimation, HoldAnimation and ReleaseAnimation set (all or none,
+	Common/AttackAnimations) it acts them out: reaching from the attack's
+	start through the lunge, the hold looping while it has someone, the
+	release from the moment it lets go. Without them the code poses the arms
+	(Common/Arms) and leans the body.
 ]]
 
 local Players = game:GetService("Players")
@@ -34,6 +40,7 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 
+local AttackAnimations = require(script.Parent.Common.AttackAnimations)
 local Arms = require(script.Parent.Common.Arms)
 local ease = require(script.Parent.Common.Ease)
 local GrabHold = require(script.Parent.Parent.GrabHold)
@@ -80,6 +87,7 @@ function Grab.Validate(config: Config, where: string)
 	if config.MissRecovery > config.Recovery then
 		error(`{where}: its MissRecovery can't be longer than its Recovery`)
 	end
+	AttackAnimations.Check(config, { "ReachAnimation", "HoldAnimation", "ReleaseAnimation" }, where, true)
 end
 
 function Grab.Plan(enemy, config: Config, context)
@@ -287,27 +295,47 @@ end
 
 -- The zombie's pose: arms coming up and leaning back through the wind-up,
 -- lunging in at Windup, shaking its catch, stumbling back on letting go.
+-- Animated, only the body's shove is left to the code (no lean or arms).
 local function pose(enemy, attack, clock: number, caught: boolean): (CFrame?, number)
 	local config, state = attack.Config, attack.State
 	local raise = get(config, "ArmsForward")
+	local leans = if state.Animated then 0 else 1
 	if clock < attack.LandsAt then
 		local alpha = ease((clock - attack.StartAt) / math.max(attack.LandsAt - attack.StartAt, 0.01), Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
-		return Lean.Pose(enemy, 0, -get(config, "WindupLean") * alpha), raise * alpha
+		return Lean.Pose(enemy, 0, -get(config, "WindupLean") * alpha * leans), raise * alpha
 	end
 	local released = state.ReleasedAt
 	if released and clock >= released then
 		local alpha = math.clamp((clock - released) / config.StumbleTime, 0, 1)
 		local back = math.sin(alpha * math.pi)
-		return Lean.Pose(enemy, -get(config, "StumbleDistance") * back, -get(config, "StumbleLean") * back), raise * (1 - alpha)
+		return Lean.Pose(enemy, -get(config, "StumbleDistance") * back, -get(config, "StumbleLean") * back * leans), raise * (1 - alpha)
 	end
 	local lunge = math.clamp((clock - attack.LandsAt) / get(config, "LungeTime"), 0, 1)
 	local shove = get(config, "LungeDistance") * math.sin(lunge * math.pi / 2)
 	if caught then
 		-- Shaking its catch.
 		local wobble = math.sin(clock * get(config, "ShakeSpeed")) * get(config, "ShakeLean")
-		return Lean.Pose(enemy, shove, get(config, "HoldLean") + wobble), raise
+		return Lean.Pose(enemy, shove, (get(config, "HoldLean") + wobble) * leans), raise
 	end
 	return Lean.Pose(enemy, shove * (1 - lunge), 0), raise * (1 - lunge)
+end
+
+-- The animations, when it has them: reaching, holding (looped) or letting go.
+local function animate(enemy, attack, clock: number, holding: boolean)
+	local config, state = attack.Config, attack.State
+	local released = state.ReleasedAt
+	if released and clock >= released then
+		AttackAnimations.Halt(enemy, state, config.HoldAnimation, get(config, "AnimationBlend"))
+		AttackAnimations.Play(enemy, state, config.ReleaseAnimation, clock - released)
+	elseif holding and clock >= attack.LandsAt then
+		if not state.ReachHalted then
+			state.ReachHalted = true
+			AttackAnimations.Halt(enemy, state, config.ReachAnimation, get(config, "AnimationBlend"))
+		end
+		AttackAnimations.Play(enemy, state, config.HoldAnimation, 0, true)
+	else
+		AttackAnimations.Play(enemy, state, config.ReachAnimation, clock - attack.StartAt)
+	end
 end
 
 function Grab.Draw(enemy, attack, clock: number, now: number): (CFrame?, boolean)
@@ -353,8 +381,15 @@ function Grab.Draw(enemy, attack, clock: number, now: number): (CFrame?, boolean
 	if clock < attack.StartAt or not enemy.Model then
 		return nil, false
 	end
+	if state.Animated == nil then
+		state.Animated = AttackAnimations.Available(enemy, config.ReachAnimation)
+	end
 	local offset, raise = pose(enemy, attack, clock, caught and not state.ReleasedAt)
-	state.Lifted = Arms.Pose(enemy.Model, state.Lifted, raise, get(config, "ArmsIn"), if raise > 0 then 1 else 0)
+	if state.Animated then
+		animate(enemy, attack, clock, caught)
+	else
+		state.Lifted = Arms.Pose(enemy.Model, state.Lifted, raise, get(config, "ArmsIn"), if raise > 0 then 1 else 0)
+	end
 
 	local finished
 	if state.ReleasedAt then
@@ -375,6 +410,7 @@ function Grab.Stop(enemy, attack)
 	end
 	Arms.Lower(state.Lifted)
 	state.Lifted = nil
+	AttackAnimations.StopAll(enemy, state)
 	WindupGlow.Stop(enemy)
 	-- Dead, frozen or done: whoever it held is free.
 	GrabHold.End(attack)

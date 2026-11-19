@@ -2,6 +2,7 @@ return {
 	Notifications = {
 		Notify = { Name = "Notify", Type = "Event" },
 		Confetti = { Name = "Conffeti", Type = "Event"},
+		ClaimShowcase = { Name = "ClaimShowcase", Type = "Event" }, -- Server to client (kind: ClaimShowcaseConfig.Kinds, value: amount or animal name, size?)
 	},
 
 	Monetization = {
@@ -30,6 +31,7 @@ return {
 
 	UIEffects = {
 		FlashScreen = { Name = "FlashScreen", Type = "Event" }, -- Server to client (mode: "White" | "Green" | "Red", overrideFadeTime: number?)
+		CircleTransition = { Name = "CircleTransition", Type = "Event" }, -- Server to client (duration: number, hold: number)
 	},
 
 	Sounds = {
@@ -73,6 +75,9 @@ return {
 		-- pack section, the way RequestGamePassPurchase is generic over
 		-- GamePasses categories.
 		RequestPackPurchase = { Name = "RequestPackPurchase", Type = "Event" },
+		-- Client to server, no arguments: buy the next Server Boost tier
+		-- (ServerBoostService decides which).
+		RequestServerBoost = { Name = "RequestServerBoost", Type = "Event" },
 	},
 
 	Admin = {
@@ -83,6 +88,8 @@ return {
 		RunCommand = { Name = "AdminRunCommand", Type = "Function" }, -- (command, args) -> ok, message
 		ResolveTarget = { Name = "AdminResolveTarget", Type = "Function" }, -- (name) -> resolution
 		GetStatus = { Name = "AdminGetStatus", Type = "Function" }, -- () -> isAdmin
+		-- Inspect / Server Info: (command, args) -> { Title, Lines } or nil, error
+		GetInfo = { Name = "AdminGetInfo", Type = "Function" },
 		AdminAnnouncement = { Name = "AdminAnnouncement", Type = "Event" },
 		-- Client to server (areaName): the stage warp (StageWarpService), a
 		-- test tool honoured in Studio or for whitelisted admins only. Every
@@ -188,6 +195,21 @@ return {
 		-- Server to client (key, id): a Cash gain just made `id`, the best
 		-- thing feature `key` sells, affordable - the new-item popup.
 		NewAffordable = { Name = "NewAffordable", Type = "Event" },
+	},
+
+	ShopGift = {
+		-- Client to server (giftId, targetUserId): buy a shop item for another
+		-- player in the server (ShopGiftConfig.Items).
+		Send = { Name = "ShopGiftSend", Type = "Event" },
+		-- Server to client (giftId, targetUserId): the gift went through, so the
+		-- picker closes.
+		Sent = { Name = "ShopGiftSent", Type = "Event" },
+	},
+
+	Feedback = {
+		-- Client to server (text): one message from the feedback mailbox;
+		-- returns true once it's saved (FeedbackService). The toast says why not.
+		Submit = { Name = "FeedbackSubmit", Type = "Function" },
 	},
 
 	-- The player's saved settings (SettingsService).
@@ -297,6 +319,45 @@ return {
 		-- Function () -> number claimed, so the client can await the payout
 		-- before refreshing - same reasoning as ClaimAnimalReward.
 		ClaimAllAnimalRewards = { Name = "ClaimAllAnimalRewards", Type = "Function" },
+	},
+
+	FreeGifts = {
+		GetStatus = { Name = "FreeGiftsGetStatus", Type = "Function" },
+		-- Function (tierIndex) -> { Entry, Reward, Label }?, nil when refused, so
+		-- the panel can play the spin strip onto the entry the server picked.
+		Spin = { Name = "FreeGiftsSpin", Type = "Function" },
+	},
+
+	Mount = {
+		Mount = { Name = "MountAnimal", Type = "Event" }, -- Client to server (animalId)
+		Dismount = { Name = "DismountAnimal", Type = "Event" }, -- Client to server
+	},
+
+	Fuse = {
+		-- Function ({ animalId }) -> { AnimalName, Size }?, nil when the server
+		-- refused (and toasted why), so the panel can play the reveal.
+		FusePets = { Name = "FusePets", Type = "Function" },
+	},
+
+	Camera = {
+		-- Server to client, no arguments: the server just moved this player's
+		-- character somewhere far (CharacterMover), so swing the camera round
+		-- behind it (CameraRecenterController).
+		Recenter = { Name = "CameraRecenter", Type = "Event" },
+	},
+
+	OfflineEarnings = {
+		-- Function () -> { Cash, Seconds }?, nil when there's nothing to claim.
+		GetStatus = { Name = "GetOfflineEarningsStatus", Type = "Function" },
+		-- Function () -> boolean success, so the popup can wait for the payout
+		-- before closing.
+		Claim = { Name = "ClaimOfflineEarnings", Type = "Function" },
+		-- Client to server, no arguments: buy the boosted claim
+		-- (OfflineEarningsConfig.BOOST); free in Studio while its product is 0.
+		Boost = { Name = "BoostOfflineEarnings", Type = "Event" },
+		-- Server to client, no arguments: the boosted claim was paid, so the
+		-- popup closes.
+		Boosted = { Name = "OfflineEarningsBoosted", Type = "Event" },
 	},
 
 	DailyRewards = {

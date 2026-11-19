@@ -1,17 +1,23 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MarketplaceService = game:GetService("MarketplaceService")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local MonetizationConfig = require(ReplicatedStorage.Shared.Configs.MonetizationConfig)
 local BoostPassesConfig = require(ReplicatedStorage.Shared.Configs.BoostPassesConfig)
 local PacksConfig = require(ReplicatedStorage.Shared.Configs.PacksConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
+local ServerBoostConfig = require(ReplicatedStorage.Shared.Configs.ServerBoostConfig)
 local PlayerProgress = require(ReplicatedStorage.Shared.Modules.PlayerProgress)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
+local ProductPrice = require(ReplicatedStorage.Shared.Packages.ProductPrice)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
 local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
+local ShopGiftConfig = require(ReplicatedStorage.Shared.Configs.ShopGiftConfig)
+local ShopGiftController = require(script.Parent.ShopGiftController)
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -32,12 +38,34 @@ local function tryShowLivePrice(label: TextLabel?, productId: number)
 	if not label then return end
 
 	task.spawn(function()
-		local ok, info = pcall(function()
-			return MarketplaceService:GetProductInfo(productId, Enum.InfoType.Product)
-		end)
-		if ok and info and info.PriceInRobux then
-			label.Text = tostring(info.PriceInRobux)
+		local price = ProductPrice.Get(productId)
+		if price then
+			label.Text = tostring(price)
 		end
+	end)
+end
+
+-- A tile's Gift button (ShopGiftConfig.GIFT_BUTTON, Studio) opens the gift
+-- picker for `giftId`. Warns once for a giftable tile without one.
+local function wireGiftButton(tile: Instance, giftId: string?)
+	if not giftId then
+		return
+	end
+	local button = tile:FindFirstChild(ShopGiftConfig.GIFT_BUTTON, true)
+	-- Hidden in a live game until its gift product exists (free in Studio).
+	if button and (MonetizationConfig.DevProducts.Gifts[giftId] or 0) <= 0 and not RunService:IsStudio() then
+		(button :: GuiObject).Visible = false
+		return
+	end
+	if button and not button:IsA("GuiButton") then
+		button = button:FindFirstChildWhichIsA("GuiButton", true)
+	end
+	if not button then
+		warn(`ShopController: {tile:GetFullName()} has no {ShopGiftConfig.GIFT_BUTTON} button`)
+		return
+	end
+	(button :: GuiButton).Activated:Connect(function()
+		ShopGiftController.OpenFor(giftId)
 	end)
 end
 
@@ -73,6 +101,7 @@ local function wirePackSection(sectionFrame: Frame, entries, productIds, packTyp
 		end
 
 		amountLabels[index] = packFrame:FindFirstChildOfClass("TextLabel")
+		wireGiftButton(packFrame, ShopGiftConfig.MoneyPackId(index))
 
 		local buyFrame = packFrame:FindFirstChild("Buy")
 		local buyButton = buyFrame and buyFrame:FindFirstChildOfClass("TextButton")
@@ -109,6 +138,8 @@ local function wireGamepasses(scrollingFrame: Frame)
 		if not button then
 			continue
 		end
+
+		wireGiftButton(tileFrame, ShopGiftConfig.PassId("Boosts", boost.PassId))
 
 		local tile = {
 			Boost = boost,
@@ -162,6 +193,59 @@ end
 -- Category nav: scrolls the ScrollingFrame so the pressed button's section sits
 -- flush at the top. Opening/closing the Shop itself stays with PopupController
 -- (driven by the frame's ToggleButton/CloseButton ObjectValues).
+-- The Server Boost tile (ScrollingFrame.ServerBoost.Background{left,
+-- NextTierLabel, Buy}): the multiplier running now, the next tier and its
+-- price. Buying asks ServerBoostService, which picks the tier.
+local function wireServerBoost(scrollingFrame: Frame)
+	local tile = scrollingFrame:FindFirstChild("ServerBoost")
+	if not tile then
+		warn("ShopController: no ServerBoost tile in the Shop")
+		return
+	end
+	local background = tile:WaitForChild("Background")
+	local nextTierLabel = background:WaitForChild("NextTierLabel") :: TextLabel
+	local currentTierLabel = background:WaitForChild("left") :: TextLabel
+	local buyFrame = background:WaitForChild("Buy")
+	local buyButton = buyFrame:FindFirstChildOfClass("TextButton")
+	local priceLabel = buyButton and buttonLabel(buyButton)
+
+	local lastPricedProductId: number? = nil
+
+	local function updateUI()
+		local currentMultiplier = Workspace:GetAttribute(ServerBoostConfig.MULTIPLIER_ATTRIBUTE) or 1
+		local nextMultiplier = Workspace:GetAttribute(ServerBoostConfig.NEXT_TIER_ATTRIBUTE)
+
+		currentTierLabel.Text = `{currentMultiplier}x`
+
+		if nextMultiplier then
+			nextTierLabel.Text = `{nextMultiplier}x`
+
+			local nextLevel = nextMultiplier / ServerBoostConfig.MULTIPLIER_PER_LEVEL
+			local serverBoostProducts = MonetizationConfig.DevProducts.ServerBoost
+			local productId = serverBoostProducts and serverBoostProducts[nextLevel]
+			if priceLabel and productId and productId ~= 0 and productId ~= lastPricedProductId then
+				lastPricedProductId = productId
+				tryShowLivePrice(priceLabel, productId)
+			end
+		else
+			nextTierLabel.Text = ServerBoostConfig.TEXT.MAX_LABEL
+			if priceLabel then
+				priceLabel.Text = ServerBoostConfig.TEXT.MAX_LABEL
+			end
+		end
+	end
+
+	updateUI()
+	Workspace:GetAttributeChangedSignal(ServerBoostConfig.MULTIPLIER_ATTRIBUTE):Connect(updateUI)
+	Workspace:GetAttributeChangedSignal(ServerBoostConfig.NEXT_TIER_ATTRIBUTE):Connect(updateUI)
+
+	if buyButton then
+		buyButton.Activated:Connect(function()
+			Net:RemoteEvent(RemoteConfig.Shop.RequestServerBoost.Name):FireServer()
+		end)
+	end
+end
+
 local function wireShopButtons(shopFrame: Frame, scrollingFrame: ScrollingFrame)
 	local listLayout = shopFrame:WaitForChild("ShopButtons"):WaitForChild("ListLayout")
 
@@ -224,6 +308,7 @@ function ShopController.Start()
 	)
 
 	wireGamepasses(scrollingFrame)
+	wireServerBoost(scrollingFrame)
 
 	wireShopButtons(shopFrame, scrollingFrame)
 end

@@ -12,6 +12,7 @@ local Players = game:GetService("Players")
 local Key = RunService:IsStudio() and "Studio_Store_49as" or "Test_Store_6"
 
 local PlayerStore = ProfileStore.New(Key, PROFILE_TEMPLATE)
+DataManager.Store = PlayerStore
 -- A brand-new, never-saved profile on every Studio test (DataConfig).
 local SessionStore = if RunService:IsStudio() and DataConfig.FRESH_PROFILE_IN_STUDIO then PlayerStore.Mock else PlayerStore
 if SessionStore ~= PlayerStore then
@@ -68,6 +69,7 @@ Players.PlayerAdded:Connect(PlayerAdded)
 Players.PlayerRemoving:Connect(function(player)
 	local profile = DataManager.Profiles[player]
 	if profile ~= nil then
+		DataManager.RunBeforeRelease(player)
 		profile:EndSession()
 	end
 end)

@@ -4,40 +4,24 @@
 	Glowing orbs that burst out of a killed enemy, hang for a moment, then fly
 	one after another into whoever killed it (EncounterConfig.JUICE.ORBS).
 	Just for show. Orbs reaching the local player chime, each a little higher
-	than the last while they keep coming. They move on JuiceDirector's time
-	scale, so they slow down with slow motion.
+	than the last while they keep coming. They fly on Homing (the same flight
+	the cage reveal's animal takes), so they slow down with slow motion.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
 
 local Effects = require(script.Parent.Effects)
+local Homing = require(script.Parent.Homing)
 local JuiceDirector = require(script.Parent.JuiceDirector)
 
 local ORBS = EncounterConfig.JUICE.ORBS
 
-type Orb = {
-	Part: BasePart,
-	Trail: Trail,
-	Position: Vector3,
-	Velocity: Vector3,
-	Age: number,
-	HomeAt: number,
-	-- Seconds spent homing, which speeds it up.
-	Homing: number,
-	-- Where it's flying to, or nil once there's nowhere to go.
-	Target: () -> Vector3?,
-	IsLocal: boolean,
-}
-
 local KillOrbs = {}
 
-local orbs: { Orb } = {}
 local folder: Folder? = nil
-local connection: RBXScriptConnection? = nil
 local chain = 0
 local lastPickupAt = 0
 
@@ -51,10 +35,7 @@ local function getFolder(): Folder
 	return folder :: Folder
 end
 
-local function collect(orb: Orb)
-	if not orb.IsLocal then
-		return
-	end
+local function collect(position: Vector3)
 	local now = os.clock()
 	if now - lastPickupAt > ORBS.CHAIN_RESET then
 		chain = 0
@@ -62,58 +43,7 @@ local function collect(orb: Orb)
 	lastPickupAt = now
 	JuiceDirector.PlaySound(ORBS.SOUND, nil, math.min(ORBS.PITCH_MAX, ORBS.PITCH_START + ORBS.PITCH_STEP * chain))
 	chain += 1
-	Effects.Burst(orb.Position, ORBS.COLOR, ORBS.PICKUP_PARTICLES)
-end
-
-local function remove(index: number)
-	orbs[index].Part:Destroy()
-	orbs[index] = orbs[#orbs]
-	orbs[#orbs] = nil
-end
-
--- Moves one orb. Returns false once it's done (collected, or gave up).
-local function stepOrb(orb: Orb, dt: number): boolean
-	orb.Age += dt
-	if orb.Age > ORBS.MAX_LIFETIME then
-		return false
-	end
-
-	if orb.Age < orb.HomeAt then
-		-- The burst: flung out, slowing, sagging a little.
-		orb.Velocity *= math.exp(-ORBS.DRAG * dt)
-		orb.Velocity -= Vector3.yAxis * ORBS.GRAVITY * dt
-	else
-		local target = orb.Target()
-		if not target then
-			return false
-		end
-		orb.Trail.Enabled = true
-		orb.Homing += dt
-		local toTarget = target - orb.Position
-		local speed = ORBS.HOME_SPEED + ORBS.HOME_ACCELERATION * orb.Homing
-		if toTarget.Magnitude <= math.max(ORBS.PICKUP_RADIUS, speed * dt) then
-			orb.Position = target
-			collect(orb)
-			return false
-		end
-		orb.Velocity = orb.Velocity:Lerp(toTarget.Unit * speed, math.min(1, ORBS.TURN * dt))
-	end
-	orb.Position += orb.Velocity * dt
-	orb.Part.CFrame = CFrame.new(orb.Position)
-	return true
-end
-
-local function step(dt: number)
-	local scaled = dt * JuiceDirector.TimeScale()
-	for index = #orbs, 1, -1 do
-		if not stepOrb(orbs[index], scaled) then
-			remove(index)
-		end
-	end
-	if #orbs == 0 and connection then
-		connection:Disconnect()
-		connection = nil
-	end
+	Effects.Burst(position, ORBS.COLOR, ORBS.PICKUP_PARTICLES)
 end
 
 local function makeOrb(position: Vector3): (BasePart, Trail)
@@ -160,20 +90,28 @@ function KillOrbs.Spawn(position: Vector3, count: number, target: () -> Vector3?
 		local angle = math.random() * math.pi * 2
 		local direction = Vector3.new(math.cos(angle), 1 + math.random(), math.sin(angle)).Unit
 		local part, trail = makeOrb(position)
-		table.insert(orbs, {
-			Part = part,
-			Trail = trail,
+		Homing.Launch({
+			Settings = ORBS,
+			HangTime = ORBS.HANG_TIME + math.random() * ORBS.HOME_STAGGER,
 			Position = position,
 			Velocity = direction * ORBS.BURST_SPEED * (0.6 + math.random() * 0.4),
-			Age = 0,
-			HomeAt = ORBS.HANG_TIME + math.random() * ORBS.HOME_STAGGER,
-			Homing = 0,
 			Target = target,
-			IsLocal = isLocal,
+			Move = function(at: Vector3)
+				part.CFrame = CFrame.new(at)
+			end,
+			StartHoming = function()
+				trail.Enabled = true
+			end,
+			Arrive = function(at: Vector3)
+				part:Destroy()
+				if isLocal then
+					collect(at)
+				end
+			end,
+			GiveUp = function()
+				part:Destroy()
+			end,
 		})
-	end
-	if not connection then
-		connection = RunService.Heartbeat:Connect(step)
 	end
 end
 

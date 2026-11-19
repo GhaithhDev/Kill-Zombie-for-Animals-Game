@@ -6,7 +6,7 @@
 	PlaytimeSessionStartedAt, and flips cards between locked / ready / claimed.
 	Opened from the HUD.LeftIcons.Playtime button registered with
 	PopupController. The button's label counts down to the next tier and reads
-	CLAIM! while one is claimable, and its Notice badge shows with it.
+	CLAIM! while one is claimable, and its Notice badge shows how many are.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 
 --//Configs
 local IntroGate = require(script.Parent.IntroGate)
+local NoticeCount = require(script.Parent.NoticeCount)
 local PlaytimeRewardsConfig = require(ReplicatedStorage.Shared.Configs.PlaytimeRewardsConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local ZoneConfig = require(ReplicatedStorage.Shared.Configs.ZoneConfig)
@@ -50,13 +51,13 @@ local progressFill: Frame
 local progressLabel: TextLabel
 local icon: any = nil
 local iconLabel: TextLabel? = nil
-local iconNotice: GuiObject? = nil
+local iconNotice: ImageLabel? = nil
 local notificationController
 local playerData: Instance
 local cards: { [number]: Frame } = {}
 local minutesToIndex: { [number]: number } = {}
 
-local noticeShown = false
+local noticeCount = 0
 
 local popupController
 local lastStatus
@@ -150,12 +151,12 @@ local function styleCard(card: Frame, ready: boolean, dimmed: boolean, text: str
 	card.ItemImage.ImageColor3 = dimmed and LOCKED_IMAGE_TINT or WHITE
 end
 
-local function setNotice(anyReady: boolean)
-	if not iconNotice or anyReady == noticeShown then
+local function setNotice(readyCount: number)
+	if not iconNotice or readyCount == noticeCount then
 		return
 	end
-	noticeShown = anyReady
-	iconNotice.Visible = anyReady
+	noticeCount = readyCount
+	NoticeCount.Set(iconNotice, readyCount)
 end
 
 local function setIconLabel(text: string)
@@ -172,7 +173,7 @@ local function applyStatus()
 		for _, card in cards do
 			styleCard(card, false, true, "LOCKED")
 		end
-		setNotice(false)
+		setNotice(0)
 		setIconLabel("--:--")
 		return
 	end
@@ -181,13 +182,13 @@ local function applyStatus()
 	timerLabel.Text = `Time played  {formatClock(elapsed)}`
 
 	local nextLocked = nextLockedTierIndex(elapsed)
-	local anyReady = false
+	local readyCount = 0
 	local allClaimed = true
 	for tierIndex, card in cards do
 		local tier = PlaytimeRewardsConfig.Tiers[tierIndex]
 		local state = tierState(tierIndex, elapsed)
 		if state == "ready" then
-			anyReady = true
+			readyCount += 1
 			allClaimed = false
 			styleCard(card, true, false, "CLAIM")
 			if not notifiedReady[tierIndex] and notificationController then
@@ -217,6 +218,7 @@ local function applyStatus()
 		progressLabel.Text = allClaimed and "All rewards claimed!" or "All rewards unlocked!"
 	end
 
+	local anyReady = readyCount > 0
 	if anyReady then
 		setIconLabel("CLAIM!")
 	elseif nextLocked then
@@ -224,7 +226,7 @@ local function applyStatus()
 	else
 		setIconLabel("Rewards")
 	end
-	setNotice(anyReady)
+	setNotice(readyCount)
 	if not anyReady then
 		autoOpenPending = false
 	end
@@ -424,7 +426,7 @@ function PlaytimeRewardsController.Start(Controllers)
 	icon = UIRef.Await({ "HUD", "LeftIcons", "Playtime" })
 	local iconMain = icon:WaitForChild("Main")
 	iconLabel = iconMain:WaitForChild("TextLabel")
-	iconNotice = iconMain:WaitForChild("Notice")
+	iconNotice = iconMain:WaitForChild("Notice") :: ImageLabel
 
 	Controllers.PopupController.Register(frame, closeButton, icon)
 

@@ -13,6 +13,8 @@ local Workspace = game:GetService("Workspace")
 
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
+local GroundLift = require(script.Parent.GroundLift)
+
 local THICKNESS = 0.2
 -- The shortest the fill is drawn, so a zero-size part never shows up.
 local MIN_LENGTH = 0.05
@@ -28,6 +30,8 @@ export type GroundStrip = typeof(setmetatable(
 		Direction: Vector3,
 		Length: number,
 		Width: number,
+		-- Studs it's raised so the path under it doesn't cover it (GroundLift).
+		Lift: number,
 		Band: BasePart?,
 		Fill: BasePart?,
 	},
@@ -52,7 +56,7 @@ end
 -- `length` studs of it, from `start` along `direction`, `lift` above the
 -- ground so the fill draws over the band.
 local function place(self: GroundStrip, part: BasePart, length: number, lift: number)
-	local middle = self.Start + self.Direction * (length / 2) + Vector3.new(0, lift, 0)
+	local middle = self.Start + self.Direction * (length / 2) + Vector3.new(0, self.Lift + lift, 0)
 	part.Size = Vector3.new(self.Width, THICKNESS, length)
 	part.CFrame = CFrame.lookAt(middle, middle + self.Direction)
 end
@@ -64,6 +68,7 @@ function GroundStrip.new(config, start: Vector3, direction: Vector3, length: num
 		Direction = direction,
 		Length = length,
 		Width = width,
+		Lift = GroundLift.Over(GroundLift.Rectangle(start + direction * (length / 2), direction, length, width), start.Y),
 		Band = band(config, get(config, "TelegraphTransparency")),
 		Fill = band(config, get(config, "TelegraphFillTransparency")),
 	}, GroundStrip)

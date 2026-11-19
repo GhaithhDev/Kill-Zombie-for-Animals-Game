@@ -142,6 +142,14 @@ local function confirmSaved(profile): boolean
 	return saved
 end
 
+-- For a receipt that writes another player's profile too (a gift): blocks
+-- (bounded) until that player's profile reports a durable save. False if it
+-- couldn't be confirmed.
+function MonetizationService.ConfirmSaved(player: Player): boolean
+	local profile = DataManager.Profiles[player]
+	return profile ~= nil and confirmSaved(profile)
+end
+
 -- Grants the pass in-memory (idempotent), then blocks (bounded) until the
 -- grant is confirmed durably saved. Returns true only if confirmed saved.
 local function grantPassAndConfirmSave(player: Player, category: string, passId: string): boolean

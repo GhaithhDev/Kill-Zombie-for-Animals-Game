@@ -4,6 +4,30 @@ local DataConfig = require(ReplicatedStorage.Shared.Configs.DataConfig)
 
 local Manager = {}
 Manager.Profiles = {}
+-- The ProfileStore itself, set by Data/init. Only for read-only lookups of a
+-- player who isn't in this server (the admin panel's Inspect, via GetAsync).
+Manager.Store = nil
+
+-- Callbacks (player, data) run as a player leaves, just before their profile's
+-- last save (Data/init), so a service can still write to it (the offline
+-- earnings' LastOnlineAt). Once the session ends the profile is gone.
+local beforeRelease: { (Player, any) -> () } = {}
+
+function Manager.OnBeforeRelease(callback: (Player, any) -> ())
+	table.insert(beforeRelease, callback)
+end
+
+-- Data/init calls this before ending the session.
+function Manager.RunBeforeRelease(Player: Player)
+	local Profile = Manager.Profiles[Player]
+	if not Profile then return end
+	for _, callback in beforeRelease do
+		local ok, err = pcall(callback, Player, Profile.Data)
+		if not ok then
+			warn(`DataManager: a before-release callback failed for {Player.Name}: {err}`)
+		end
+	end
+end
 
 function Manager.Get(Player, Key)
 	local Profile = Manager.Profiles[Player]
@@ -96,6 +120,24 @@ function Manager.SetupLeaderstats(Player)
 	CashPerSecond.Name = "Cash/s"
 	CashPerSecond.Value = "0/s"
 	CashPerSecond.Parent = Leaderstats
+end
+
+-- Wipes the player's live profile back to the template, keeping only
+-- `keepKeys` (the admin panel's Reset Data). The caller kicks them after, since
+-- every service holds state built from the old data. False if not loaded.
+function Manager.Reset(Player, keepKeys: { string }): boolean
+	local Profile = Manager.Profiles[Player]
+	if not Profile then return false end
+	local kept = {}
+	for _, key in keepKeys do
+		kept[key] = Profile.Data[key]
+	end
+	table.clear(Profile.Data)
+	for key, value in kept do
+		Profile.Data[key] = value
+	end
+	Profile:Reconcile()
+	return true
 end
 
 -- Waits until the profile is loaded, or the player has left (callers check

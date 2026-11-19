@@ -4,9 +4,16 @@ local EventsConfig = {}
 -- (Assets.EventModels.<id>, Assets.EventSkies.<id>, Assets.EventIcons.<id>,
 -- Assets.EventEnvironments.<id>) and for the module names EventsService /
 -- EventsController resolve: <id>Event (server) and <id>EventController (client).
--- Empty for now: the only event (UFO) gave Speed and was removed with it.
 -- An entry needs Name, Description and DefaultDuration (seconds).
-EventsConfig.Events = {}
+EventsConfig.Events = {
+	-- Every player's base income is multiplied while it runs
+	-- (GoldenHourEventConfig.MONEY_MULTIPLIER), under a gold sky and coin rain.
+	GoldenHour = {
+		Name = "Golden Hour",
+		Description = "All income is doubled!",
+		DefaultDuration = 3 * 60, -- seconds
+	},
+}
 
 EventsConfig.SECONDS_BETWEEN_TICKS = 1
 
@@ -16,7 +23,7 @@ EventsConfig.SECONDS_BETWEEN_TICKS = 1
 EventsConfig.SECONDS_BETWEEN_NATURAL_EVENTS = 10 * 60
 
 -- Seconds-before-spawn marks that send every player a "count" toast naming
--- the upcoming natural event, descending.
-EventsConfig.NATURAL_EVENT_WARNING_MARKS = { 60, 30, 5, 4, 3, 2, 1 }
+-- the upcoming natural event, descending. Kept short: they land mid-fight too.
+EventsConfig.NATURAL_EVENT_WARNING_MARKS = { 30, 3, 2, 1 }
 
 return EventsConfig

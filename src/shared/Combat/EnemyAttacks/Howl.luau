@@ -19,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
+local AttackAnimations = require(script.Parent.Common.AttackAnimations)
 local AttackAssets = require(script.Parent.Common.AttackAssets)
 local ease = require(script.Parent.Common.Ease)
 local HoldStill = require(script.Parent.Common.HoldStill)
@@ -48,6 +49,7 @@ function Howl.Validate(config: Config, where: string)
 		error(`{where}: a Howl attack needs a MinAllies, 0 or more`)
 	end
 	AttackAssets.CheckOf(get(config, "AssetFolder"), get(config, "AuraAsset"), "ParticleEmitter", where)
+	AttackAnimations.Check(config, { "HowlAnimation" }, where)
 end
 
 function Howl.Plan(enemy, config: Config, context)
@@ -140,6 +142,15 @@ function Howl.Draw(enemy, attack, clock: number): (CFrame?, boolean)
 		end
 		lightAuras(enemy, attack)
 	end
+	-- Its HowlAnimation (one shot from the attack's start) acts it out when it
+	-- loaded; otherwise the code leans it.
+	if state.Animated == nil then
+		state.Animated = AttackAnimations.Available(enemy, config.HowlAnimation)
+	end
+	if state.Animated then
+		AttackAnimations.Play(enemy, state, config.HowlAnimation, clock - attack.StartAt)
+		return nil, clock >= attack.LandsAt + get(config, "SettleTime") and not glowing
+	end
 	-- Head back through the wind-up, thrown forward as it howls, then back.
 	if clock < attack.LandsAt then
 		local alpha = ease((clock - attack.StartAt) / math.max(attack.LandsAt - attack.StartAt, 0.01), Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
@@ -152,8 +163,9 @@ function Howl.Draw(enemy, attack, clock: number): (CFrame?, boolean)
 	return Lean.Pose(enemy, 0, get(config, "HowlLean") * (1 - ease(settle, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))), false
 end
 
-function Howl.Stop(enemy)
+function Howl.Stop(enemy, attack)
 	WindupGlow.Stop(enemy)
+	AttackAnimations.StopAll(enemy, attack.State)
 end
 
 return Howl

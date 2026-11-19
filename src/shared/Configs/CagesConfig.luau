@@ -35,6 +35,25 @@ CagesConfig.LABEL = {
 -- player, with this many studs between them.
 CagesConfig.SPACING = 4
 
+-- Studs the row of CAGE_COUNT cages may span: the narrowest stage box (80
+-- wide) less 3 studs at each wall. Three Huge cages of any animal must fit,
+-- so an animal too big for it is shrunk with its NormalScale (AnimalsConfig);
+-- in Studio, CagesController warns about any that don't fit.
+CagesConfig.ROW_MAX_WIDTH = 74
+
+-- How many times its asset's scale a cage is drawn at, for an animal whose
+-- bounding box is `animalSize` and a cage asset whose box is `cageSize`
+-- (FIT_MARGIN, MIN_SCALE).
+function CagesConfig.CageScaleFor(animalSize: Vector3, cageSize: Vector3): number
+	local fit = math.max(animalSize.X / cageSize.X, animalSize.Y / cageSize.Y, animalSize.Z / cageSize.Z)
+	return math.max(CagesConfig.MIN_SCALE, fit * CagesConfig.FIT_MARGIN)
+end
+
+-- The width of a row of CAGE_COUNT cages each `cageWidth` across.
+function CagesConfig.RowWidth(cageWidth: number): number
+	return cageWidth * CagesConfig.CAGE_COUNT + CagesConfig.SPACING * (CagesConfig.CAGE_COUNT - 1)
+end
+
 -- The drop. The camera looks up at the sky above the cages, they fall in one
 -- after another (bouncing on landing) while the camera follows them down,
 -- then it eases back to the player. The player can't move until it's over.
@@ -126,10 +145,39 @@ CagesConfig.OPEN = {
 	SPIN_SOUND = "Cage/Shimmer",
 	FLIGHT_SOUND = "Cage/Fly",
 	ARRIVE_SOUND = "Cage/Arrive",
-	FLIGHT_TIME = 0.6,
-	FLIGHT_PEAK_HEIGHT = 5,
+	-- Seconds the flight usually takes, start to pickup. Only the server's grant
+	-- timing reads it (GetOpenTime); the flight itself homes like the kill orbs.
+	FLIGHT_TIME = 0.9,
 	-- Where it flies to, from the player's root.
 	FLIGHT_TARGET_OFFSET = Vector3.new(0, 2, 0),
+	-- The flight, the kill orbs' homing (Combat/Juice/Homing) at the animal's
+	-- scale: it pops up and away from the player, hangs, then homes in faster
+	-- and faster, following them if they move, shrinking as it closes in.
+	FLIGHT = {
+		-- The pop: studs per second up, and back away from the player.
+		POP_UP_SPEED = 26,
+		POP_BACK_SPEED = 6,
+		-- Per second the pop slows by (drag) and studs/s² it sags (gravity).
+		DRAG = 4,
+		GRAVITY = 30,
+		-- Seconds of pop before it starts homing.
+		HANG_TIME = 0.3,
+		-- Homing speed in studs per second, gaining HOME_ACCELERATION per second;
+		-- TURN is how quickly it bends toward the player (per second).
+		HOME_SPEED = 20,
+		HOME_ACCELERATION = 140,
+		TURN = 9,
+		-- Picked up this close to the target, in studs.
+		PICKUP_RADIUS = 2,
+		-- Seconds before it gives up (the player died or left).
+		MAX_LIFETIME = 4,
+		-- Its scale at pickup, as a share of its size in the cage.
+		SHRINK_TO = 0.15,
+		-- How fast it spins in flight, in degrees per second.
+		SPIN_SPEED = 720,
+		-- Particles bursting where it's picked up.
+		PICKUP_PARTICLES = 20,
+	},
 	-- Toast when it arrives. {animal} is its name with its size.
 	GOT_TEXT = "You got a {animal}!",
 	GOT_KIND = "success",

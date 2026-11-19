@@ -4,6 +4,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
+local ProductPrice = require(ReplicatedStorage.Shared.Packages.ProductPrice)
 local MonetizationConfig = require(ReplicatedStorage.Shared.Configs.MonetizationConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local TrailsConfig = require(ReplicatedStorage.Shared.Configs.TrailsConfig)
@@ -40,11 +41,9 @@ local function tryShowLivePrice(button: TextButton, productId: number)
 	if not label then return end
 
 	task.spawn(function()
-		local ok, info = pcall(function()
-			return MarketplaceService:GetProductInfo(productId, Enum.InfoType.Product)
-		end)
-		if ok and info and info.PriceInRobux then
-			label.Text = tostring(info.PriceInRobux)
+		local price = ProductPrice.Get(productId)
+		if price then
+			label.Text = tostring(price)
 		end
 		-- On failure (e.g. still-placeholder product), leave the existing
 		-- static label text untouched.

@@ -44,6 +44,7 @@ local AttackAnimations = require(script.Parent.Common.AttackAnimations)
 local AttackAssets = require(script.Parent.Common.AttackAssets)
 local Effects = require(script.Parent.Parent.Juice.Effects)
 local GroundCircle = require(script.Parent.Common.GroundCircle)
+local GroundLift = require(script.Parent.Common.GroundLift)
 local HoldStill = require(script.Parent.Common.HoldStill)
 local Impact = require(script.Parent.Common.Impact)
 local JuiceDirector = require(script.Parent.Parent.Juice.JuiceDirector)
@@ -306,7 +307,10 @@ local function newGlow(enemy, config: Config, area: AreaFrame.Area): BasePart
 	part.Transparency = 1
 	part.Size = Vector3.new(area.W, get(config, "GlowThickness"), area.L)
 	local ground = enemy:GroundAt(area.X, area.Z)
-	local middle = Vector3.new(area.X, ground + get(config, "GlowLift"), area.Z)
+	local center = Vector3.new(area.X, ground, area.Z)
+	-- Over the path too, which stands above the grass (GroundLift).
+	local lift = GroundLift.Over(GroundLift.Rectangle(center, AreaFrame.Back(area), area.L, area.W), ground)
+	local middle = center + Vector3.new(0, lift + get(config, "GlowLift"), 0)
 	part.CFrame = CFrame.lookAt(middle, middle + AreaFrame.Back(area))
 	part.Parent = WorldFilter.PropsFolder()
 	return part

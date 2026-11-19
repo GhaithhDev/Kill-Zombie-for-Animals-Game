@@ -16,6 +16,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
+local AttackAnimations = require(script.Parent.Common.AttackAnimations)
 local GroundCircle = require(script.Parent.Common.GroundCircle)
 local HoldStill = require(script.Parent.Common.HoldStill)
 local Impact = require(script.Parent.Common.Impact)
@@ -40,6 +41,7 @@ function Detonate.Validate(config: Config, where: string)
 	if typeof(config.TriggerRange) ~= "number" or config.TriggerRange <= 0 then
 		error(`{where}: a Detonate attack needs a TriggerRange above 0`)
 	end
+	AttackAnimations.Check(config, { "SwellAnimation" }, where)
 end
 
 function Detonate.Plan(enemy, config: Config, context)
@@ -104,6 +106,13 @@ function Detonate.Draw(enemy, attack, clock: number, now: number): (CFrame?, boo
 	end
 	-- Past its moment it's the server's to end (it dies); hold the last pose.
 	local alpha = math.clamp((clock - attack.StartAt) / fuse, 0, 1)
+	-- Its SwellAnimation (flailing as it swells), one shot from the start.
+	if state.Animated == nil then
+		state.Animated = AttackAnimations.Available(enemy, config.SwellAnimation)
+	end
+	if state.Animated then
+		AttackAnimations.Play(enemy, state, config.SwellAnimation, clock - attack.StartAt)
+	end
 
 	-- Blinks quicken from BlinkStart to BlinkEnd seconds apart, each a beep.
 	local nextBlink = state.NextBlink or attack.StartAt
@@ -128,6 +137,7 @@ end
 
 function Detonate.Stop(enemy, attack)
 	restore(enemy, attack.State)
+	AttackAnimations.StopAll(enemy, attack.State)
 end
 
 return Detonate

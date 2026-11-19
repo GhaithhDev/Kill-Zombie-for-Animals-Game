@@ -16,6 +16,8 @@ local Workspace = game:GetService("Workspace")
 
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
+local GroundLift = require(script.Parent.GroundLift)
+
 local SLICES = 8
 local THICKNESS = 0.2
 -- The smallest a wedge is drawn, so a zero-size part never shows up.
@@ -33,6 +35,8 @@ export type GroundSector = typeof(setmetatable(
 		Direction: Vector3,
 		Range: number,
 		Angle: number,
+		-- Studs it's raised so the path under it doesn't cover it (GroundLift).
+		Lift: number,
 		Outline: { WedgePart },
 		Fill: { WedgePart },
 	},
@@ -74,7 +78,7 @@ local function placeRightTriangle(part: WedgePart, apex: Vector3, corner: Vector
 end
 
 local function placeLayer(self: GroundSector, parts: { WedgePart }, range: number, lift: number)
-	local apex = self.Apex + Vector3.new(0, lift, 0)
+	local apex = self.Apex + Vector3.new(0, self.Lift + lift, 0)
 	local half = self.Angle / 2
 	for slice = 1, SLICES do
 		local from = -half + self.Angle * (slice - 1) / SLICES
@@ -96,6 +100,7 @@ function GroundSector.new(config, apex: Vector3, direction: Vector3, range: numb
 		Direction = (direction * Vector3.new(1, 0, 1)).Unit,
 		Range = range,
 		Angle = math.rad(angle),
+		Lift = GroundLift.Over(GroundLift.Sector(apex, direction, range, math.rad(angle)), apex.Y),
 		Outline = wedges(config, get(config, "TelegraphTransparency")),
 		Fill = wedges(config, get(config, "TelegraphFillTransparency")),
 	}, GroundSector)

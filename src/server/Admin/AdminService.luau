@@ -6,21 +6,25 @@
 	StarterGui, so hiding it client-side is cosmetic and the whitelist check
 	below is the only real gate.
 
-	Two delivery shapes:
+	This file is the router: the commands themselves live in AdminCommands/,
+	one module per way a command is delivered.
 
-	  Server commands (Announce, Spawn Event) run locally and broadcast to
-	  every other live server via MessagingService, JobId-guarded so a server
-	  never re-processes its own broadcast.
-
-	  Player commands (cash, base level, grants) target one player who may
-	  be in another server or offline entirely. They are appended to a
-	  DataStore queue keyed by UserId and a broadcast nudge is published;
-	  whichever server holds that player drains the queue with UpdateAsync,
-	  which hands back the entries and clears them in a single atomic
-	  operation. That atomicity - not the broadcast - is what makes delivery
-	  exactly-once. Offline targets drain the same queue on their next join.
+	  AdminBroadcastCommands  run on every live server: here immediately and
+	                          everywhere else via MessagingService, JobId-guarded
+	                          so a server never re-processes its own broadcast.
+	  AdminPlayerCommands     target one player who may be in another server or
+	                          offline. Appended to a DataStore queue keyed by
+	                          UserId and a broadcast nudge is published; whichever
+	                          server holds that player drains the queue with
+	                          UpdateAsync, which hands back the entries and clears
+	                          them in one atomic operation. That atomicity - not
+	                          the broadcast - makes delivery exactly-once. Offline
+	                          targets drain the same queue on their next join.
+	  AdminSelfCommands       run right here, on the admin's own server.
+	  AdminInfoCommands       read-only cards, over the separate GetInfo remote.
 ]]
 
+--//Services
 local DataStoreService = game:GetService("DataStoreService")
 local MessagingService = game:GetService("MessagingService")
 local Players = game:GetService("Players")
@@ -28,173 +32,42 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 --//Configs
 local AdminConfig = require(ReplicatedStorage.Shared.Configs.AdminConfig)
-local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
-local AurasConfig = require(ReplicatedStorage.Shared.Configs.AurasConfig)
-local BaseUpgradesConfig = require(ReplicatedStorage.Shared.Configs.BaseUpgradesConfig)
-local EventsConfig = require(ReplicatedStorage.Shared.Configs.Events.EventsConfig)
-local MonetizationConfig = require(ReplicatedStorage.Shared.Configs.MonetizationConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
-local TrailsConfig = require(ReplicatedStorage.Shared.Configs.TrailsConfig)
 
 --//Modules
-local BigNumber = require(ReplicatedStorage.Shared.Modules.BigNumber)
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
-local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
+
+--//Admin
+local AdminBroadcastCommands = require(script.Parent.AdminCommands.AdminBroadcastCommands)
+local AdminInfoCommands = require(script.Parent.AdminCommands.AdminInfoCommands)
+local AdminPlayerCommands = require(script.Parent.AdminCommands.AdminPlayerCommands)
+local AdminSelfCommands = require(script.Parent.AdminCommands.AdminSelfCommands)
 
 local TOPIC = "AdminAction"
 local PENDING_PREFIX = "Pending_"
+-- The broadcast action that tells every server to drain one player's queue.
+local DRAIN_QUEUE = "DrainQueue"
 
 local AdminService = {}
 
 local pendingStore = DataStoreService:GetDataStore("AdminPendingCommands")
 
--- Injected in Start() from the Services table rather than require()d here.
--- Several of these sit downstream of AdminService in the require graph.
-local CurrencyService
+-- Injected in Start() from the Services table.
 local DataManager
-local EventsService
-local InventoryService
-local MonetizationService
-local PlotAssignment
 
-------------------------------------------------------------------
--- Player commands
-------------------------------------------------------------------
-
--- Parse turns the raw strings the panel collected into a validated payload
--- (or nil plus a reason shown to the admin); Apply runs on whichever server
--- ends up holding the target and returns the confirmation line.
-local PLAYER_COMMANDS: { [string]: { Parse: (any) -> (any?, string?), Apply: (Player, any) -> string } } = {}
-
-local function parsePositiveAmount(raw: any, label: string): (number?, string?)
-	local amount = AdminConfig.ParseAmount(raw)
-	if not amount or amount <= 0 then
-		return nil, `Enter a valid {label} (e.g. 1B, 500M, 10K).`
-	end
-	return amount
+local function isAdmin(player: Player): boolean
+	return AdminConfig.IsAdmin(player)
 end
-
-local function parseLevel(raw: any, maxLevel: number): (number?, string?)
-	local level = tonumber(raw)
-	if not level then
-		return nil, "Enter a valid level."
-	end
-	return math.clamp(math.floor(level), 1, maxLevel)
-end
-
--- An AnimalsConfig.SIZES name, any case; blank means the default size.
-local function parseSize(raw: any): (string?, string?)
-	local text = if typeof(raw) == "string" then raw:gsub("%s", "") else ""
-	if text == "" then
-		return AnimalsConfig.DEFAULT_SIZE
-	end
-	for _, size in AnimalsConfig.SIZE_ORDER do
-		if size:lower() == text:lower() then
-			return size
-		end
-	end
-	return nil, `Enter a size: {table.concat(AnimalsConfig.SIZE_ORDER, ", ")}.`
-end
-
-PLAYER_COMMANDS.AddCash = {
-	Parse = function(args)
-		local amount, err = parsePositiveAmount(args.A, "amount")
-		if not amount then return nil, err end
-		return { Amount = amount }
-	end,
-	Apply = function(player, data)
-		CurrencyService.Add(player, data.Amount)
-		return `Gave ${NumberFormat.Format(data.Amount)}`
-	end,
-}
-
-PLAYER_COMMANDS.SetCash = {
-	Parse = function(args)
-		local amount = AdminConfig.ParseAmount(args.A)
-		if not amount or amount < 0 then
-			return nil, "Enter a valid amount (e.g. 1B, 500M, 0)."
-		end
-		return { Amount = amount }
-	end,
-	Apply = function(player, data)
-		CurrencyService.Set(player, BigNumber.New(data.Amount))
-		return `Set Cash to ${NumberFormat.Format(data.Amount)}`
-	end,
-}
-
-PLAYER_COMMANDS.UpgradeBase = {
-	Parse = function(args)
-		local level, err = parseLevel(args.A, BaseUpgradesConfig.MAX_LEVEL)
-		if not level then return nil, err end
-		return { Level = level }
-	end,
-	Apply = function(player, data)
-		DataManager.Set(player, "BaseLevel", data.Level)
-		PlotAssignment.RefreshPlotBase(player)
-		return `Set base to level {data.Level}`
-	end,
-}
-
-PLAYER_COMMANDS.GrantAnimal = {
-	Parse = function(args)
-		if not AnimalsConfig.Pets[args.A] then
-			return nil, "Pick an animal first."
-		end
-		local size, err = parseSize(args.B)
-		if not size then return nil, err end
-		return { AnimalName = args.A, Size = size }
-	end,
-	Apply = function(player, data)
-		InventoryService.GrantAnimal(player, data.AnimalName, data.Size)
-		return `Gave {AnimalsConfig.GetDisplayName(data.AnimalName, data.Size)}`
-	end,
-}
-
--- The Passes picker sends "Category/PassId" because GamePasses is a nested
--- table and ownership is namespaced by category (see MonetizationService's
--- buildOwnedKey) - the bare pass name isn't enough to grant with.
-PLAYER_COMMANDS.GrantPass = {
-	Parse = function(args)
-		local category, passId = tostring(args.A):match("^(.-)/(.+)$")
-		local passes = category and MonetizationConfig.GamePasses[category]
-		if not (passes and passes[passId]) then
-			return nil, "Pick a pass first."
-		end
-		return { Category = category, PassId = passId }
-	end,
-	Apply = function(player, data)
-		MonetizationService.GrantPass(player, data.Category, data.PassId)
-		return `Granted {data.Category}/{data.PassId}`
-	end,
-}
-
-local function buildCosmeticCommand(category: string, config, label: string)
-	return {
-		Parse = function(args)
-			if not config.Items[args.A] then
-				return nil, `Pick a {label} first.`
-			end
-			return { Id = args.A }
-		end,
-		Apply = function(player, data)
-			MonetizationService.GrantPass(player, category, data.Id)
-			return `Unlocked {config.Items[data.Id].Name}`
-		end,
-	}
-end
-
-PLAYER_COMMANDS.GiveTrail = buildCosmeticCommand("Trails", TrailsConfig, "trail")
-PLAYER_COMMANDS.GiveAura = buildCosmeticCommand("Auras", AurasConfig, "aura")
 
 ------------------------------------------------------------------
 -- Pending queue
 ------------------------------------------------------------------
 
 local function applyPlayerCommand(player: Player, commandName: string, data: any)
-	local command = PLAYER_COMMANDS[commandName]
+	local command = AdminPlayerCommands.Commands[commandName]
 	if not command then
 		warn(`AdminService: queued unknown command "{tostring(commandName)}"`)
 		return
@@ -226,8 +99,15 @@ end
 -- UpdateAsync hands back the entries and clears them in one atomic write, so
 -- if this runs concurrently anywhere else only one caller ever sees a given
 -- entry. Returning {} rather than nil because a nil return aborts the update
--- instead of deleting the key.
+-- instead of deleting the key. The profile is waited for first: taking the
+-- entries and then losing the player before their data loaded would drop
+-- them for good.
 local function drainQueue(player: Player)
+	DataManager.YieldUntilLoadedOrReleased(player)
+	if not player:IsDescendantOf(Players) then
+		return
+	end
+
 	local pending
 	local ok, err = pcall(function()
 		pendingStore:UpdateAsync(PENDING_PREFIX .. player.UserId, function(current)
@@ -240,11 +120,6 @@ local function drainQueue(player: Player)
 		return
 	end
 	if not pending or #pending == 0 then
-		return
-	end
-
-	DataManager.YieldUntilLoadedOrReleased(player)
-	if not player:IsDescendantOf(Players) then
 		return
 	end
 
@@ -261,13 +136,22 @@ end
 -- originating one immediately, and every other live server through the
 -- MessagingService subscription in Start.
 local function handleAction(action: string, data: { [string]: any })
-	if action == "DrainQueue" then
+	if action == DRAIN_QUEUE then
 		local player = Players:GetPlayerByUserId(data.UserId)
 		if player then
 			task.spawn(drainQueue, player)
 		end
-	elseif action == "SpawnEvent" then
-		task.spawn(EventsService.StartEvent, data.Id, data.Duration)
+		return
+	end
+
+	local command = AdminBroadcastCommands.Commands[action]
+	if not command then
+		warn(`AdminService: unknown broadcast action "{tostring(action)}"`)
+		return
+	end
+	local ok, err = pcall(command.Apply, data)
+	if not ok then
+		warn(`AdminService: {action} failed:`, err)
 	end
 end
 
@@ -285,44 +169,84 @@ local function broadcast(action: string, data: { [string]: any })
 end
 
 ------------------------------------------------------------------
--- Server commands
+-- Routing
 ------------------------------------------------------------------
 
-local SERVER_COMMANDS = {
-	Announce = function(args, player: Player )
-		Net:RemoteEvent("AdminAnnouncement"):FireAllClients(player.Name, player.UserId, args.A)
-		return {}
-	end,
-	-- A is the event id from the Events picker; B is an optional duration in
-	-- minutes, falling back to the event's DefaultDuration when left blank.
-	SpawnEvent = function(args)
-		local eventConfig = typeof(args.A) == "string" and EventsConfig.Events[args.A]
-		if not eventConfig then
-			return nil, "Pick an event first."
-		end
+local function runBroadcastCommand(player: Player, commandName: string, args): (boolean, string?)
+	local command = AdminBroadcastCommands.Commands[commandName]
+	local data, err = command.Parse(args, player)
+	if not data then
+		return false, err
+	end
+	-- Reply is read before applying: Kick or Shutdown may remove the target.
+	local reply = if command.Reply then command.Reply(data) else "Done - applied on every server."
+	handleAction(commandName, data)
+	broadcast(commandName, data)
+	return true, reply
+end
 
-		local duration = eventConfig.DefaultDuration
-		if args.B and args.B ~= "" then
-			local minutes = tonumber(args.B)
-			if not minutes or minutes <= 0 then
-				return nil, "Enter a valid duration in minutes (or leave it blank)."
-			end
-			duration = minutes * 60
-		end
-		return { Id = args.A, Duration = duration }
-	end,
-}
+local function runQueuedCommand(commandName: string, args): (boolean, string?)
+	local userId = tonumber(args.UserId)
+	if not userId then
+		return false, "Set a target player first."
+	end
+
+	local data, err = AdminPlayerCommands.Commands[commandName].Parse(args)
+	if not data then
+		return false, err
+	end
+
+	-- Queue first, then nudge: the datastore is the source of truth, so the
+	-- target being in this very server still goes through the queue rather
+	-- than taking a shortcut that could double-apply alongside a drain.
+	local queued, queueErr = enqueue(userId, commandName, data)
+	if not queued then
+		return false, queueErr
+	end
+
+	handleAction(DRAIN_QUEUE, { UserId = userId })
+	broadcast(DRAIN_QUEUE, { UserId = userId })
+
+	local target = Players:GetPlayerByUserId(userId)
+	return true, if target then "Done." else "Queued - applies when they're online."
+end
+
+local function onRunCommand(player: Player, commandName: any, args: any): (boolean, string?)
+	if not isAdmin(player) then
+		warn(`AdminService: {player.Name} ({player.UserId}) tried to run "{tostring(commandName)}" but isn't whitelisted`)
+		return false, "You aren't an admin."
+	end
+	if typeof(commandName) ~= "string" or typeof(args) ~= "table" then
+		return false, "Malformed command."
+	end
+
+	if AdminBroadcastCommands.Commands[commandName] then
+		return runBroadcastCommand(player, commandName, args)
+	end
+	local selfCommand = AdminSelfCommands.Commands[commandName]
+	if selfCommand then
+		return selfCommand(player, args)
+	end
+	if AdminPlayerCommands.Commands[commandName] then
+		return runQueuedCommand(commandName, args)
+	end
+	return false, "Unknown command."
+end
+
+local function onGetInfo(player: Player, commandName: any, args: any)
+	if not isAdmin(player) then
+		return nil, "You aren't an admin."
+	end
+	local command = typeof(commandName) == "string" and AdminInfoCommands.Commands[commandName]
+	if not command or typeof(args) ~= "table" then
+		return nil, "Unknown command."
+	end
+	return command(player, args)
+end
 
 ------------------------------------------------------------------
 -- Remotes
 ------------------------------------------------------------------
-
-local function isAdmin(player: Player): boolean
-	if not AdminConfig.WHITELIST_ACTIVE then
-		return true
-	end
-	return AdminConfig.IsWhitelisted(player)
-end
 
 local function onResolveTarget(player: Player, name: any)
 	if not isAdmin(player) or typeof(name) ~= "string" or name == "" then
@@ -346,73 +270,22 @@ local function onResolveTarget(player: Player, name: any)
 	}
 end
 
-local function onRunCommand(player: Player, commandName: any, args: any)
-	if not isAdmin(player) then
-		warn(`AdminService: {player.Name} ({player.UserId}) tried to run "{tostring(commandName)}" but isn't whitelisted`)
-		return false, "You aren't an admin."
-	end
-	if typeof(args) ~= "table" then
-		return false, "Malformed command."
-	end
-	print(commandName,args)
-	local serverCommand = SERVER_COMMANDS[commandName]
-	if serverCommand then
-		local data, err = serverCommand(args, player)
-		if not data then
-			return false, err
-		end
-		handleAction(commandName, data)
-		broadcast(commandName, data)
-		return true, "Done - applied on every server."
-	end
-
-	local playerCommand = PLAYER_COMMANDS[commandName]
-	if not playerCommand then
-		return false, "Unknown command."
-	end
-
-	local userId = tonumber(args.UserId)
-	if not userId then
-		return false, "Set a target player first."
-	end
-
-	local data, err = playerCommand.Parse(args)
-	if not data then
-		return false, err
-	end
-
-	-- Queue first, then nudge: the datastore is the source of truth, so the
-	-- target being in this very server still goes through the queue rather
-	-- than taking a shortcut that could double-apply alongside a drain.
-	local queued, queueErr = enqueue(userId, commandName, data)
-	if not queued then
-		return false, queueErr
-	end
-
-	handleAction("DrainQueue", { UserId = userId })
-	broadcast("DrainQueue", { UserId = userId })
-
-	local target = Players:GetPlayerByUserId(userId)
-	return true, target and "Done." or "Queued - applies when they're online."
-end
-
 function AdminService.Start(Services)
-	CurrencyService = Services.CurrencyService
 	DataManager = Services.Manager
-	EventsService = Services.EventsService
-	InventoryService = Services.InventoryService
-	MonetizationService = Services.MonetizationService
-	PlotAssignment = Services.PlotAssignment
 
 	Net:Handle(RemoteConfig.Admin.GetStatus.Name, isAdmin)
 	Net:Handle(RemoteConfig.Admin.ResolveTarget.Name, onResolveTarget)
+	Net:Handle(RemoteConfig.Admin.GetInfo.Name, onGetInfo)
 
 	-- Toast every outcome to the admin from here, so the panel itself needs no
-	-- notification code. The target separately gets their own "[Admin] ..."
-	-- toast from applyPlayerCommand.
+	-- notification code. A nil message (a quiet background call) shows nothing.
+	-- The target separately gets their own "[Admin] ..." toast from
+	-- applyPlayerCommand.
 	Net:Handle(RemoteConfig.Admin.RunCommand.Name, function(player: Player, commandName: any, args: any)
 		local ok, message = onRunCommand(player, commandName, args)
-		Notify.Send(player, ok and "success" or "error", message)
+		if message then
+			Notify.Send(player, ok and "success" or "error", message)
+		end
 		return ok, message
 	end)
 

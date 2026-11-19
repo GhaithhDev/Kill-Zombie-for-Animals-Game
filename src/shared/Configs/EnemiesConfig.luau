@@ -171,6 +171,8 @@ function Specials.Pounce(): Attack
 		Windup = 1.2,
 		Recovery = 0.4,
 		Cooldown = 7,
+		-- Timed to CrouchTime, Windup and LandTime (tools/ZombieAnimations).
+		JumpAnimation = "ZombiePounce",
 		Knockback = { Force = 40, Up = 30, Stun = 0.5 },
 	}
 end
@@ -195,6 +197,10 @@ function Specials.LineLunge(): Attack
 		Cooldown = 6,
 		Knockback = { Force = 50, Up = 25, Stun = 0.5 },
 		CrouchDepth = 0.6 * AREA_ZOMBIE_SCALE,
+		-- Timed to Windup, the dash and SettleTime (tools/ZombieAnimations).
+		WindupAnimation = "ZombieLungeWindup",
+		ChargeAnimation = "ZombieLungeCharge",
+		SnapAnimation = "ZombieLungeSnap",
 	}
 end
 
@@ -221,6 +227,10 @@ function Specials.Grab(): Attack
 		Cooldown = 10,
 		-- Pulled into its arms, StopShort studs from its middle.
 		Knockback = { Force = 60, Up = 0, Stun = 0, Pull = true, StopShort = 4 },
+		-- Timed to Windup, LungeTime and StumbleTime (tools/ZombieAnimations).
+		ReachAnimation = "ZombieGrabReach",
+		HoldAnimation = "ZombieGrabHold",
+		ReleaseAnimation = "ZombieGrabRelease",
 	}
 end
 
@@ -237,6 +247,8 @@ function Specials.Howl(): Attack
 		Windup = 0.9,
 		Recovery = 0.5,
 		Cooldown = 14,
+		-- Timed to Windup and SettleTime (tools/ZombieAnimations).
+		HowlAnimation = "ZombieHowl",
 	}
 end
 
@@ -258,6 +270,9 @@ function Specials.Burrow(): Attack
 		Invulnerable = true,
 		Cooldown = 10,
 		Knockback = { Force = 35, Up = 55, Stun = 0.6 },
+		-- Timed to SinkTime and EmergeTime (tools/ZombieAnimations).
+		DiveAnimation = "ZombieBurrowDive",
+		EmergeAnimation = "ZombieBurrowEmerge",
 	}
 end
 
@@ -431,6 +446,8 @@ local function exploder(name: string, model: string, zombieHealth: number, color
 				Damage = 0,
 				TriggerRange = 6,
 				Windup = 1.2,
+				-- Timed to Windup (tools/ZombieAnimations).
+				SwellAnimation = "ZombieDetonate",
 				Cooldown = 1,
 				Basic = true,
 			},

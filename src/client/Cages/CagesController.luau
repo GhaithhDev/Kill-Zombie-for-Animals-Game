@@ -17,7 +17,8 @@
 	(CagesConfig.REVEAL: it glows the rarity's color and shakes to a quickening
 	beat, the camera pushes in, a beam of light rises for the rarest), then
 	pops up a little bigger and its parts burst outward, and the animal spins,
-	glowing its rarity's color, then flies into the player.
+	glowing its rarity's color, then pops up and homes into the player like
+	the kill orbs (Juice/Homing), following them if they move.
 
 	The server already decided what's in every cage; the pick is the only thing
 	sent back, and the server grants the animal once it has reached the player
@@ -47,6 +48,8 @@ local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Combat
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
+local Homing = require(ReplicatedStorage.Shared.Combat.Juice.Homing)
+local GroundLift = require(ReplicatedStorage.Shared.Combat.EnemyAttacks.Common.GroundLift)
 local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
 local Tint = require(ReplicatedStorage.Shared.Combat.Juice.Tint)
 
@@ -237,8 +240,7 @@ local function build(info: Shown, parent: Instance): Drop?
 	prepare(cage)
 	local _, animalSize = animal:GetBoundingBox()
 	local _, cageSize = cage:GetBoundingBox()
-	local fit = math.max(animalSize.X / cageSize.X, animalSize.Y / cageSize.Y, animalSize.Z / cageSize.Z)
-	cage:ScaleTo(cage:GetScale() * math.max(CagesConfig.MIN_SCALE, fit * CagesConfig.FIT_MARGIN))
+	cage:ScaleTo(cage:GetScale() * CagesConfig.CageScaleFor(animalSize, cageSize))
 
 	cage.Parent = parent
 	animal.Parent = parent
@@ -309,6 +311,10 @@ local function layOut(root: BasePart, spot: Vector3?): Vector3
 		local position = centre + right * along
 		local hit = Workspace:Raycast(position + Vector3.yAxis * GROUND_PROBE, Vector3.yAxis * -GROUND_PROBE * 2, params)
 		local ground = if hit then hit.Position else position
+		-- On the highest ground under the whole cage, so one standing half on
+		-- the path down the area's middle isn't sunk into it.
+		local footprint = GroundLift.Rectangle(ground, forward, widths[i], widths[i])
+		ground += Vector3.yAxis * GroundLift.Over(footprint, ground.Y)
 		local facing = Vector3.new(root.Position.X, ground.Y, root.Position.Z)
 		drop.Rest = if (facing - ground).Magnitude > 0.01 then CFrame.lookAt(ground, facing) else CFrame.new(ground)
 
@@ -586,6 +592,65 @@ local function explode(mySession: number, drop: Drop, reveal: CagesConfig.Reveal
 	end)
 end
 
+-- The animal pops up, hangs, then homes into the player like the kill orbs
+-- (Homing, OPEN.FLIGHT), spinning and shrinking as it closes in, and follows
+-- them if they move. Yields until it arrives; returns where, or nil if it gave
+-- up (no living player) or a newer drop replaced this one.
+local function fly(mySession: number, animal: Model): Vector3?
+	local settings = OPEN.FLIGHT
+	local box = animal:GetBoundingBox()
+	local pivotOffset = box:ToObjectSpace(animal:GetPivot())
+	local baseScale = animal:GetScale()
+	local primary = animal.PrimaryPart or animal:FindFirstChildWhichIsA("BasePart")
+	if primary then
+		addTrail(primary, OPEN.TRAIL_LIFETIME)
+	end
+
+	local root = livingRoot()
+	local away = if root then (box.Position - root.Position) * FLAT else Vector3.zero
+	away = if away.Magnitude > 0.01 then away.Unit else Vector3.zero
+	local startedAt = os.clock()
+	local result: Vector3? = nil
+	local finished = false
+	playSound(OPEN.FLIGHT_SOUND)
+	local stop = Homing.Launch({
+		Settings = settings,
+		HangTime = settings.HANG_TIME,
+		Position = box.Position,
+		Velocity = Vector3.yAxis * settings.POP_UP_SPEED + away * settings.POP_BACK_SPEED,
+		Target = function(): Vector3?
+			local current = livingRoot()
+			return if current then current.Position + OPEN.FLIGHT_TARGET_OFFSET else nil
+		end,
+		Move = function(position: Vector3, _homing: boolean, progress: number)
+			if not animal.Parent then
+				return
+			end
+			local spin = math.rad(settings.SPIN_SPEED) * (os.clock() - startedAt)
+			local scale = math.max(0.01, 1 - (1 - settings.SHRINK_TO) * eased(progress, Enum.EasingStyle.Quad, Enum.EasingDirection.In))
+			animal:ScaleTo(baseScale * scale)
+			-- The pivot sits off the box's centre by an offset that shrinks with it.
+			local offset = pivotOffset.Rotation + pivotOffset.Position * scale
+			animal:PivotTo((box.Rotation + position) * CFrame.Angles(0, spin, 0) * offset)
+		end,
+		Arrive = function(position: Vector3)
+			result = position
+			finished = true
+		end,
+		GiveUp = function()
+			finished = true
+		end,
+	})
+	while not finished do
+		if session ~= mySession then
+			stop()
+			return nil
+		end
+		RunService.RenderStepped:Wait()
+	end
+	return result
+end
+
 -- The animal glows its rarity's color, spins in place, then flies into the
 -- player.
 local function showcase(mySession: number, drop: Drop, reveal: CagesConfig.Reveal)
@@ -626,27 +691,14 @@ local function showcase(mySession: number, drop: Drop, reveal: CagesConfig.Revea
 		label:Destroy()
 	end
 
-	local root = livingRoot()
-	local from = animal:GetBoundingBox()
-	local target = if root then root.Position + OPEN.FLIGHT_TARGET_OFFSET else from.Position
-	local peak = (from.Position + target) / 2 + Vector3.yAxis * OPEN.FLIGHT_PEAK_HEIGHT
-	local pivotOffset = from:ToObjectSpace(animal:GetPivot())
-	local primary = animal.PrimaryPart or animal:FindFirstChildWhichIsA("BasePart")
-	if primary then
-		addTrail(primary, OPEN.TRAIL_LIFETIME)
-	end
-	playSound(OPEN.FLIGHT_SOUND)
-	local flew = animate(mySession, OPEN.FLIGHT_TIME, function(alpha)
-		local inverse = 1 - alpha
-		local position = from.Position * (inverse * inverse) + peak * (2 * inverse * alpha) + target * (alpha * alpha)
-		animal:PivotTo((from.Rotation + position) * pivotOffset)
-	end)
+	local arrivedAt = fly(mySession, animal)
 	animal:Destroy()
-	if not flew then
+	if not arrivedAt then
 		return
 	end
 
-	Effects.Burst(target, OPEN.VANISH_COLOR, OPEN.VANISH_PARTICLES)
+	Effects.Burst(arrivedAt, reveal.Color, OPEN.FLIGHT.PICKUP_PARTICLES)
+	Effects.Burst(arrivedAt, OPEN.VANISH_COLOR, OPEN.VANISH_PARTICLES)
 	playSound(OPEN.ARRIVE_SOUND)
 	NotificationController.Show(OPEN.GOT_KIND, fill(OPEN.GOT_TEXT, {
 		animal = AnimalsConfig.GetDisplayName(drop.Info.Animal, drop.Info.Size),
@@ -929,7 +981,46 @@ function CagesController.IsShowing(): boolean
 	return #drops > 0
 end
 
+-- Studio only: warns about every animal whose Huge cages wouldn't fit
+-- CAGE_COUNT to a row inside CagesConfig.ROW_MAX_WIDTH, with the NormalScale
+-- that would make them fit.
+local function checkCageFit()
+	local assets = ReplicatedStorage.Shared.Assets
+	local cageTemplate = assets:FindFirstChild("Cage")
+	if not (cageTemplate and cageTemplate:IsA("Model")) then
+		return
+	end
+	local _, cageSize = cageTemplate:GetBoundingBox()
+	local cageWidth = math.max(cageSize.X, cageSize.Z)
+	local biggest = "Normal"
+	for size, entry in AnimalsConfig.SIZES do
+		if entry.Scale > AnimalsConfig.SIZES[biggest].Scale then
+			biggest = size
+		end
+	end
+	for name, pet in AnimalsConfig.Pets do
+		local template = assets.Animals:FindFirstChild(name)
+		if not (template and template:IsA("Model")) then
+			continue
+		end
+		local _, size = template:GetBoundingBox()
+		local animalSize = size * (AnimalsConfig.GetModelScale(name, biggest) / template:GetScale())
+		local width = cageWidth * CagesConfig.CageScaleFor(animalSize, cageSize)
+		local row = CagesConfig.RowWidth(width)
+		if row > CagesConfig.ROW_MAX_WIDTH then
+			local fits = (CagesConfig.ROW_MAX_WIDTH - (row - width * CagesConfig.CAGE_COUNT)) / CagesConfig.CAGE_COUNT
+			warn(
+				`CagesController: {CagesConfig.CAGE_COUNT} {biggest} {name} cages need {math.ceil(row)} studs (max {CagesConfig.ROW_MAX_WIDTH});`
+					.. ` set its NormalScale to {math.floor((pet.NormalScale or 1) * fits / width * 100) / 100}`
+			)
+		end
+	end
+end
+
 function CagesController.Start()
+	if RunService:IsStudio() then
+		task.defer(checkCageFit)
+	end
 	-- The server opened these for the player (the run ended with them
 	-- unopened): they go, unless a newer drop has replaced them.
 	Net:Connect(RemoteConfig.Cages.Removed.Name, function(id: string)

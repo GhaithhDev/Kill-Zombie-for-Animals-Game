@@ -16,8 +16,12 @@ local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local PartUtils = require(ReplicatedStorage.Shared.Packages.PartUtils)
 local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 
+--//Modules
+local ClaimShowcase = require(ReplicatedStorage.Shared.Modules.ClaimShowcase)
+
 --//Services
 local DataManager = require(ServerScriptService.Server.Data.Manager)
+local MountService = require(ServerScriptService.Server.Mount.MountService)
 -- Injected in Start() from Services rather than require()d here - IndexService
 -- pulls in CurrencyService -> AnimalsService -> this module, so a require
 -- would cycle. Only read from GrantAnimal, which can't run before a profile
@@ -275,13 +279,79 @@ end
 -- Grants an animal to the player: recorded in their profile under
 -- InventoryAnimals keyed by a fresh id, and handed over as an equivalent Tool
 -- sharing that same id, so any action performed on the Tool can be matched
--- back to its InventoryAnimals entry. Returns whether it was granted.
-function InventoryService.GrantAnimal(player: Player, animalName: string, size: string): boolean
+-- back to its InventoryAnimals entry. Returns whether it was granted. Pops a
+-- claim card unless `quiet` (a grant whose own reveal already showed it).
+function InventoryService.GrantAnimal(player: Player, animalName: string, size: string, quiet: boolean?): boolean
 	if not InventoryService.GrantAnimalWithId(player, HttpService:GenerateGUID(false), animalName, size) then
 		return false
 	end
 	IndexService.MarkDiscovered(player, animalName)
+	if not quiet then
+		ClaimShowcase.Animal(player, animalName, size)
+	end
 	return true
+end
+
+-- The first half of a grant that plays a reveal first (a fuse): the animal
+-- goes into the profile now, so leaving mid-reveal can't lose it, but no Tool
+-- and no claim card - GiveSavedAnimalTool hands those over once the reveal is
+-- done. Returns the new id (nil if the profile isn't loaded or it isn't a real
+-- animal). (Ported from Throw Food for Animals.)
+function InventoryService.SaveAnimal(player: Player, animalName: string, size: string): string?
+	local inventoryAnimals = DataManager.Get(player, "InventoryAnimals")
+	if not inventoryAnimals or not AnimalsConfig.Pets[animalName] or not AnimalsConfig.IsSize(size) then
+		return nil
+	end
+	IndexService.MarkDiscovered(player, animalName)
+	local animalId = HttpService:GenerateGUID(false)
+	inventoryAnimals[animalId] = { AnimalName = animalName, Size = size }
+	return animalId
+end
+
+-- The Tool for animalId, in the Backpack or held.
+function InventoryService.FindAnimalTool(player: Player, animalId: string): Tool?
+	for _, container in { player:FindFirstChildOfClass("Backpack"), player.Character } do
+		for _, tool in if container then container:GetChildren() else {} do
+			if tool:IsA("Tool") and tool:GetAttribute("AnimalId") == animalId then
+				return tool
+			end
+		end
+	end
+	return nil
+end
+
+-- The second half: hands over the Tool for an animal SaveAnimal put in the
+-- profile, and pops its claim card. Nil if it left the profile meanwhile
+-- (sold, gifted). A respawn since the save already rebuilt the Tool from the
+-- profile, so an existing one is reused rather than duplicated.
+function InventoryService.GiveSavedAnimalTool(player: Player, animalId: string): Tool?
+	local inventoryAnimals = DataManager.Get(player, "InventoryAnimals")
+	local entry = inventoryAnimals and inventoryAnimals[animalId]
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not (entry and backpack) then
+		return nil
+	end
+
+	local tool = InventoryService.FindAnimalTool(player, animalId)
+	if not tool then
+		tool = CreateAnimalTool(entry.AnimalName, entry.Size, animalId)
+		if not tool then
+			return nil
+		end
+		tool.Parent = backpack
+	end
+	ClaimShowcase.Animal(player, entry.AnimalName, entry.Size)
+	return tool
+end
+
+-- SaveAnimal now, GiveSavedAnimalTool after toolDelay - for a reveal of a
+-- fixed length (the fuse). Returns whether it was saved.
+function InventoryService.GrantAnimalAfter(player: Player, animalName: string, size: string, toolDelay: number): boolean
+	local animalId = InventoryService.SaveAnimal(player, animalName, size)
+	if animalId then
+		task.delay(toolDelay, InventoryService.GiveSavedAnimalTool, player, animalId)
+	end
+	return animalId ~= nil
 end
 
 -- Same as GrantAnimal, but the caller supplies animalId instead of a fresh
@@ -319,6 +389,8 @@ function InventoryService.RemoveAnimal(player: Player, animalId: string): { Anim
 
 	local removed = inventoryAnimals[animalId]
 	inventoryAnimals[animalId] = nil
+	-- Selling, gifting, fusing or placing the animal being ridden gets off it first.
+	MountService.DismountIfRiding(player, animalId)
 
 	local containers = { player:FindFirstChildOfClass("Backpack"), player.Character }
 	for _, container in containers do

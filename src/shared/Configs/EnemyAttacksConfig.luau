@@ -1394,6 +1394,8 @@ EnemyAttacksConfig.Kinds.Grab = {
 	EscapeHop = 25,
 	CatchSound = "CartoonPunch",
 	EscapeSound = "Slide",
+	-- Seconds the hold animation fades out as the release starts.
+	AnimationBlend = 0.1,
 	ImpactRange = 60,
 }
 
@@ -1443,6 +1445,23 @@ EnemyAttacksConfig.Kinds.Burrow = {
 	LandSound = "GroundSmash",
 	LandShake = 0.6,
 	ImpactRange = 55,
+	-- Underground it shows where it swims: MoundAsset (a Model in
+	-- Shared.Assets.BossAttacks.<AssetFolder>, Studio) bulges up over it,
+	-- growing in over MoundGrowTime seconds and gone as it bursts out,
+	-- bobbing MoundBobHeight studs MoundBobSpeed times a second and
+	-- leaning MoundLean degrees the way it swims. Every FurrowSpacing studs it
+	-- leaves a FurrowAsset patch of churned earth (a Part), turned up to
+	-- FurrowJitter degrees at random, that fades over FurrowLife seconds.
+	AssetFolder = "Zombies",
+	MoundAsset = "BurrowMound",
+	MoundGrowTime = 0.25,
+	MoundBobHeight = 0.25,
+	MoundBobSpeed = 2.5,
+	MoundLean = 10,
+	FurrowAsset = "BurrowFurrow",
+	FurrowSpacing = 2.2,
+	FurrowJitter = 20,
+	FurrowLife = 1.6,
 }
 
 EnemyAttacksConfig.ArmRigs = {
@@ -1468,6 +1487,22 @@ EnemyAttacksConfig.AREA_ATTACKS = {
 -- Seconds a looped or long attack sound (a rumble, the sea) fades out over
 -- once the effect it belongs to is over (JuiceDirector.StopSound).
 EnemyAttacksConfig.SOUND_FADE = 0.4
+
+-- Ground telegraphs draw on the highest ground under them (Common/GroundLift),
+-- so the path down an area's middle, which stands above the grass, never
+-- covers one.
+EnemyAttacksConfig.GROUND_LIFT = {
+	-- Studs between the points sampled across a telegraph's footprint, widened
+	-- so no footprint takes more than MAX_SAMPLES raycasts (an area-wide one
+	-- would otherwise take hundreds in one frame).
+	SAMPLE_SPACING = 4,
+	MAX_SAMPLES = 120,
+	-- Only surfaces at most this many studs above where it was placed count,
+	-- so a wall or prop in the footprint doesn't lift it into the air.
+	MAX_STEP = 1.5,
+	-- How far below where it was placed each sample looks, in studs.
+	PROBE_BELOW = 2,
+}
 
 -- Chunks attacks throw up (EnemyAttacks/Common/Debris).
 EnemyAttacksConfig.Debris = {

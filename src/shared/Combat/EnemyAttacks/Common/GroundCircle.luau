@@ -13,6 +13,8 @@ local Workspace = game:GetService("Workspace")
 
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
+local GroundLift = require(script.Parent.GroundLift)
+
 local DISC_THICKNESS = 0.2
 -- The smallest the fill is drawn, so a zero-size part never shows up.
 local MIN_DIAMETER = 0.05
@@ -23,7 +25,7 @@ local GroundCircle = {}
 GroundCircle.__index = GroundCircle
 
 export type GroundCircle = typeof(setmetatable(
-	{} :: { Ground: Vector3, Radius: number, Progress: number?, Ring: BasePart?, Fill: BasePart? },
+	{} :: { Ground: Vector3, Radius: number, Lift: number, LiftAt: Vector3, Progress: number?, Ring: BasePart?, Fill: BasePart? },
 	GroundCircle
 ))
 
@@ -50,15 +52,23 @@ local function place(part: BasePart, ground: Vector3, diameter: number, lift: nu
 	part.CFrame = CFrame.new(ground + Vector3.new(0, lift, 0)) * CFrame.Angles(0, 0, math.pi / 2)
 end
 
+-- How far above `ground` the highest ground under a circle of `radius` is
+-- (the path), so it's drawn on top of that.
+local function liftOver(ground: Vector3, radius: number): number
+	return GroundLift.Over(GroundLift.Sector(ground, Vector3.zAxis, radius, math.pi * 2), ground.Y)
+end
+
 -- `ground` is the point on the ground at its centre.
 function GroundCircle.new(config, ground: Vector3, radius: number): GroundCircle
 	local self = setmetatable({
 		Ground = ground,
 		Radius = radius,
+		Lift = liftOver(ground, radius),
+		LiftAt = ground,
 		Ring = disc(config, get(config, "TelegraphTransparency")),
 		Fill = disc(config, get(config, "TelegraphFillTransparency")),
 	}, GroundCircle)
-	place(self.Ring :: BasePart, ground, radius * 2, 0.05)
+	place(self.Ring :: BasePart, ground, radius * 2, self.Lift + 0.05)
 	self:SetProgress(0)
 	return self
 end
@@ -66,8 +76,13 @@ end
 -- Moves it to centre on `ground`, for an attack whose reach travels (Spin).
 function GroundCircle.MoveTo(self: GroundCircle, ground: Vector3)
 	self.Ground = ground
+	-- Resampled only once it has moved a fair way, as Spin moves it every frame.
+	if (ground - self.LiftAt).Magnitude > EnemyAttacksConfig.GROUND_LIFT.SAMPLE_SPACING / 2 then
+		self.Lift = liftOver(ground, self.Radius)
+		self.LiftAt = ground
+	end
 	if self.Ring then
-		place(self.Ring, ground, self.Radius * 2, 0.05)
+		place(self.Ring, ground, self.Radius * 2, self.Lift + 0.05)
 	end
 end
 
@@ -75,7 +90,7 @@ end
 function GroundCircle.SetProgress(self: GroundCircle, alpha: number)
 	self.Progress = alpha
 	if self.Fill then
-		place(self.Fill, self.Ground, math.max(self.Radius * 2 * math.clamp(alpha, 0, 1), MIN_DIAMETER), 0.1)
+		place(self.Fill, self.Ground, math.max(self.Radius * 2 * math.clamp(alpha, 0, 1), MIN_DIAMETER), self.Lift + 0.1)
 	end
 end
 
@@ -83,7 +98,7 @@ end
 function GroundCircle.SetRadius(self: GroundCircle, radius: number)
 	self.Radius = math.max(radius, MIN_DIAMETER)
 	if self.Ring then
-		place(self.Ring, self.Ground, self.Radius * 2, 0.05)
+		place(self.Ring, self.Ground, self.Radius * 2, self.Lift + 0.05)
 	end
 	self:SetProgress(self.Progress or 0)
 end

@@ -55,6 +55,22 @@ local Template = {
 	-- it plays once even if the first run is left part way.
 	CutsceneSeen = false,
 
+	-- os.time() last stamped while the player was in game (0 = never), and the
+	-- offline earnings waiting to be claimed. See OfflineEarningsService.
+	LastOnlineAt = 0,
+	PendingOfflineCash = 0,
+	PendingOfflineSeconds = 0,
+	-- Boosted offline claims bought with nothing to boost; each makes the next
+	-- offline claim pay OfflineEarningsConfig.BOOST.MULTIPLIER times.
+	OfflineBoostCredits = 0,
+	-- The shop gift being bought ({ UserId, GiftId }, ShopGiftService), so its
+	-- receipt knows who it's for; {} when none.
+	PendingShopGift = {},
+
+	-- { { Id, Reward } } won but not yet paid - paid as the spin strip lands,
+	-- or on the next join if the player left first (FreeGiftsService).
+	FreeGiftPending = {},
+
 	-- Days claimed in the current 7-day cycle (0..7) and os.time() of the last
 	-- claim (0 = never). Both scalar so they replicate to Player.PlayerData.
 	DailyRewardStreak = 0,

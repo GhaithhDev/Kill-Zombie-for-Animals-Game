@@ -114,6 +114,22 @@ return {
 	ZombieWalk = "rbxassetid://102752811536327",
 	ZombieAttack = "rbxassetid://123339647968676",
 
+	-- The area zombies' special attacks (EnemiesConfig.Specials), built by
+	-- tools/ZombieAnimations.luau for the shared R6 rig (sources in
+	-- ServerStorage.KeyframeSequences.Zombie) and published to the game's
+	-- group. After rebuilding one, re-upload it and update its id.
+	ZombiePounce = "rbxassetid://82887181037259",
+	ZombieLungeWindup = "rbxassetid://103259931084310",
+	ZombieLungeCharge = "rbxassetid://133246217519125",
+	ZombieLungeSnap = "rbxassetid://136747774585211",
+	ZombieGrabReach = "rbxassetid://91082450800331",
+	ZombieGrabHold = "rbxassetid://128764400155593",
+	ZombieGrabRelease = "rbxassetid://117930179554343",
+	ZombieHowl = "rbxassetid://129110220241966",
+	ZombieBurrowDive = "rbxassetid://75741921620973",
+	ZombieBurrowEmerge = "rbxassetid://88869437996867",
+	ZombieDetonate = "rbxassetid://104055561977026",
+
 	-- The Swampjaw's, built by tools/SwampjawAnimations.luau (sources in
 	-- ServerStorage.KeyframeSequences.Swampjaw) and published to the
 	-- game's group. After rebuilding one, re-upload it and update its id.
@@ -191,6 +207,14 @@ return {
 	WardenSpokesStomp = "rbxassetid://87635665636758",
 	WardenTempleSummon = "rbxassetid://96007860084913",
 
+	-- The Cagebreaker's (event boss), built by tools/CagebreakerAnimations.luau
+	-- (sources in ServerStorage.KeyframeSequences.Cagebreaker), published the
+	-- same way. CageSmash: cage at the top at 0.9 s, hits the ground at 1.05 s
+	-- (its "Impact" KeyframeMarker), back to rest at 2.2 s.
+	CagebreakerCageSmash = "rbxassetid://140069473651615",
+	CagebreakerIdle = "rbxassetid://73705722873478", -- 3.6 s loop
+	CagebreakerWalk = "rbxassetid://103726920935824", -- 1.0 s stride, made for WalkAnimationSpeed 2.5
+
 	--Weapons
 	["MiniGunHold"] = "rbxassetid://87988501605008",
 	["MiniGunShoot"] = "rbxassetid://94300658291644",
@@ -248,6 +272,11 @@ return {
 	BatSwing = "rbxassetid://86249763798042", 
 	Slash1 = "rbxassetid://79542385645488",
 	Slash2 = "rbxassetid://87226383517500",
+
+	-- The rider's sitting pose on a mount (MountConfig.SIT_ANIMATION_*), from
+	-- Throw Food for Animals. The R6 one is Roblox's own sit.
+	RiderSitR15 = "rbxassetid://113419599338742",
+	RiderSitR6 = "rbxassetid://178130996",
 	
 	
 }

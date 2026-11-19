@@ -27,9 +27,10 @@ ReviveConfig.PROMPT_MAX_WAIT = 60
 ReviveConfig.HOLD_NEAR = 25
 ReviveConfig.HOLD_TIMEOUT = 5
 -- Seconds between the server's checks of an open offer (and of the revived
--- player's position), and between the popup's countdown updates.
+-- player's position), and between the popup's countdown updates (0 = every
+-- frame, so the hundredths run smoothly).
 ReviveConfig.CHECK_INTERVAL = 0.2
-ReviveConfig.COUNTDOWN_INTERVAL = 0.1
+ReviveConfig.COUNTDOWN_INTERVAL = 0
 -- A Revenge kills the fight's enemies once the revived player counts as
 -- standing in its area again (so they earn the clear), waiting at most this
 -- many seconds for it.
@@ -38,14 +39,24 @@ ReviveConfig.REVENGE_WAIT = 3
 -- lands on the ground instead of in it.
 ReviveConfig.SPAWN_LIFT = 3
 
--- The popup's words. {seconds} is the time left, {price} a product's
--- price in Robux (PRICE_TEXT), {name} the button's name.
-ReviveConfig.SECONDS_TEXT = "[{seconds}s]"
-ReviveConfig.BUTTON_TEXT = "{name} {price}"
-ReviveConfig.PRICE_TEXT = "\u{E002}{price}"
--- In place of the price when a paid one that couldn't be used is waiting
--- (ReviveCredits / RevengeCredits).
-ReviveConfig.FREE_TEXT = "(Free)"
+-- The popup's words. {seconds} is the time left (with SECONDS_DECIMALS
+-- decimals), {price} a product's price in Robux, shown next to the Robux
+-- icon in the button's corner (PriceTag).
+ReviveConfig.SECONDS_TEXT = "{seconds}"
+ReviveConfig.SECONDS_DECIMALS = 2
+ReviveConfig.PRICE_TEXT = "{price}"
+-- In the price tag (without the Robux icon) when a paid one that couldn't be
+-- used is waiting (ReviveCredits / RevengeCredits).
+ReviveConfig.FREE_TEXT = "FREE"
+-- The words on the popup's buttons (NAMES is the plain name, used in toasts).
+ReviveConfig.BUTTON_NAMES = {
+	Revive = "Revive!",
+	Revenge = "Revenge!",
+	GiveUp = "Give Up",
+}
+-- The countdown pops to this size on each beep, then settles back.
+ReviveConfig.TICK_POP_SCALE = 1.18
+ReviveConfig.TICK_POP_TIME = 0.25
 ReviveConfig.NAMES = {
 	Revive = "Revive",
 	Revenge = "Revenge",

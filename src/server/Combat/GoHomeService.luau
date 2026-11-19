@@ -33,6 +33,7 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local AreaPresence = require(ServerScriptService.Server.Combat.AreaPresence)
 local AreaRunService = require(ServerScriptService.Server.Combat.AreaRunService)
 local PartyService = require(ServerScriptService.Server.Party.PartyService)
+local CharacterMover = require(ServerScriptService.Server.World.CharacterMover)
 
 local GO_HOME = AreasConfig.GO_HOME
 local FLAT = Vector3.new(1, 0, 1)
@@ -87,17 +88,9 @@ local function onGoHome(player: Player, areaName: any)
 	end
 	lastRequestAt[player] = now
 
-	-- The safe zone can be thousands of studs away and not streamed in; ask
-	-- for it first so they don't arrive into nothing. It yields, so everything
-	-- is checked again after.
-	local character = player.Character
-	pcall(function()
-		player:RequestStreamAroundAsync(destination.Position)
-	end)
-	if player.Parent ~= Players or player.Character ~= character or not livingRoot(player) then
-		return
-	end
-	(character :: Model):PivotTo(destination)
+	-- The safe zone can be thousands of studs away and not streamed in;
+	-- CharacterMover streams it first and rechecks the character after.
+	CharacterMover.Move(player, destination)
 end
 
 function GoHomeService.Start()

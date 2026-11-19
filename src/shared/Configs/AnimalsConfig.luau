@@ -34,99 +34,99 @@ AnimalsConfig.Pets = {
 	--GreenFields
 	Chicken = { Area = "GreenFields", Rarity = "Common", DropChance = 1, MoneyPerSecond = 10, Image = "rbxassetid://87325198896135" },
 	["Pipi Avocado"] = { Area = "GreenFields", Rarity = "Common", DropChance = 0.8, MoneyPerSecond = 25, Image = "rbxassetid://102577179201630" },
-	["Pipi Kiwi"] = { Area = "GreenFields", Rarity = "Common", DropChance = 0.6, MoneyPerSecond = 50, Image = "rbxassetid://103228762850539" },
+	["Pipi Kiwi"] = { Area = "GreenFields", Rarity = "Common", DropChance = 0.6, MoneyPerSecond = 50, NormalScale = 0.7, Image = "rbxassetid://103228762850539" },
 	CapyBara = { Area = "GreenFields", Rarity = "UnCommon", DropChance = 0.5, MoneyPerSecond = 75, Image = "rbxassetid://88006449559002" },
-	Raccoon = { Area = "GreenFields", Rarity = "UnCommon", DropChance = 0.4, MoneyPerSecond = 100, Image = "rbxassetid://119216709665047" },
+	Raccoon = { Area = "GreenFields", Rarity = "UnCommon", DropChance = 0.4, MoneyPerSecond = 100, NormalScale = 0.97, Image = "rbxassetid://119216709665047" },
 	Wolf = { Area = "GreenFields", Rarity = "Rare", DropChance = 0.2, MoneyPerSecond = 150, Image = "rbxassetid://84573741346069" },
 
 	--WetLands
-	Goose = { Area = "WetLands", Rarity = "Rare", DropChance = 1, MoneyPerSecond = 75, Image = "rbxassetid://81538692660376" },
-	["Bombardino Crocodilo"] = { Area = "WetLands", Rarity = "Rare", DropChance = 0.8, MoneyPerSecond = 100, Image = "rbxassetid://115836725179101" },
-	["Bombombini Gusini"] = { Area = "WetLands", Rarity = "Rare", DropChance = 0.6, MoneyPerSecond = 130, Image = "rbxassetid://105070264203710" },
-	["Ruota Rana"] = { Area = "WetLands", Rarity = "Epic", DropChance = 0.5, MoneyPerSecond = 160, Image = "rbxassetid://112804643962007" },
-	Turtle = { Area = "WetLands", Rarity = "Epic", DropChance = 0.4, MoneyPerSecond = 200, Image = "rbxassetid://77896801689258" },
+	Goose = { Area = "WetLands", Rarity = "Rare", DropChance = 1, MoneyPerSecond = 75, NormalScale = 0.69, Image = "rbxassetid://81538692660376" },
+	["Bombardino Crocodilo"] = { Area = "WetLands", Rarity = "Rare", DropChance = 0.8, MoneyPerSecond = 100, NormalScale = 0.56, Image = "rbxassetid://115836725179101" },
+	["Bombombini Gusini"] = { Area = "WetLands", Rarity = "Rare", DropChance = 0.6, MoneyPerSecond = 130, NormalScale = 0.49, Image = "rbxassetid://105070264203710" },
+	["Ruota Rana"] = { Area = "WetLands", Rarity = "Epic", DropChance = 0.5, MoneyPerSecond = 160, NormalScale = 0.67, Image = "rbxassetid://112804643962007" },
+	Turtle = { Area = "WetLands", Rarity = "Epic", DropChance = 0.4, MoneyPerSecond = 200, NormalScale = 0.77, Image = "rbxassetid://77896801689258" },
 	Frog = { Area = "WetLands", Rarity = "Legendary", DropChance = 0.2, MoneyPerSecond = 300, Image = "rbxassetid://102958959746423" },
 
 	--SandLands
-	Camel = { Area = "SandLands", Rarity = "Epic", DropChance = 1, MoneyPerSecond = 200, Image = "rbxassetid://127213290198795" },
-	Elephant = { Area = "SandLands", Rarity = "Legendary", DropChance = 0.8, MoneyPerSecond = 300, Image = "rbxassetid://91926676744621" },
-	["Fragilo Camilo"] = { Area = "SandLands", Rarity = "Legendary", DropChance = 0.6, MoneyPerSecond = 400, Image = "rbxassetid://128948529659427" },
-	Spider = { Area = "SandLands", Rarity = "Mythic", DropChance = 0.5, MoneyPerSecond = 500, Image = "rbxassetid://111495451652785" },
-	["Lirili Larila"] = { Area = "SandLands", Rarity = "Mythic", DropChance = 0.4, MoneyPerSecond = 600, Image = "rbxassetid://94784182967894" },
-	Scorpion = { Area = "SandLands", Rarity = "Cosmic", DropChance = 0.2, MoneyPerSecond = 1_000, Image = "rbxassetid://117538563028814" },
+	Camel = { Area = "SandLands", Rarity = "Epic", DropChance = 1, MoneyPerSecond = 200, NormalScale = 0.44, Image = "rbxassetid://127213290198795" },
+	Elephant = { Area = "SandLands", Rarity = "Legendary", DropChance = 0.8, MoneyPerSecond = 300, NormalScale = 0.36, Image = "rbxassetid://91926676744621" },
+	["Fragilo Camilo"] = { Area = "SandLands", Rarity = "Legendary", DropChance = 0.6, MoneyPerSecond = 400, NormalScale = 0.63, Image = "rbxassetid://128948529659427" },
+	Spider = { Area = "SandLands", Rarity = "Mythic", DropChance = 0.5, MoneyPerSecond = 500, NormalScale = 0.49, Image = "rbxassetid://111495451652785" },
+	["Lirili Larila"] = { Area = "SandLands", Rarity = "Mythic", DropChance = 0.4, MoneyPerSecond = 600, NormalScale = 0.49, Image = "rbxassetid://94784182967894" },
+	Scorpion = { Area = "SandLands", Rarity = "Cosmic", DropChance = 0.2, MoneyPerSecond = 1_000, NormalScale = 0.41, Image = "rbxassetid://117538563028814" },
 
 	--WildWoods
-	Tiger = { Area = "WildWoods", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 20_000, Image = "rbxassetid://111085165570615" },
-	["Orangutini Ananasini"] = { Area = "WildWoods", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 1250, Image = "rbxassetid://109207281389294" },
-	["Udin Din Din Dun"] = { Area = "WildWoods", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 1500, Image = "rbxassetid://93280175698088" },
-	["Pandaccini Bananini"] = { Area = "WildWoods", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 2000, Image = "rbxassetid://85092789495495" },
-	["Chimpanzini Bananini"] = { Area = "WildWoods", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 2500, Image = "rbxassetid://76826047905691" },
-	["Big Foot"] = { Area = "WildWoods", Rarity = "Cosmic", DropChance = 0.3, MoneyPerSecond = 3000, Image = "rbxassetid://129733658519141" },
+	Tiger = { Area = "WildWoods", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 20_000, NormalScale = 0.35, Image = "rbxassetid://111085165570615" },
+	["Orangutini Ananasini"] = { Area = "WildWoods", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 1250, NormalScale = 0.54, Image = "rbxassetid://109207281389294" },
+	["Udin Din Din Dun"] = { Area = "WildWoods", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 1500, NormalScale = 0.47, Image = "rbxassetid://93280175698088" },
+	["Pandaccini Bananini"] = { Area = "WildWoods", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 2000, NormalScale = 0.72, Image = "rbxassetid://85092789495495" },
+	["Chimpanzini Bananini"] = { Area = "WildWoods", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 2500, NormalScale = 0.5, Image = "rbxassetid://76826047905691" },
+	["Big Foot"] = { Area = "WildWoods", Rarity = "Cosmic", DropChance = 0.3, MoneyPerSecond = 3000, NormalScale = 0.23, Image = "rbxassetid://129733658519141" },
 
 	--FrozenLands
-	Yeti = { Area = "FrozenLands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 35_000, Image = "rbxassetid://75449331235760" },
-	["Frozen Tiger"] = { Area = "FrozenLands", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 5000, Image = "rbxassetid://70894284061600" },
-	["Polar Bear"] = { Area = "FrozenLands", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 6000, Image = "rbxassetid://124354704471847" },
-	Penguin = { Area = "FrozenLands", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 7000, Image = "rbxassetid://86774216290309" },
-	["Frozen Scorpion"] = { Area = "FrozenLands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 7500, Image = "rbxassetid://124159064004322" },
-	Mammoth = { Area = "FrozenLands", Rarity = "Cosmic", DropChance = 0.3, MoneyPerSecond = 8000, NormalScale = 0.75, Image = "rbxassetid://100738251651463" },
+	Yeti = { Area = "FrozenLands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 35_000, NormalScale = 0.23, Image = "rbxassetid://75449331235760" },
+	["Frozen Tiger"] = { Area = "FrozenLands", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 5000, NormalScale = 0.35, Image = "rbxassetid://70894284061600" },
+	["Polar Bear"] = { Area = "FrozenLands", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 6000, NormalScale = 0.42, Image = "rbxassetid://124354704471847" },
+	Penguin = { Area = "FrozenLands", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 7000, NormalScale = 0.81, Image = "rbxassetid://86774216290309" },
+	["Frozen Scorpion"] = { Area = "FrozenLands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 7500, NormalScale = 0.41, Image = "rbxassetid://124159064004322" },
+	Mammoth = { Area = "FrozenLands", Rarity = "Cosmic", DropChance = 0.3, MoneyPerSecond = 8000, NormalScale = 0.25, Image = "rbxassetid://100738251651463" },
 
 	--LavaLands
 	["Lava Frog"] = { Area = "LavaLands", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 12_000, Image = "rbxassetid://106082372447894" },
-	["Lava Tiger"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.8, MoneyPerSecond = 14_000, Image = "rbxassetid://121834196012808" },
-	["Lava Spider"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.6, MoneyPerSecond = 17_000, Image = "rbxassetid://73327777476447" },
-	["Lava Scorpion"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 21_000, Image = "rbxassetid://98685978669592" },
-	["Lava Mammoth"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.3, MoneyPerSecond = 25_000, NormalScale = 0.75, Image = "rbxassetid://101969369048339" },
-	["Lava Turtle"] = { Area = "LavaLands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 50_000, Image = "rbxassetid://72397733862272" },
+	["Lava Tiger"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.8, MoneyPerSecond = 14_000, NormalScale = 0.35, Image = "rbxassetid://121834196012808" },
+	["Lava Spider"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.6, MoneyPerSecond = 17_000, NormalScale = 0.49, Image = "rbxassetid://73327777476447" },
+	["Lava Scorpion"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 21_000, NormalScale = 0.41, Image = "rbxassetid://98685978669592" },
+	["Lava Mammoth"] = { Area = "LavaLands", Rarity = "Cosmic", DropChance = 0.3, MoneyPerSecond = 25_000, NormalScale = 0.25, Image = "rbxassetid://101969369048339" },
+	["Lava Turtle"] = { Area = "LavaLands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 50_000, NormalScale = 0.38, Image = "rbxassetid://72397733862272" },
 
 	--OceanDepths
 	PufferFish = { Area = "OceanDepths", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 32_000, Image = "rbxassetid://94909889668550" },
-	["Trippi Troppie"] = { Area = "OceanDepths", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 37_000, Image = "rbxassetid://124864347129779" },
-	["Bananita Dolphinita"] = { Area = "OceanDepths", Rarity = "Cosmic", DropChance = 0.6, MoneyPerSecond = 44_000, Image = "rbxassetid://70399528718018" },
-	["Tralalero Tralala"] = { Area = "OceanDepths", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 55_000, Image = "rbxassetid://87027622531974" },
-	MantaRay = { Area = "OceanDepths", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 66_000, Image = "rbxassetid://140390660535394" },
-	Kraken = { Area = "OceanDepths", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 250_000, NormalScale = 0.5, Image = "rbxassetid://136255739772405" },
+	["Trippi Troppie"] = { Area = "OceanDepths", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 37_000, NormalScale = 0.86, Image = "rbxassetid://124864347129779" },
+	["Bananita Dolphinita"] = { Area = "OceanDepths", Rarity = "Cosmic", DropChance = 0.6, MoneyPerSecond = 44_000, NormalScale = 0.69, Image = "rbxassetid://70399528718018" },
+	["Tralalero Tralala"] = { Area = "OceanDepths", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 55_000, NormalScale = 0.56, Image = "rbxassetid://87027622531974" },
+	MantaRay = { Area = "OceanDepths", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 66_000, NormalScale = 0.3, Image = "rbxassetid://140390660535394" },
+	Kraken = { Area = "OceanDepths", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 250_000, NormalScale = 0.16, Image = "rbxassetid://136255739772405" },
 
 	--AncientLands
-	Dodo = { Area = "AncientLands", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 82_000, Image = "rbxassetid://105047309248728" },
-	["Nuclearo Dinossauro"] = { Area = "AncientLands", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 96_000, Image = "rbxassetid://130055527627897" },
-	Pterodactyl = { Area = "AncientLands", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 115_000, Image = "rbxassetid://73296123570424" },
-	Stegosaurus = { Area = "AncientLands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 140_000, NormalScale = 0.5, Image = "rbxassetid://87355976277581" },
-	Triceratops = { Area = "AncientLands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 170_000, NormalScale = 0.55, Image = "rbxassetid://111380180638501" },
-	["T-Rex"] = { Area = "AncientLands", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 340_000, NormalScale = 0.3, Image = "rbxassetid://71112767985698" },
+	Dodo = { Area = "AncientLands", Rarity = "Mythic", DropChance = 1, MoneyPerSecond = 82_000, NormalScale = 0.91, Image = "rbxassetid://105047309248728" },
+	["Nuclearo Dinossauro"] = { Area = "AncientLands", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 96_000, NormalScale = 0.46, Image = "rbxassetid://130055527627897" },
+	Pterodactyl = { Area = "AncientLands", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 115_000, NormalScale = 0.28, Image = "rbxassetid://73296123570424" },
+	Stegosaurus = { Area = "AncientLands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 140_000, NormalScale = 0.17, Image = "rbxassetid://87355976277581" },
+	Triceratops = { Area = "AncientLands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 170_000, NormalScale = 0.19, Image = "rbxassetid://111380180638501" },
+	["T-Rex"] = { Area = "AncientLands", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 340_000, NormalScale = 0.1, Image = "rbxassetid://71112767985698" },
 
 	-- The last four areas, from Climb for Animals Eggs (same incomes and rarities).
 	--CosmicLands
-	["Meteor Axolotl"] = { Area = "CosmicLands", Rarity = "Legendary", DropChance = 1, MoneyPerSecond = 90_000, Image = "rbxassetid://140041638644777" },
-	["Nebula Owl"] = { Area = "CosmicLands", Rarity = "Legendary", DropChance = 0.8, MoneyPerSecond = 100_000, Image = "rbxassetid://128461489432493" },
-	["Moon Rabbit"] = { Area = "CosmicLands", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 125_000, Image = "rbxassetid://115368308299747" },
-	["Comet Fox"] = { Area = "CosmicLands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 140_000, Image = "rbxassetid://118400337805841" },
-	["Star Whale"] = { Area = "CosmicLands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 200_000, NormalScale = 0.65, Image = "rbxassetid://83086868901510" },
-	["Saturn Turtle"] = { Area = "CosmicLands", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 500_000, NormalScale = 0.7, Image = "rbxassetid://84930764486411" },
+	["Meteor Axolotl"] = { Area = "CosmicLands", Rarity = "Legendary", DropChance = 1, MoneyPerSecond = 90_000, NormalScale = 0.91, Image = "rbxassetid://140041638644777" },
+	["Nebula Owl"] = { Area = "CosmicLands", Rarity = "Legendary", DropChance = 0.8, MoneyPerSecond = 100_000, NormalScale = 0.74, Image = "rbxassetid://128461489432493" },
+	["Moon Rabbit"] = { Area = "CosmicLands", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 125_000, NormalScale = 0.77, Image = "rbxassetid://115368308299747" },
+	["Comet Fox"] = { Area = "CosmicLands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 140_000, NormalScale = 0.5, Image = "rbxassetid://118400337805841" },
+	["Star Whale"] = { Area = "CosmicLands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 200_000, NormalScale = 0.22, Image = "rbxassetid://83086868901510" },
+	["Saturn Turtle"] = { Area = "CosmicLands", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 500_000, NormalScale = 0.24, Image = "rbxassetid://84930764486411" },
 
 	--CherryBlossom
 	["Spring Hedgehog"] = { Area = "CherryBlossom", Rarity = "Legendary", DropChance = 1, MoneyPerSecond = 100_000, Image = "rbxassetid://123148493207758" },
-	["Cherry Crane"] = { Area = "CherryBlossom", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 120_000, Image = "rbxassetid://101916969110476" },
-	["Petal Moth"] = { Area = "CherryBlossom", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 150_000, Image = "rbxassetid://73430533822014" },
-	["Sakura Red Panda"] = { Area = "CherryBlossom", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 180_000, Image = "rbxassetid://120648945350756" },
-	["Blossom Deer"] = { Area = "CherryBlossom", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 250_000, Image = "rbxassetid://83337106169312" },
-	["Sakura Kitsune"] = { Area = "CherryBlossom", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 500_000, NormalScale = 0.8, Image = "rbxassetid://113080701977815" },
+	["Cherry Crane"] = { Area = "CherryBlossom", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 120_000, NormalScale = 0.63, Image = "rbxassetid://101916969110476" },
+	["Petal Moth"] = { Area = "CherryBlossom", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 150_000, NormalScale = 0.63, Image = "rbxassetid://73430533822014" },
+	["Sakura Red Panda"] = { Area = "CherryBlossom", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 180_000, NormalScale = 0.72, Image = "rbxassetid://120648945350756" },
+	["Blossom Deer"] = { Area = "CherryBlossom", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 250_000, NormalScale = 0.56, Image = "rbxassetid://83337106169312" },
+	["Sakura Kitsune"] = { Area = "CherryBlossom", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 500_000, NormalScale = 0.27, Image = "rbxassetid://113080701977815" },
 
 	--Enchanted Mushroom Forest
-	["Mushroom Snail"] = { Area = "Enchanted Mushroom Forest", Rarity = "Legendary", DropChance = 1, MoneyPerSecond = 120_000, Image = "rbxassetid://123740458433481" },
+	["Mushroom Snail"] = { Area = "Enchanted Mushroom Forest", Rarity = "Legendary", DropChance = 1, MoneyPerSecond = 120_000, NormalScale = 0.72, Image = "rbxassetid://123740458433481" },
 	["GlowCap Frog"] = { Area = "Enchanted Mushroom Forest", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 150_000, Image = "rbxassetid://112866431497000" },
-	["Spore Beetle"] = { Area = "Enchanted Mushroom Forest", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 180_000, Image = "rbxassetid://102295379222779" },
-	["Bluecap Salamander"] = { Area = "Enchanted Mushroom Forest", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 220_000, Image = "rbxassetid://92661329626114" },
-	["Mushroom Bat"] = { Area = "Enchanted Mushroom Forest", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 300_000, Image = "rbxassetid://106927704766690" },
-	["Mushroom Golem"] = { Area = "Enchanted Mushroom Forest", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 600_000, NormalScale = 0.75, Image = "rbxassetid://115834256925878" },
+	["Spore Beetle"] = { Area = "Enchanted Mushroom Forest", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 180_000, NormalScale = 0.56, Image = "rbxassetid://102295379222779" },
+	["Bluecap Salamander"] = { Area = "Enchanted Mushroom Forest", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 220_000, NormalScale = 0.51, Image = "rbxassetid://92661329626114" },
+	["Mushroom Bat"] = { Area = "Enchanted Mushroom Forest", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 300_000, NormalScale = 0.89, Image = "rbxassetid://106927704766690" },
+	["Mushroom Golem"] = { Area = "Enchanted Mushroom Forest", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 600_000, NormalScale = 0.18, Image = "rbxassetid://115834256925878" },
 
 	--Stormpeak Highlands
-	["Storm Eagle"] = { Area = "Stormpeak Highlands", Rarity = "Legendary", DropChance = 1, MoneyPerSecond = 150_000, Image = "rbxassetid://78946495152929" },
-	["Thunder Deer"] = { Area = "Stormpeak Highlands", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 185_000, Image = "rbxassetid://134314426695534" },
-	["Lightning Lizard"] = { Area = "Stormpeak Highlands", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 220_000, Image = "rbxassetid://84594785891966" },
-	["Thunder Bear"] = { Area = "Stormpeak Highlands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 270_000, Image = "rbxassetid://118803615806822" },
-	["Cloud Lynx"] = { Area = "Stormpeak Highlands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 380_000, Image = "rbxassetid://91138023737514" },
-	["Storm Griffin"] = { Area = "Stormpeak Highlands", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 750_000, NormalScale = 0.65, Image = "rbxassetid://136588677789766" },
+	["Storm Eagle"] = { Area = "Stormpeak Highlands", Rarity = "Legendary", DropChance = 1, MoneyPerSecond = 150_000, NormalScale = 0.41, Image = "rbxassetid://78946495152929" },
+	["Thunder Deer"] = { Area = "Stormpeak Highlands", Rarity = "Mythic", DropChance = 0.8, MoneyPerSecond = 185_000, NormalScale = 0.6, Image = "rbxassetid://134314426695534" },
+	["Lightning Lizard"] = { Area = "Stormpeak Highlands", Rarity = "Mythic", DropChance = 0.6, MoneyPerSecond = 220_000, NormalScale = 0.51, Image = "rbxassetid://84594785891966" },
+	["Thunder Bear"] = { Area = "Stormpeak Highlands", Rarity = "Cosmic", DropChance = 0.4, MoneyPerSecond = 270_000, NormalScale = 0.46, Image = "rbxassetid://118803615806822" },
+	["Cloud Lynx"] = { Area = "Stormpeak Highlands", Rarity = "Secret", DropChance = 0.05, MoneyPerSecond = 380_000, NormalScale = 0.66, Image = "rbxassetid://91138023737514" },
+	["Storm Griffin"] = { Area = "Stormpeak Highlands", Rarity = "Eternal", DropChance = ETERNAL_DROP_CHANCE, MoneyPerSecond = 750_000, NormalScale = 0.21, Image = "rbxassetid://136588677789766" },
 } :: { [string]: Pet }
 
 -- Every animal is one of these sizes. Scale multiplies the animal's Normal
@@ -179,6 +179,13 @@ end
 function AnimalsConfig.GetDisplayName(animalName: string, size: string?): string
 	local entry = size and AnimalsConfig.SIZES[size]
 	return if entry and entry.Prefix ~= "" then `{entry.Prefix} {animalName}` else animalName
+end
+
+-- The size after `size` in SIZE_ORDER (what fusing three of it makes), or
+-- nil for the biggest.
+function AnimalsConfig.NextSize(size: string): string?
+	local index = table.find(AnimalsConfig.SIZE_ORDER, size)
+	return if index then AnimalsConfig.SIZE_ORDER[index + 1] else nil
 end
 
 function AnimalsConfig.RollSize(): string

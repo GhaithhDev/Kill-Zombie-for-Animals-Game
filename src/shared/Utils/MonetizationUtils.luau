@@ -1,7 +1,7 @@
-local MarketplaceService = game:GetService("MarketplaceService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local MonetizationConfig = require(ReplicatedStorage.Shared.Configs.MonetizationConfig)
+local ProductPrice = require(ReplicatedStorage.Shared.Packages.ProductPrice)
 
 local MonetizationUtils = {}
 
@@ -35,13 +35,9 @@ function MonetizationUtils.GetNameFromId(id: number): string?
 	return nil
 end
 
+-- Cached for the session (ProductPrice).
 function MonetizationUtils.GetProductPriceInRobux(productId: number) : number | nil
-	local ok, info = pcall(function()
-		return MarketplaceService:GetProductInfo(productId, Enum.InfoType.Product)
-	end)
-	if ok and info and info.PriceInRobux then
-		return info.PriceInRobux
-	end
+	return ProductPrice.Get(productId)
 end
 
 return MonetizationUtils

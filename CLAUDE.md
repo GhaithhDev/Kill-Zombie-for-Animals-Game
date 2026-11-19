@@ -227,7 +227,9 @@ the shop and the admin panel.
     (a uniform `ScaleTo` from its feet), then wobbles back on a spring
     (`EncounterConfig.JUICE.HIT_REACTION`), sized by the hit's share of its health.
   - **Every kill:** orbs burst out and fly to the killer, chiming with a rising pitch for the local
-    player (`Juice/KillOrbs`, `JUICE.ORBS`). `DeathPop`'s `FlingChance` (Greatsword, Shotgun)
+    player (`Juice/KillOrbs`, `JUICE.ORBS`). The flight is `Juice/Homing` (burst, hang, then
+    home in faster and faster, following the target), which the cage reveal's animal flies on
+    too. `DeathPop`'s `FlingChance` (Greatsword, Shotgun)
     flings a copy of the corpse instead, tumbling, and sinks it where it lands (`JUICE.FLING`;
     bosses always pop).
   - **The clearing kill** (`EncounterContext.FinalKill`, predicted): `ClearCelebrationController`
@@ -565,6 +567,10 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
   - Server: `Melee` (nearest member within `Range` of the edge, still in `Range` at the hit).
   - Client:
     - `WindupGlow`: red glow through the wind-up, the glow layer of the model's `Tint`.
+    - `GroundLift`: every ground telegraph (`GroundCircle`, `GroundSector`, `GroundStrip`,
+      Flood's glow) and every reward cage samples its footprint and draws on the highest
+      ground under it (at most `EnemyAttacksConfig.GROUND_LIFT.MAX_STEP` up), so the path down
+      an area's middle, 0.6 studs above the grass, never covers one. New telegraphs use it.
     - `GroundCircle` and `GroundSector`: ground telegraphs, a circle and a cone, each with a fill
       that grows by server time.
     - `Impact`: a landing burst, plus shake and sound scaled by distance.
@@ -835,8 +841,16 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
       (`BoostUntil`/`BoostScale` on each server enemy, `SpeedMultiplier` read by `EnemyBrain`),
       a red aura on each (`BossAttacks.Zombies.HowlAura`, a ParticleEmitter). Hurts nobody.
     - `Burrow` (`Invulnerable`): sinks, tunnels toward its member at `TunnelSpeed` with the
-      model hidden and dirt churning, locks its spot `LockTime` before `Windup` (a `Step`
-      update) and bursts up there, a circle hazard.
+      model hidden, locks its spot `LockTime` before `Windup` (a `Step` update) and bursts up
+      there, a circle hazard. While it swims a mound of earth (`BossAttacks.Zombies.BurrowMound`,
+      a Model, Studio) bobs along over it, leaving `BurrowFurrow` patches that fade
+      (`Kinds.Burrow`: `Mound*`, `Furrow*`).
+    - **Their animations** (`tools/ZombieAnimations.luau`, one set for the shared R6 rig, sources
+      in `ServerStorage.KeyframeSequences.Zombie`, published to the group): Pounce
+      (`JumpAnimation`), LineLunge (Charge's three), Grab (`ReachAnimation`, `HoldAnimation`
+      looped, `ReleaseAnimation`), Howl (`HowlAnimation`), Burrow (`DiveAnimation`,
+      `EmergeAnimation`) and Detonate (`SwellAnimation`). Each kind keeps its code pose for
+      when the animation isn't set or didn't load. Timed to the attacks' config.
     - Exploders (`exploder` in `EnemiesConfig`, one per biome, `Assets.Enemies.<Zombie>Exploder`:
       the biome's zombie with a glowing Neon `Belly`, made in Studio): `Detonate` (`KillsSelf`)
       plants it, swells it and blinks it faster and faster over a circle of its blast; at `Windup`
@@ -984,9 +998,8 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
   `RevengeCredits` in the profile) and offered free next time. While the revived character passes through the hub
   it's held away from home (`AreaRunService.HoldAway`) until the server sees it back near where it
   fell (`HOLD_NEAR`, `HOLD_TIMEOUT`), so the run doesn't reset under it. The
-  products are `MonetizationConfig.DevProducts.Revive`/`Revenge`, still 0: create them on the
-  Creator Dashboard (or grant the MCP `developer-product:write` scope). In Studio a product at 0
-  is free, so the flow can be tested.
+  products are `MonetizationConfig.DevProducts.Revive`/`Revenge` (a product set to 0 is free in
+  Studio, for testing the flow).
 - **Enemy animations (`EnemyAnimations`):** `IdleAnimation` and `WalkAnimation` (AnimationsConfig
   keys) play on the client: walk while the enemy moves forward faster than
   `JUICE.WALK_ANIMATION_MIN_SPEED`, idle otherwise. Being shoved doesn't count as walking. Attack
@@ -1088,7 +1101,14 @@ the base upgrade itself, or the Aura & Trail panel. Not after joining, and not a
   of the player. Each cage's
   `OpenPrompt` (on `Assets.Cage.Bottom.PromptPoint`, authored in Studio) opens it: the others
   shrink away, the picked one builds up to the reveal, pops up bigger and its parts burst on arcs,
-  the animal glows its rarity's color, spins and flies into the player, then a toast.
+  the animal glows its rarity's color, spins, then pops up and homes into the player like the
+  kill orbs (`Juice/Homing`, `OPEN.FLIGHT`), shrinking as it closes in and following them if
+  they move, then a toast.
+- **Three Huge cages fit any area:** the row of `CAGE_COUNT` cages must fit
+  `CagesConfig.ROW_MAX_WIDTH` (74 studs: the narrowest stage box, 80, less 3 each side), so every
+  animal's `NormalScale` (AnimalsConfig) keeps its Huge cage at most 22 studs
+  (`CageScaleFor`, `RowWidth`). In Studio, CagesController warns about any animal that doesn't
+  fit, with the NormalScale that would.
 - **The reveal (`CagesConfig.REVEAL`, by rarity):** the rarer the animal, the longer the build-up
   (`BuildUp` seconds; Common has none). The cage glows its rarity's color (its `Tint`) and shakes
   harder to a quickening, rising beat; from Epic the camera pushes in, from Legendary a beam of
@@ -1110,8 +1130,111 @@ the base upgrade itself, or the Aura & Trail panel. Not after joining, and not a
 - Reward types (`DailyRewardsConfig`): `Cash`, `CashMinutes`, `MoneyBoost`, `Pet` (optional
   `Size`), `AreaPet` (rolled from the best area, `RareOdds` boosts its rarest animals). Shared by
   daily, playtime and leave rewards.
-- The Index pays Cash only. The group reward pays Cash. `EventsConfig.Events` is empty (the
-  framework stays for future events).
+- The Index pays Cash only. The group reward pays Cash. `EventsConfig.Events` holds Golden Hour
+  (see Quality of life).
+
+### Quality of life (ported from Throw Food for Animals, 2026-11-19)
+
+Each came from Throw Food's newer copy of the shared template and was adapted to this game.
+
+- **Income multipliers:** `AnimalsService.GetAnimalMoneyPerSecond` multiplies by Money2x, the
+  timed x2 (`MoneyBoostService`), `FriendBoostService` (each friend in the server adds
+  `FriendBoostConfig.PercentPerFriend`%, shown on `HUD.FriendBoost` with an Invite button),
+  `GoldenHourEvent` and `ServerBoostService`. The last four are "transient":
+  `CurrencyService.TransientMultiplier` divides them back out of the base income that sizes
+  rewards and packs. Income is summed by each animal's `Size` (it once read a nonexistent
+  `Scale`, so sizes paid nothing extra). A ridden base animal earns nothing.
+- **Server Boost** (`ServerBoostService`, `ServerBoostConfig`, the Shop's `ServerBoost` tile):
+  anyone buys the next tier (x2..x10) for the whole server for `DURATION`; synced through
+  Workspace attributes, shown in `HUD.ActiveEvents`. Its five products in
+  `MonetizationConfig.DevProducts.ServerBoost` (a tier set to 0 is free in Studio and refused
+  live).
+- **Golden Hour** (`GoldenHourEvent`, `GoldenHourEventController`, `GoldenHourEventConfig`): an
+  `EventsService` event (natural rotation every `SECONDS_BETWEEN_NATURAL_EVENTS`, or the admin
+  panel's Events tab) doubling income under `Assets.EventSkies.GoldenHour`, with a gold flash and
+  coins falling through the air (`Camera/CameraIconRain`, template `Assets.VFX.CameraIconRainIcon`).
+- **Claim showcase** (`shared/Modules/ClaimShowcase`, `ClaimShowcaseController`,
+  `StarterGui.ClaimShowcase.Row`, card templates `Assets.ClaimShowcase.Cash/Animal`): a card pops
+  over the hotbar for every one-off Cash payout (`CurrencyService.Add`) and every animal gained
+  (`InventoryService.GrantAnimal`, `GiveSavedAnimalTool`, a received gift), named with its size.
+  A cage the player opened passes `quiet` to `GrantAnimal`: its reveal already showed the animal.
+- **Number badges** (`UI/NoticeCount`, template `Assets.NoticeCount`): `NoticeCount.Set(notice,
+  count)` turns a tile's "!" into a count (Index rewards, playtime rewards, free gift spins).
+- **Offline earnings** (`OfflineEarningsService`, `OfflineEarningsController`,
+  `OfflineMoneyHUDController`, `OfflineEarningsConfig`): base income paid for the time away (at
+  most `MAX_OFFLINE_SECONDS`, measured from `LastOnlineAt`, stamped every `HEARTBEAT_SECONDS` and
+  in the last save through `DataManager.OnBeforeRelease`), held in `PendingOfflineCash` until `Main.Frames.OfflineEarnings` is
+  closed; it waits for the intro and the tutorial. `HUD.OfflineMoney` shows a day's worth while
+  standing in your base (`PlotController.InBaseChanged`). The popup's `BoostButton` (x5 CLAIM,
+  `OfflineEarningsConfig.BOOST`) is the developer product
+  `MonetizationConfig.DevProducts.OfflineEarningsBoost`: its receipt pays the waiting cash x5;
+  bought after the popup already paid it plainly, it tops that up; with nothing to boost, it saves
+  `OfflineBoostCredits` and boosts the next claim. Free in Studio while the product is 0; hidden
+  in a live game until it exists.
+- **Feedback mailbox** (`FeedbackService`, `FeedbackController`, `FeedbackConfig`): the mailbox in
+  the hub (`Workspace.Functional.FeedbackMailbox`, Persistent, Studio; its
+  `PromptPoint.FeedbackPrompt` says "Submit Feedback!") opens `Main.Frames.Feedback` (a clone of
+  the Settings shell: `Body.Box`, `Body.Counter`, `Body.Send`). Each message is saved as its own
+  key (`<unix time>_<UserId>`, with the player's best area and the place version) in the
+  `PlayerFeedback_v1` DataStore, read from Creator Hub > Data Stores. Limits: `MIN_LENGTH`,
+  `MAX_LENGTH`, `COOLDOWN`, `MAX_PER_SESSION`.
+- **Shop gifting** (`ShopGiftService`, `ShopGiftMailbox`, `ShopGiftController`, `ShopGiftConfig`):
+  every Robux shop item (Money2x and the five cash packs) has a purple `Gift` button on its tile
+  that opens `Main.Frames.GiftShop`, a list of everyone else in the server (`List.PlayerTemplate`
+  with `Avatar`, `PlayerName`, `Send`). Each gift is its own developer product
+  (`MonetizationConfig.DevProducts.Gifts[giftId]`, priced like the item); the recipient rides on
+  the buyer's profile (`PendingShopGift`) to the receipt. A pass goes to someone who doesn't own
+  it (or back to the buyer if they got it meanwhile); a cash pack pays at the recipient's own
+  income. A recipient who left first gets it on their next join (the `ShopGiftMailbox_v1`
+  DataStore, plus a MessagingService ping to whatever server they're in). Ported from the
+  Keyboard Escape template's gifting. Products at 0 are free in Studio and their buttons are
+  hidden in a live game. A new giftable item: a `ShopGiftConfig.Items` entry, its product and a
+  `Gift` button on its tile.
+- **Favourite prompt** (`FavoritePromptController`): once a session, on finishing the guided
+  first run or `SessionMinutes` in, never over a panel, a held camera or a fight.
+- **Free gifts** (`FreeGiftsService`, `FreeGiftsController`, `FreeGiftsConfig`): three tiers of
+  free spins every 5/15/60 minutes of session time, from the purple `HUD.LeftIcons.Spin` tile
+  (countdown and ready count). The server picks the prize (x2 boosts, `CashMinutes`, an area
+  animal whose size is rolled at the spin) and saves it in `FreeGiftPending` until the strip
+  (`Main.Frames.GiftSpin`) lands.
+- **Fuse** (`FuseService`, `FuseController`, `FuseRevealController`, `FuseConfig`): at the fuse
+  machine in the hub (`Workspace.Map.Hub.FuseStation`, zone `Workspace.Functional.OpenFrames.Fuse`),
+  three backpack animals of the same species and size become one of the next size
+  (`AnimalsConfig.NextSize`: Small, Normal, Big, Huge; Huge can't fuse). Saved at once
+  (`InventoryService.GrantAnimalAfter`), the Tool handed over as the reveal ends: the animals
+  orbit into a flash, the result spins under `Assets.BillBoards.FuseResult` as its size flickers
+  and lands, framed by black bars.
+- **Mounts** (`MountService`, `MountController`, `MountSeatController`, `MountConfig`): R or
+  `HUD.RideButton` rides the animal in hand, a Ride prompt on your base animals, or each
+  EquipAnimals card's Ride button. The animal (at its size) is welded under the rider, seated on
+  its `MountPoint` attachment (every template has one). Stepping into a fight or the world boss
+  arena (`MountConfig.BLOCKING_ATTRIBUTES`) takes the player off.
+- **Placement preview** (`PlacementPreviewController`): with an animal in hand and the mouse over
+  your base, a see-through copy shows where it would land, green or red (base full: the
+  `BaseAnimalCount` Player attribute `AnimalsService` keeps up to date).
+- **Pen doors** (`PenDoorController`, `PenDoorConfig`, tag `PenDoor`): each base door in
+  `ServerStorage.ServerAssets.Plots.PlotLevel1..7` is two leaves (`Left`, `Right`) pivoted on
+  their hinges, swinging open client-side as anyone walks up. Owned bases keep theirs now.
+- **Teleports** (`server/World/CharacterMover`): the one way the server moves a character far:
+  streams the spot in, rechecks the character after the yield, places it (optionally anchored
+  for a moment) and fires `Camera.Recenter`, which swings the camera behind the character
+  (`CameraRecenter`). Go Home, the stage warp, admin teleports and the fall rescue use it.
+- **Fall rescue** (`FallRescueService`, `FallRescueConfig`): a player who sinks `FALL_OUT_DEPTH`
+  below the ground is put back on the last ground they stood on, behind a black circle
+  (`UIEffects/CircleTransition`), so a slip off an edge doesn't end a fight or a solo run.
+- **Image preload** (`ImagePreloadController`): every animal picture stays loaded for the session.
+- **UI effects** added to `UIEffects`: `UIGrow` (tag a GuiObject `UIGrow` for a "press me" pulse),
+  `CircleTransition` (`StarterGui.CircleTransition`), `BlackBars` (`StarterGui.BlackBars`).
+- **Admin panel** (P): only `AdminConfig.IsAdmin` players: the `Whitelist` in a live game,
+  everyone in a Studio test while `WHITELIST_ACTIVE` is off. `AdminService` routes to `server/Admin/AdminCommands`: Broadcast (every
+  server: Announce, Shutdown, Spawn/End Event, Kick, Freeze, Unfreeze, Respawn, Kill), Player
+  (queued for one player, even offline: cash, base level, Grant Animal with a size, passes,
+  trails, auras, Clear Inventory, Reset Data keeping Robux purchases), Self (speed, jump,
+  invisible, Teleport to Home / your base / any stage's entrance, Go To, Bring, Spectate focus,
+  Ban, Unban) and Info cards (Inspect, Server Info). Client tools in `client/Admin` (Fly, Noclip,
+  Freecam, Spectate with `StarterGui.AdminSpectateGui`). Tabs Player, Give, Mod, Me, Server,
+  Events; rows are self-describing (`Picker`, `Kind`, `OpensFrame` attributes). The panel before
+  this is backed up in `ServerStorage._OldUI_AdminPanel_2026-11-19`.
 
 ### UI in Studio
 
@@ -1127,9 +1250,13 @@ The UI is Steal an Egg's raised-button style, taken from Build Ladder (its
 - The pre-restyle UI is backed up in `ServerStorage._OldUI_2026-10-19`.
 
 Pieces:
-- `HUD.LeftIcons`: a grid of raised tiles (Store, Weapons, Index, Pets, Playtime), each a
+- `HUD.LeftIcons`: a grid of raised tiles (Store, Weapons, Index, Pets, Playtime, Spin), each a
   TextButton with `Main{ImageLabel, TextLabel, Notice}`. Weapons has a blank icon
-  (placeholder). Playtime's label counts down to the next reward. `HUD.Stats.Money.Amount` shows Cash.
+  (placeholder). Playtime's and Spin's labels count down to their next reward. `HUD.Stats.Money.Amount` shows Cash.
+- `HUD.FriendBoost` (beside the party bar), `HUD.RideButton` (bottom middle, shown with an
+  animal in hand or while riding), `HUD.OfflineMoney` (top middle, in your base). The top right
+  belongs to `HUD.WorldBoss`, so nothing else goes there. `HUD.ActiveEvents` sits just above the
+  world boss timer.
 - `HUD.PartyBar` (above LeftIcons): `Count` ("1/4") and a hidden round `SlotTemplate{Avatar, Plus}`
   that `PartyController` clones `MAX_SIZE` times: each member's headshot (you first), a + for a
   free place. Any slot toggles `Main.Frames.Party` (one shared signal, since PopupController
@@ -1173,6 +1300,20 @@ holds them in `SettingsClient` (Get, Set, Changed, IsChosen), which sends a chan
 `SEND_DELAY` after the last one (a slider drag is one save). Keys: `SFXVolume`, `HideOwnPets`,
 `HideOthersPets`, `CageCutscene`, `AutoShoot` (Default nil: the device decides until picked).
 Add one by adding its Items entry and a row in Studio, and listening to `SettingsClient.Changed`.
+
+## Developer products (Open Cloud)
+
+Every product in `MonetizationConfig` is a developer product of this game (universe 10768753677),
+created through `open_cloud_invoke` on 2026-11-19 with a thumbnail from
+`RobloxDev/Art/KillZombies/export/products` (drawn by a Pillow script). To add one:
+`POST /developer-products/v2/universes/10768753677/developer-products`, scope
+`developer-product:write`, body `{ name, description, isForSale, price }`, with the PNG attached
+as the `imageFile` form field (the endpoint only takes multipart, and the tool only sends
+multipart when a file is attached). Names must be unique. A create that returns 500 can still
+reserve its name without the product ever showing up in the list ("Server Boost x4" did; tier 2 is
+"Server Boost 4x" because of it), so check the list before retrying. Prices are first picks,
+set on the Creator Dashboard. Ownership of one-time unlocks is saved by item name, not product
+id, so swapping an id never takes anything away from players.
 
 ## How to add things
 
@@ -1378,9 +1519,9 @@ new-item popup and reward auto-open gates read it, so they come in after the bos
 
 ## Known issues and gotchas
 
-- **Big animal models:** the six biggest have a `NormalScale` bringing their longest side to
-  about 25 studs, like the Elephant (Mammoth and Lava Mammoth 0.75, Kraken and Stegosaurus 0.5,
-  Triceratops 0.55, T-Rex 0.3; the T-Rex model is 83 studs long). Tune others the same way.
+- **Animal sizes:** every animal's `NormalScale` is set so three Huge cages fit an area (see
+  "Three Huge cages fit any area" under Cages), measured on 2026-11-19; most big animals are
+  now 0.2-0.6, so a Normal animal is at most about 8 studs across.
 - **Walk speed** is `StarterPlayer.CharacterWalkSpeed` (25). Area zombies walk faster (28,
   small ones 30) and bosses a little slower (22), so bosses' attacks
   can be run from; the constants are at the top of `EnemiesConfig`, with `WalkAnimationSpeed`
@@ -1560,6 +1701,11 @@ new-item popup and reward auto-open gates read it, so they come in after the bos
   `AdminConfig.Whitelist` (`StageWarpConfig.IsAllowed`; the panel's "everyone while the
   whitelist is off" doesn't count), otherwise the row is hidden. An admin panel row with an
   `OpensFrame` attribute opens that `Main.Frames` popup instead of running a command.
+- Free gifts: the Player attributes `FreeGiftsDebugReady` (every tier ready) and
+  `FreeGiftsDebugEntry` (force the pool entry) work in Studio, set from the Server window before
+  the client first asks for its status (it doesn't re-ask until a spin).
+- Typing into the admin panel from the MCP: `user_keyboard_input` `textInput` needs the
+  TextBox's `instance_path`, after clicking the box; click elsewhere to fire its FocusLost.
 - Equip a Tool from the Backpack to stop a player attacking while you watch health, or turn
   auto-shoot off with T.
 - MCP key presses reach the game late (a second or more) and at about four a second, too slow

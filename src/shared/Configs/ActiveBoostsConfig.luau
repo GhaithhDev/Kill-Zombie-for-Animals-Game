@@ -25,4 +25,11 @@ return {
 		Scope = "Player",
 		ValueName = "MoneyBoostRemainingSeconds",
 	},
+	{
+		Id = "ServerBoost",
+		DisplayName = "Server Boost",
+		Scope = "Server",
+		ValueName = "ServerBoostRemainingSeconds", -- ServerBoostConfig.REMAINING_ATTRIBUTE
+		MultiplierValueName = "ServerBoostMultiplier", -- ServerBoostConfig.MULTIPLIER_ATTRIBUTE
+	},
 } :: { BoostEntry }

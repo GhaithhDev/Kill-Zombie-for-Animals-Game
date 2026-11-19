@@ -44,6 +44,7 @@ local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 local AreaPresence = require(ServerScriptService.Server.Combat.AreaPresence)
 local AreaRunService = require(ServerScriptService.Server.Combat.AreaRunService)
 local PartyService = require(ServerScriptService.Server.Party.PartyService)
+local CharacterMover = require(ServerScriptService.Server.World.CharacterMover)
 
 local TEXT = StageWarpConfig.TEXT
 -- Set by WorldBossService while a player is in the sealed arena.
@@ -92,6 +93,14 @@ local function arrivalOf(boxCFrame: CFrame, boxSize: Vector3): CFrame
 	return CFrame.lookAt(position, position + inward)
 end
 
+-- Where a stage's arrival is (its entrance, facing in), for anything else
+-- that drops a player into a stage (the admin panel's Teleport). Nil for a
+-- stage with no box.
+function StageWarpService.ArrivalOf(areaName: string): CFrame?
+	local area = AreaPresence.GetArea(areaName)
+	return area and arrivalOf(area.CFrame, area.Size)
+end
+
 -- The reason `player` can't warp to `areaName` now, or nil.
 local function refusal(player: Player, areaName: string): string?
 	if not StageWarpConfig.IsAllowed(player) then
@@ -110,13 +119,9 @@ local function refusal(player: Player, areaName: string): string?
 end
 
 -- Moves the living character to `destination`, anchored for ANCHOR_TIME.
-local function land(player: Player, character: Model, root: BasePart, destination: CFrame)
-	root.Anchored = true
-	character:PivotTo(destination)
+local function land(player: Player, character: Model, destination: CFrame)
+	CharacterMover.Land(player, character, destination, StageWarpConfig.ANCHOR_TIME)
 	task.delay(StageWarpConfig.ANCHOR_TIME, function()
-		if root.Parent then
-			root.Anchored = false
-		end
 		warping[player] = nil
 	end)
 end
@@ -139,9 +144,7 @@ local function onWarp(player: Player, areaName: any)
 	warping[player] = true
 
 	local destination = arrivalOf(area.CFrame, area.Size)
-	pcall(function()
-		player:RequestStreamAroundAsync(destination.Position)
-	end)
+	CharacterMover.StreamTo(player, destination.Position)
 
 	-- Streaming yields: the player may have left, died, joined another party
 	-- or the world boss.
@@ -154,7 +157,7 @@ local function onWarp(player: Player, areaName: any)
 		return
 	end
 	AreaRunService.SetClearedQuietly(party.Id, stagesBefore(areaName), true)
-	land(player, character, root, destination)
+	land(player, character, destination)
 	Notify.Send(player, "success", (TEXT.DONE:gsub("{stage}", AreasConfig.Items[areaName].DisplayName)))
 end
 

@@ -35,6 +35,7 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local UIRef = require(script.Parent.UIRef)
+local NoticeCount = require(script.Parent.NoticeCount)
 local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
 
 
@@ -272,7 +273,7 @@ local function OnUnclaimedChanged()
 	local hasUnclaimed = unclaimedValue.Value > 0
 
 	if noticeImage then
-		noticeImage.Visible = hasUnclaimed
+		NoticeCount.Set(noticeImage, unclaimedValue.Value)
 	end
 	SetClaimAllReady(hasUnclaimed)
 	if animalIndexFrame.Visible then

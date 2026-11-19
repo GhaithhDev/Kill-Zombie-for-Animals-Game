@@ -47,6 +47,13 @@ local MonetizationService = require(ServerScriptService.Server.Monetization.Mone
 -- Safe to require outright: MoneyBoostService takes AnimalsService through its
 -- Start(Services) injection rather than requiring it back, so this stays one-way.
 local MoneyBoostService = require(ServerScriptService.Server.Currency.MoneyBoostService)
+local MountService = require(ServerScriptService.Server.Mount.MountService)
+-- The moment's boosts on top of the player's own: friends in the server, a
+-- running Golden Hour and a bought Server Boost. Each injects AnimalsService
+-- in its Start, so requiring them here doesn't cycle.
+local FriendBoostService = require(ServerScriptService.Server.Currency.FriendBoostService)
+local GoldenHourEvent = require(ServerScriptService.Server.Events.GoldenHourEvent)
+local ServerBoostService = require(ServerScriptService.Server.Monetization.ServerBoostService)
 
 local AnimalModels = ReplicatedStorage.Shared.Assets.Animals
 local plotSpawns = Workspace:WaitForChild("Functional"):WaitForChild("Spawns"):WaitForChild("Plots")
@@ -111,6 +118,18 @@ local function CountBaseAnimals(baseAnimals): number
 		count += 1
 	end
 	return count
+end
+
+-- Publishes CountBaseAnimals as the BASE_ANIMAL_COUNT_ATTRIBUTE Player
+-- attribute (see BaseUpgradesConfig). Called after every write to
+-- PlayerData.BaseAnimals - all of which live in this file - plus once on
+-- restore, so the client's base-full check sees exactly what the server's does.
+local function SyncBaseAnimalCount(player: Player)
+	local baseAnimals = DataManager.Get(player, "BaseAnimals")
+	player:SetAttribute(
+		BaseUpgradesConfig.BASE_ANIMAL_COUNT_ATTRIBUTE,
+		if baseAnimals then CountBaseAnimals(baseAnimals) else nil
+	)
 end
 
 -- Shared by both routes into BaseAnimals (in-world click and the EquipAnimals
@@ -199,6 +218,9 @@ function AnimalsService.GetAnimalMoneyPerSecond(player: Player, animalName: stri
 	end
 
 	perSecond *= MoneyBoostService.GetMultiplierForPlayer(player)
+	perSecond *= FriendBoostService.GetMultiplierForPlayer(player)
+	perSecond *= GoldenHourEvent.GetMoneyMultiplier()
+	perSecond *= ServerBoostService.GetMultiplier()
 
 	return perSecond
 end
@@ -479,6 +501,7 @@ function AnimalsService.ValidatePlaceAnimal(player: Player, clickedPosition: Vec
 		OffsetIsLocal = true,
 	}
 	baseAnimals[animalId] = data
+	SyncBaseAnimalCount(player)
 
 	AnimalsService.SpawnBaseAnimal(plotFolder, player, animalId, data)
 	AnimalsService.Placed:Fire(player, animalId)
@@ -495,6 +518,7 @@ function AnimalsService.RestoreBaseAnimals(plotFolder: Instance, player: Player)
 	for animalId, data in baseAnimals do
 		AnimalsService.SpawnBaseAnimal(plotFolder, player, animalId, data)
 	end
+	SyncBaseAnimalCount(player)
 end
 
 -- Rewrites the cached MoneyPerSecond attribute on every animal already standing
@@ -572,6 +596,7 @@ function AnimalsService.EquipAnimalFromInventory(player: Player, animalId: strin
 		OffsetIsLocal = true,
 	}
 	baseAnimals[animalId] = data
+	SyncBaseAnimalCount(player)
 
 	AnimalsService.SpawnBaseAnimal(plotFolder, player, animalId, data)
 	AnimalsService.Placed:Fire(player, animalId)
@@ -593,6 +618,9 @@ function AnimalsService.UnequipBaseAnimal(player: Player, animalId: string)
 	end
 
 	baseAnimals[animalId] = nil
+	SyncBaseAnimalCount(player)
+	-- After the entry is gone, so the dismount has nothing to respawn.
+	MountService.DismountIfRiding(player, animalId)
 
 	local model = FindBaseAnimalModel(plotFolder, animalId)
 	if model then
@@ -600,6 +628,27 @@ function AnimalsService.UnequipBaseAnimal(player: Player, animalId: string)
 	end
 
 	InventoryService.GrantAnimalWithId(player, animalId, data.AnimalName, data.Size)
+end
+
+-- MountService takes a placed animal out of the base while it's ridden and
+-- puts it back on dismount. Its BaseAnimals entry is left alone both ways, so
+-- the slot stays taken for the ride.
+function AnimalsService.DespawnRiddenBaseAnimal(player: Player, animalId: string)
+	local plotFolder = FindOwnedPlotFolder(player)
+	local model = plotFolder and FindBaseAnimalModel(plotFolder, animalId)
+	if model then
+		DespawnBaseAnimalModel(model)
+	end
+end
+
+function AnimalsService.RespawnRiddenBaseAnimal(player: Player, animalId: string)
+	local plotFolder = FindOwnedPlotFolder(player)
+	local baseAnimals = DataManager.Get(player, "BaseAnimals")
+	local data = baseAnimals and baseAnimals[animalId]
+	if not (plotFolder and data) or FindBaseAnimalModel(plotFolder, animalId) then
+		return
+	end
+	AnimalsService.SpawnBaseAnimal(plotFolder, player, animalId, data)
 end
 
 -- "Unequip All" button: snapshots BaseAnimals' keys first since

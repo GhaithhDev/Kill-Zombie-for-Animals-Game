@@ -2,9 +2,10 @@
 	DeathOfferController
 
 	After dying in an area, the death popup (RespawnService on the server):
-	"You Died!", the seconds left counting down in the header (beeping
-	through the last few), and three buttons:
-	  Revive    back where you fell (a developer product, its Robux price on it)
+	a big "REVIVE?" title, the seconds left counting down under it (with
+	hundredths, beeping and popping through the last few), and three buttons:
+	  Revive    back where you fell (a developer product, its Robux price in
+	            the button's corner)
 	  Revenge   back where you fell with every zombie in that fight dead
 	  Give Up   respawn at home now
 	The server says which paid buttons are on offer (Revenge only with
@@ -13,14 +14,15 @@
 	server says when it's over (endsAt 0) and the popup closes; another popup
 	that covered it meanwhile doesn't keep it shut.
 
-	Reads from Studio: Main.Frames.DeathOffer (a clone of PartyInvite):
-	Header.Main.SecondsLeft, ReviveFrame.Revive, RevengeFrame.Revenge,
-	GiveUpFrame.GiveUp, each button's Main.TextLabel. Tunables: ReviveConfig.
+	Reads from Studio: Main.Frames.DeathOffer: Timer (with a UIScale),
+	ReviveFrame.Revive, RevengeFrame.Revenge, GiveUpFrame.GiveUp, each
+	button's Main.TextLabel and (paid ones) Main.PriceTag.RobuxIcon /
+	Main.PriceTag.Price. Tunables: ReviveConfig.
 ]]
 
 --//Services
-local MarketplaceService = game:GetService("MarketplaceService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
@@ -30,6 +32,7 @@ local ReviveConfig = require(ReplicatedStorage.Shared.Configs.ReviveConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local ProductPrice = require(ReplicatedStorage.Shared.Packages.ProductPrice)
 local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Controllers
@@ -38,46 +41,60 @@ local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local DeathOfferController = {}
 
--- [productId] = its price in Robux, once looked up.
-local prices: { [number]: number } = {}
+local priceOf = ProductPrice.Get
 
-local function priceOf(productId: number): number?
-	if productId <= 0 then
-		return nil
+-- The button's words, and its price tag: the Robux price, "FREE" for a
+-- saved credit, or no tag while the price is unknown.
+local function fillButton(key: string, button: GuiButton, offered: string?)
+	local main = button:FindFirstChild("Main")
+	if not main then
+		return
 	end
-	if prices[productId] == nil then
-		local ok, info = pcall(function()
-			return MarketplaceService:GetProductInfo(productId, Enum.InfoType.Product)
-		end)
-		if ok and info and typeof(info.PriceInRobux) == "number" then
-			prices[productId] = info.PriceInRobux
-		end
+	local label = main:FindFirstChild("TextLabel")
+	if label and label:IsA("TextLabel") then
+		label.Text = ReviveConfig.BUTTON_NAMES[key] or ReviveConfig.NAMES[key]
 	end
-	return prices[productId]
-end
-
--- The button's words: its name, and its price (or "Free") when it has one.
-local function labelFor(key: string, offered: string?): string
-	local name = ReviveConfig.NAMES[key]
+	local tag = main:FindFirstChild("PriceTag")
+	if not (tag and tag:IsA("GuiObject")) then
+		return
+	end
+	local icon = tag:FindFirstChild("RobuxIcon") :: GuiObject?
+	local priceLabel = tag:FindFirstChild("Price") :: TextLabel?
 	if offered == "Free" then
-		return TextTemplate.Fill(ReviveConfig.BUTTON_TEXT, { name = name, price = ReviveConfig.FREE_TEXT })
+		tag.Visible = true
+		if icon then
+			icon.Visible = false
+		end
+		if priceLabel then
+			priceLabel.Text = ReviveConfig.FREE_TEXT
+			priceLabel.Size = UDim2.fromScale(1, 1)
+			priceLabel.TextXAlignment = Enum.TextXAlignment.Right
+		end
+		return
 	end
+	-- Hidden while the price is looked up, so no stale price shows.
+	tag.Visible = false
 	local productId = (MonetizationConfig.DevProducts :: any)[key]
 	local price = if typeof(productId) == "number" then priceOf(productId) else nil
-	if not price then
-		return name
+	tag.Visible = price ~= nil
+	if price then
+		if icon then
+			icon.Visible = true
+		end
+		if priceLabel then
+			priceLabel.Text = TextTemplate.Fill(ReviveConfig.PRICE_TEXT, { price = price })
+			priceLabel.Size = UDim2.fromScale(0.64, 1)
+			priceLabel.TextXAlignment = Enum.TextXAlignment.Left
+		end
 	end
-	return TextTemplate.Fill(ReviveConfig.BUTTON_TEXT, {
-		name = name,
-		price = TextTemplate.Fill(ReviveConfig.PRICE_TEXT, { price = price }),
-	})
 end
 
 function DeathOfferController.Start(Controllers)
 	local PopupController = Controllers.PopupController
 	local frames = UIRef.Await({ "Main", "Frames" })
 	local frame = frames:WaitForChild("DeathOffer") :: Frame
-	local seconds = frame:WaitForChild("Header"):WaitForChild("Main"):WaitForChild("SecondsLeft") :: TextLabel
+	local timer = frame:WaitForChild("Timer") :: TextLabel
+	local timerScale = timer:FindFirstChildOfClass("UIScale")
 	local buttons = {
 		Revive = frame:WaitForChild("ReviveFrame"):WaitForChild("Revive") :: GuiButton,
 		Revenge = frame:WaitForChild("RevengeFrame"):WaitForChild("Revenge") :: GuiButton,
@@ -93,6 +110,7 @@ function DeathOfferController.Start(Controllers)
 	-- Bumped by every offer, so an old countdown stops.
 	local generation = 0
 	local open = false
+	local format = "%." .. ReviveConfig.SECONDS_DECIMALS .. "f"
 
 	for key, button in buttons do
 		button.Activated:Connect(function()
@@ -104,15 +122,29 @@ function DeathOfferController.Start(Controllers)
 		end)
 	end
 
+	local function pop()
+		if not timerScale then
+			return
+		end
+		timerScale.Scale = ReviveConfig.TICK_POP_SCALE
+		TweenService:Create(
+			timerScale,
+			TweenInfo.new(ReviveConfig.TICK_POP_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{ Scale = 1 }
+		):Play()
+	end
+
 	local function countDown(endsAt: number, mine: number)
-		local lastShown = -1
+		local lastWhole = -1
 		while generation == mine do
-			local left = math.max(math.ceil(endsAt - Workspace:GetServerTimeNow()), 0)
-			if left ~= lastShown then
-				lastShown = left
-				seconds.Text = TextTemplate.Fill(ReviveConfig.SECONDS_TEXT, { seconds = left })
-				if left > 0 and left <= ReviveConfig.TICK_FROM then
+			local remaining = math.max(endsAt - Workspace:GetServerTimeNow(), 0)
+			timer.Text = TextTemplate.Fill(ReviveConfig.SECONDS_TEXT, { seconds = string.format(format, remaining) })
+			local whole = math.ceil(remaining)
+			if whole ~= lastWhole then
+				lastWhole = whole
+				if whole > 0 and whole <= ReviveConfig.TICK_FROM then
 					SoundController.PlayLocalSound(ReviveConfig.TICK_SOUND)
+					pop()
 				end
 			end
 			-- Covered by another popup (an invite, a gift): the choice comes back.
@@ -149,11 +181,7 @@ function DeathOfferController.Start(Controllers)
 		-- Prices can take a moment to look up; the names show meanwhile.
 		task.spawn(function()
 			for key, button in buttons do
-				local main = button:FindFirstChild("Main")
-				local label = main and main:FindFirstChild("TextLabel")
-				if label and label:IsA("TextLabel") then
-					label.Text = labelFor(key, offered[key])
-				end
+				fillButton(key, button, offered[key])
 			end
 		end)
 	end)

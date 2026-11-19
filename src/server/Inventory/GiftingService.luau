@@ -30,6 +30,7 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 
 --//Modules
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
+local ClaimShowcase = require(ReplicatedStorage.Shared.Modules.ClaimShowcase)
 
 --//Services
 local DataManager = require(ServerScriptService.Server.Data.Manager)
@@ -257,7 +258,9 @@ local function OnAcceptGiftRequest(player: Player)
 	-- GrantAnimalWithId leaves the index alone (only GrantAnimal marks it), but
 	-- a gifted pet should still count as discovered for the receiver.
 	IndexService.MarkDiscovered(player, removed.AnimalName)
-	InventoryService.GrantAnimalWithId(player, gift.ItemId, removed.AnimalName, removed.Size)
+	if InventoryService.GrantAnimalWithId(player, gift.ItemId, removed.AnimalName, removed.Size) then
+		ClaimShowcase.Animal(player, removed.AnimalName, removed.Size)
+	end
 
 	Notify.Send(sender, "success", `Gift sent to {player.DisplayName}!`)
 	Notify.Send(player, "success", `You got a {gift.ItemName} from {sender.DisplayName}!`)

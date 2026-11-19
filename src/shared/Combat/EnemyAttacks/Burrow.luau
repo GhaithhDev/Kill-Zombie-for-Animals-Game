@@ -4,11 +4,18 @@
 	A zombie diving underground and bursting up under a player. It goes for
 	a member between MinDistance and MaxDistance of it: it sinks into the
 	ground over SinkTime in a spray of dirt, then tunnels toward them at
-	TunnelSpeed (dirt churning above it, the model hidden), following them
-	as they move. LockTime before Windup it stops where it is and a red circle
+	TunnelSpeed (the model hidden), following them as they move: a mound of
+	earth (MoundAsset) bulges up over it and swims along, leaving a furrow of
+	churned earth (FurrowAsset patches) that fades behind it, so players can
+	see it coming. LockTime before Windup it stops where it is and a red circle
 	of Radius fills there; at Windup it bursts up out of it, hitting everyone
 	inside (its Knockback throws them up and away) and landing back on its
 	feet over EmergeTime.
+
+	With DiveAnimation and EmergeAnimation (both or neither,
+	Common/AttackAnimations) it dives in head first from the attack's start
+	and bursts out with them from Windup; the code still sinks and lifts the
+	body.
 
 	Underground it can't be hurt (set the attack Invulnerable, so clients
 	stop aiming at it too). The server moves it (Step) and sends the spot it
@@ -17,16 +24,20 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
 
+local AttackAnimations = require(script.Parent.Common.AttackAnimations)
+local AttackAssets = require(script.Parent.Common.AttackAssets)
 local Effects = require(script.Parent.Parent.Juice.Effects)
 local EnemyBrain = require(script.Parent.Parent.EnemyBrain)
 local GroundCircle = require(script.Parent.Common.GroundCircle)
 local HoldStill = require(script.Parent.Common.HoldStill)
 local Impact = require(script.Parent.Common.Impact)
+local WorldFilter = require(script.Parent.Parent.WorldFilter)
 
 local FLAT = Vector3.new(1, 0, 1)
 local UP = Vector3.yAxis
@@ -60,6 +71,9 @@ function Burrow.Validate(config: Config, where: string)
 	if (config.Recovery or 0) < config.EmergeTime then
 		error(`{where}: its Recovery must cover its EmergeTime`)
 	end
+	AttackAssets.CheckOf(get(config, "AssetFolder"), get(config, "MoundAsset"), "Model", where)
+	AttackAssets.Check(get(config, "AssetFolder"), get(config, "FurrowAsset"), where)
+	AttackAnimations.Check(config, { "DiveAnimation", "EmergeAnimation" }, where, true)
 end
 
 function Burrow.Plan(enemy, config: Config, context)
@@ -174,6 +188,69 @@ local function setHidden(enemy, state, hidden: boolean)
 	end
 end
 
+-- A patch of churned earth at `ground`, facing `direction`, fading away on
+-- its own timer (it outlives the attack).
+local function leaveFurrow(config, ground: Vector3, direction: Vector3)
+	local patch = AttackAssets.Clone(get(config, "AssetFolder"), get(config, "FurrowAsset"))
+	local jitter = math.rad((math.random() * 2 - 1) * get(config, "FurrowJitter"))
+	local facing = CFrame.lookAt(ground, ground + direction) * CFrame.Angles(0, jitter, 0)
+	patch.CFrame = facing + UP * patch.Size.Y / 2
+	patch.Parent = WorldFilter.PropsFolder()
+	local life = get(config, "FurrowLife")
+	TweenService:Create(patch, TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
+	task.delay(life, function()
+		patch:Destroy()
+	end)
+end
+
+-- The mound of earth over it while it swims: grows in, bobs, leans the way
+-- it's going, and leaves a furrow every FurrowSpacing studs.
+local function drawMound(enemy, config, state, ground: Vector3, clock: number)
+	local mound = state.Mound
+	if not mound then
+		mound = AttackAssets.CloneOf(get(config, "AssetFolder"), get(config, "MoundAsset"), "Model") :: Model
+		for _, part in mound:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.Anchored = true
+				part.CanCollide = false
+				part.CanQuery = false
+				part.CanTouch = false
+			end
+		end
+		state.Mound = mound
+		state.MoundScale = mound:GetScale()
+		state.MoundSince = clock
+		state.LastFurrow = ground
+		mound.Parent = WorldFilter.PropsFolder()
+	end
+	local moved = (ground - state.LastFurrow) * FLAT
+	if moved.Magnitude >= get(config, "FurrowSpacing") then
+		leaveFurrow(config, state.LastFurrow, moved.Unit)
+		state.LastFurrow = ground
+		state.Heading = moved.Unit
+	end
+	local grow = math.clamp((clock - state.MoundSince) / get(config, "MoundGrowTime"), 0, 1)
+	if not state.MoundGrown then
+		mound:ScaleTo(state.MoundScale * math.max(grow, 0.01))
+		state.MoundGrown = grow >= 1
+	end
+	-- Until it has swum a furrow's length, the way the model faces.
+	local heading = state.Heading or (if enemy.Model then enemy.Model:GetPivot().LookVector * FLAT else Vector3.zAxis)
+	if heading.Magnitude < 0.01 then
+		heading = Vector3.zAxis
+	end
+	local bob = math.sin(clock * get(config, "MoundBobSpeed") * math.pi * 2) * get(config, "MoundBobHeight")
+	local pose = CFrame.lookAt(ground, ground + heading.Unit) * CFrame.Angles(-math.rad(get(config, "MoundLean")), 0, 0)
+	mound:PivotTo(pose + UP * bob * grow)
+end
+
+local function removeMound(state)
+	if state.Mound then
+		state.Mound:Destroy()
+		state.Mound = nil
+	end
+end
+
 -- Studs it sinks: its whole height and a bit, so nothing pokes out.
 local function depthOf(enemy, config): number
 	return enemy.HipHeight * 2 + get(config, "BuryExtra")
@@ -187,6 +264,21 @@ function Burrow.Draw(enemy, attack, clock: number, now: number): (CFrame?, boole
 	local depth = depthOf(enemy, config)
 	local ground = enemy.RenderPosition - UP * enemy.HipHeight
 	local sinkEnds = attack.StartAt + config.SinkTime
+
+	if state.Animated == nil then
+		state.Animated = AttackAnimations.Available(enemy, config.DiveAnimation)
+	end
+	if state.Animated then
+		if clock < attack.LandsAt then
+			AttackAnimations.Play(enemy, state, config.DiveAnimation, clock - attack.StartAt)
+		else
+			if not state.DiveHalted then
+				state.DiveHalted = true
+				AttackAnimations.Halt(enemy, state, config.DiveAnimation)
+			end
+			AttackAnimations.Play(enemy, state, config.EmergeAnimation, clock - attack.LandsAt)
+		end
+	end
 
 	-- Its circle, once it's locked, filling by the server's time.
 	local lock = state.Lock
@@ -210,6 +302,7 @@ function Burrow.Draw(enemy, attack, clock: number, now: number): (CFrame?, boole
 	end
 	if clock < attack.LandsAt then
 		setHidden(enemy, state, true)
+		drawMound(enemy, config, state, ground, clock)
 		-- Dirt churning above it as it tunnels.
 		if clock >= (state.NextDirt or 0) then
 			state.NextDirt = clock + get(config, "TrailInterval")
@@ -225,6 +318,7 @@ function Burrow.Draw(enemy, attack, clock: number, now: number): (CFrame?, boole
 			state.Circle:Destroy()
 			state.Circle = nil
 		end
+		removeMound(state)
 		if clock - attack.LandsAt <= EnemyAttacksConfig.LATE_EFFECT_WINDOW then
 			Impact.Land(config, state.Spot or ground)
 		end
@@ -241,6 +335,8 @@ end
 function Burrow.Stop(enemy, attack)
 	local state = attack.State
 	setHidden(enemy, state, false)
+	removeMound(state)
+	AttackAnimations.StopAll(enemy, state)
 	if state.Circle then
 		state.Circle:Destroy()
 		state.Circle = nil
