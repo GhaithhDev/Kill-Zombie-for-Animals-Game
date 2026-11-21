@@ -16,6 +16,9 @@ local Workspace = game:GetService("Workspace")
 --//Configs
 local PlaytimeRewardsConfig = require(ReplicatedStorage.Shared.Configs.PlaytimeRewardsConfig)
 
+--//Packages
+local TimeFormat = require(ReplicatedStorage.Shared.Packages.TimeFormat)
+
 --//Controllers
 local UIRef = require(script.Parent.UIRef)
 local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
@@ -25,16 +28,7 @@ local STARTED_AT_KEY = "PlaytimeSessionStartedAt"
 
 local SessionTimeController = {}
 
-local function FormatCountdown(totalSeconds: number): string
-	local remaining = math.max(0, math.ceil(totalSeconds))
-	local hours = remaining // 3600
-	local minutes = (remaining % 3600) // 60
-	local seconds = remaining % 60
-	if hours > 0 then
-		return string.format("%d:%02d:%02d", hours, minutes, seconds)
-	end
-	return string.format("%d:%02d", minutes, seconds)
-end
+local FormatCountdown = TimeFormat.FormatCountdown
 
 local function GetNextRewardAt(startedAtValue: ValueBase?, now: number): number?
 	local startedAt = startedAtValue and (startedAtValue :: any).Value

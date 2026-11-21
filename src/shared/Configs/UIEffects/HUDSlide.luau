@@ -26,6 +26,9 @@ return {
 	Directions = {
 		LeftIcons = "Left",
 		Stats = "DownLeft",
+		-- The full-screen stack holding the top-middle pieces (Encounter, the
+		-- world boss Invite and timer); centred, so it couldn't derive "Up".
+		TopCenter = "Up",
 	},
 
 	-- Outside [Low, High] on an axis counts as "near that edge" for a derived

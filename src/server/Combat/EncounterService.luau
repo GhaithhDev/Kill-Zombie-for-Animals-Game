@@ -63,6 +63,19 @@
 	middle of is called off; it can still be hurt. Every viewer is told
 	(EnemyFrozen) and draws the ice; it thaws on time with no chill left.
 
+	An event fight (StartEvent: the world boss) belongs to a list of players
+	rather than a party, in a box of its own (an arena). It has no waves: the
+	event that started it spawns its enemies (SpawnIn), sets an attack going
+	(ForceAttack), shields an enemy (SetHittable) and ends it (EndEvent), and
+	hears about every hit and kill through its hooks. Everything else (enemy
+	movement, attacks, hazards, hits) is the same as an area fight, so every
+	attack kind works in both. Party changes don't touch it.
+
+	An attack kind can summon enemies as it lands (its Summon: the
+	Cagebreaker's feed sack), and a hazard can trap a player instead of
+	throwing them (its Trap: TrapService locks them in a cage until someone
+	picks the lock).
+
 	When parties change (PartyService), fights follow the rules:
 	  joining     your fights come with you; one in an area your new party is
 	              already fighting in merges into theirs
@@ -101,14 +114,19 @@ local Hazards = require(ReplicatedStorage.Shared.Combat.Hazards)
 --//Services
 local AreaPresence = require(ServerScriptService.Server.Combat.AreaPresence)
 local AreaRunService = require(ServerScriptService.Server.Combat.AreaRunService)
+local CritService = require(ServerScriptService.Server.Combat.CritService)
 local KnockbackService = require(ServerScriptService.Server.Combat.KnockbackService)
 local PartyService = require(ServerScriptService.Server.Party.PartyService)
+local TrapService = require(ServerScriptService.Server.Combat.TrapService)
 local WeaponValidator = require(ServerScriptService.Server.Combat.WeaponValidator)
 
 local MAX_RECORDS_PER_BATCH = 20
 local MAX_TICKS_PER_FRAME = 3
 local SPAWN_ATTEMPTS = 12
 local FLAT = Vector3.new(1, 0, 1)
+-- HittableAt of a shielded enemy (SetHittable): far enough off to mean never,
+-- and still an ordinary number on the wire.
+local SHIELDED_UNTIL = 1e15
 
 local FireModes = {}
 for _, module in ReplicatedStorage.Shared.Combat.FireModes:GetChildren() do
@@ -130,6 +148,9 @@ type Enemy = {
 	MaxHealth: number,
 	SpawnAt: number,
 	HittableAt: number,
+	-- Out of the ground: its attacks are ready from then (a shield, which
+	-- pushes HittableAt off, doesn't stop it fighting).
+	RisenAt: number,
 	Alive: boolean,
 	IsBoss: boolean,
 	-- The attack it's in the middle of, if any; it's Rooted while it is.
@@ -138,7 +159,7 @@ type Enemy = {
 	-- in, by StartAt: the one it's in, and recent ones whose late reports
 	-- are still taken (HazardJudge.OpenUntil).
 	OpenAttacks: { [number]: ActiveAttack }?,
-	-- [attack name] = when it's off cooldown (from HittableAt until used).
+	-- [attack name] = when it's off cooldown (from RisenAt until used).
 	AttackReadyAt: { [string]: number },
 	Rooted: boolean,
 	-- Frozen (a weapon's Freeze) until server time FrozenUntil, by the
@@ -199,9 +220,30 @@ type ActiveAttack = {
 -- A party member standing in the area, alive.
 type Target = { Player: Player, Root: BasePart }
 
+-- What an event fight (StartEvent) is told and asked. Members lists who
+-- belongs to it (who sees it, and who it can hurt and be hurt by while they
+-- stand in its box).
+export type EventSpec = {
+	Name: string,
+	-- The fight's box (an arena's bounds): where enemies stay and players
+	-- must stand to fight. Its bottom is the floor.
+	CFrame: CFrame,
+	Size: Vector3,
+	Members: () -> { Player },
+	-- Replaces EncounterConfig.PARTY_HEALTH_PER_EXTRA_MEMBER for this fight.
+	HealthPerExtraMember: number?,
+	-- (player, enemyId, damage): a member's hit landed.
+	OnHit: ((Player, number, number) -> ())?,
+	-- (enemyId, killer?): one of its enemies died (killer nil when nobody's
+	-- hit did it, e.g. an exploder).
+	OnKilled: ((number, Player?) -> ())?,
+}
+
 type Encounter = {
 	Id: number,
-	PartyId: number,
+	-- The owning party; nil for an event fight (Event).
+	PartyId: number?,
+	Event: EventSpec?,
 	Area: AreaPresence.Area,
 	WaveIndex: number,
 	Phase: Phase,
@@ -265,10 +307,52 @@ local function partyEncounter(partyId: number, areaName: string): Encounter?
 	return nil
 end
 
+-- Whether `root` stands in the area's box, give or take `margin` studs
+-- (flat).
+local function rootIn(root: BasePart, area: AreaPresence.Area, margin: number): boolean
+	local offset = area.CFrame:PointToObjectSpace(root.Position)
+	return math.abs(offset.X) <= area.Size.X / 2 + margin and math.abs(offset.Z) <= area.Size.Z / 2 + margin
+end
+
+-- Everyone the fight belongs to: its party, or its event's members.
+local function membersOf(encounter: Encounter): { Player }
+	local event = encounter.Event
+	if event then
+		return event.Members()
+	end
+	return PartyService.GetMembers(encounter.PartyId :: number)
+end
+
+local function isMember(encounter: Encounter, player: Player): boolean
+	if encounter.Event then
+		return table.find(encounter.Event.Members(), player) ~= nil
+	end
+	local party = PartyService.GetParty(player)
+	return party ~= nil and party.Id == encounter.PartyId
+end
+
+-- Counts as inside (scales health, can be hurt by it): an event fight's
+-- member alive in its box; a party member AreaPresence counts as inside.
+local function isInside(encounter: Encounter, player: Player): boolean
+	if encounter.Event then
+		local root = livingRoot(player)
+		return root ~= nil and rootIn(root, encounter.Area, 0)
+	end
+	return AreaPresence.IsInside(player, encounter.Area.Name)
+end
+
+-- Standing in it right now (enemies chase and attack only these).
+local function isStandingIn(encounter: Encounter, player: Player): boolean
+	if encounter.Event then
+		return isInside(encounter, player)
+	end
+	return AreaPresence.IsStandingIn(player, encounter.Area.Name)
+end
+
 local function membersInside(encounter: Encounter): { Player }
 	local inside = {}
-	for _, member in PartyService.GetMembers(encounter.PartyId) do
-		if AreaPresence.IsInside(member, encounter.Area.Name) then
+	for _, member in membersOf(encounter) do
+		if isInside(encounter, member) then
 			table.insert(inside, member)
 		end
 	end
@@ -276,16 +360,18 @@ local function membersInside(encounter: Encounter): { Player }
 end
 
 local function hasMemberInside(encounter: Encounter): boolean
-	for _, member in PartyService.GetMembers(encounter.PartyId) do
-		if AreaPresence.IsInside(member, encounter.Area.Name) then
+	for _, member in membersOf(encounter) do
+		if isInside(encounter, member) then
 			return true
 		end
 	end
 	return false
 end
 
-local function scaleFor(insideCount: number): number
-	return 1 + EncounterConfig.PARTY_HEALTH_PER_EXTRA_MEMBER * math.max(0, insideCount - 1)
+local function scaleFor(encounter: Encounter, insideCount: number): number
+	local event = encounter.Event
+	local perExtra = event and event.HealthPerExtraMember or EncounterConfig.PARTY_HEALTH_PER_EXTRA_MEMBER
+	return 1 + perExtra * math.max(0, insideCount - 1)
 end
 
 local function floorY(area: AreaPresence.Area): number
@@ -293,7 +379,8 @@ local function floorY(area: AreaPresence.Area): number
 end
 
 local function currentBoss(encounter: Encounter): string?
-	local wave = encounter.Area.Config.Waves[encounter.WaveIndex]
+	local config = encounter.Area.Config
+	local wave = config and config.Waves[encounter.WaveIndex]
 	return wave and wave.Boss
 end
 
@@ -362,12 +449,9 @@ local function reconcile(player: Player)
 	if player.Parent ~= Players then
 		return
 	end
-	local party = PartyService.GetParty(player)
-	local partyId = party and party.Id
-
 	local removed = {}
 	for _, encounter in encounters do
-		local shouldSee = encounter.PartyId == partyId
+		local shouldSee = isMember(encounter, player)
 		if shouldSee and not encounter.Viewers[player] then
 			encounter.Viewers[player] = true
 			remote(RemoteConfig.Combat.EncounterSync.Name):FireClient(player, describe(encounter))
@@ -415,19 +499,20 @@ local function endEncounter(encounter: Encounter, reason: string)
 	fireViewers(encounter, RemoteConfig.Combat.EncounterEnded.Name, encounter.Id, reason)
 	table.clear(encounter.Viewers)
 
-	if reason == "Cleared" then
+	if reason == "Cleared" and not encounter.Event then
 		-- The run first, so the area already counts as cleared (and the next
 		-- one as open) for whatever the rewards do.
-		AreaRunService.MarkCleared(encounter.PartyId, encounter.Area.Name)
+		AreaRunService.MarkCleared(encounter.PartyId :: number, encounter.Area.Name)
 		EncounterService.Cleared:Fire(encounter.Area.Name, inside)
 	end
 end
 
-local function newEncounter(partyId: number, area: AreaPresence.Area): Encounter
+local function newEncounter(partyId: number?, area: AreaPresence.Area, event: EventSpec?): Encounter
 	nextEncounterId += 1
 	local encounter: Encounter = {
 		Id = nextEncounterId,
 		PartyId = partyId,
+		Event = event,
 		Area = area,
 		WaveIndex = 0,
 		Phase = "Starting",
@@ -438,7 +523,7 @@ local function newEncounter(partyId: number, area: AreaPresence.Area): Encounter
 		Viewers = {},
 		Remains = {},
 	}
-	encounter.Scale = scaleFor(#membersInside(encounter))
+	encounter.Scale = scaleFor(encounter, #membersInside(encounter))
 	encounters[encounter.Id] = encounter
 	return encounter
 end
@@ -513,7 +598,11 @@ local function pickSpawnPosition(encounter: Encounter, avoid: { Vector3 }): Vect
 	return best :: Vector3
 end
 
-local function spawnEnemies(encounter: Encounter, types: { string }, isBoss: boolean)
+-- `positions` (by index, flat) puts each where it's given instead of at a
+-- random spot away from the players (a summon round its sack). `instant`
+-- skips rising out of the ground (an event's boss makes its own entrance).
+-- Returns the new enemies.
+local function spawnEnemies(encounter: Encounter, types: { string }, isBoss: boolean, positions: { Vector3 }?, instant: boolean?): { Enemy }
 	local avoid = {}
 	for _, member in membersInside(encounter) do
 		local root = livingRoot(member)
@@ -524,6 +613,7 @@ local function spawnEnemies(encounter: Encounter, types: { string }, isBoss: boo
 
 	local now = serverNow()
 	local spawned = {}
+	local created = {}
 	for i, enemyType in types do
 		local config = EnemiesConfig.Items[enemyType]
 		if not config then
@@ -531,13 +621,15 @@ local function spawnEnemies(encounter: Encounter, types: { string }, isBoss: boo
 			continue
 		end
 		nextEnemyId += 1
-		local spawnAt = now + (i - 1) * EncounterConfig.SPAWN_SPACING
+		local spawnAt = if instant then now - CombatConfig.HITTABLE_AFTER else now + (i - 1) * EncounterConfig.SPAWN_SPACING
 		local enemy: Enemy = {
 			Id = nextEnemyId,
 			Type = enemyType,
 			Config = config,
 			Encounter = encounter,
-			Position = pickSpawnPosition(encounter, avoid),
+			Position = if positions and positions[i]
+				then Vector3.new(positions[i].X, floorY(encounter.Area), positions[i].Z)
+				else pickSpawnPosition(encounter, avoid),
 			Facing = Vector3.new(0, 0, -1),
 			Knockback = Vector3.zero,
 			BaseHealth = config.MaxHealth,
@@ -545,6 +637,7 @@ local function spawnEnemies(encounter: Encounter, types: { string }, isBoss: boo
 			MaxHealth = config.MaxHealth * encounter.Scale,
 			SpawnAt = spawnAt,
 			HittableAt = spawnAt + CombatConfig.HITTABLE_AFTER,
+			RisenAt = spawnAt + CombatConfig.HITTABLE_AFTER,
 			Alive = true,
 			IsBoss = isBoss,
 			Attack = nil,
@@ -564,8 +657,10 @@ local function spawnEnemies(encounter: Encounter, types: { string }, isBoss: boo
 		enemies[enemy.Id] = enemy
 		encounter.Alive += 1
 		table.insert(spawned, describeEnemy(enemy))
+		table.insert(created, enemy)
 	end
 	fireViewers(encounter, RemoteConfig.Combat.EnemiesSpawned.Name, encounter.Id, spawned)
+	return created
 end
 
 local function spawnWave(encounter: Encounter)
@@ -588,7 +683,7 @@ end
 -- that has started (the next tick: tickRemains) and played out; `fuse` is
 -- seconds from now until it goes off (default its Windup). A Revenge's wipe
 -- passes neither, so nothing goes off on the player it brought back.
-local function kill(enemy: Enemy, goesOff: boolean?, fuse: number?)
+local function kill(enemy: Enemy, goesOff: boolean?, fuse: number?, killer: Player?)
 	enemy.Alive = false
 	enemy.Health = 0
 	local encounter = enemy.Encounter
@@ -608,6 +703,10 @@ local function kill(enemy: Enemy, goesOff: boolean?, fuse: number?)
 		encounter.Remains[enemy.Id] = enemy
 		remains[enemy.Id] = enemy
 	end
+	local event = encounter.Event
+	if event and event.OnKilled then
+		task.spawn(event.OnKilled, enemy.Id, killer)
+	end
 end
 
 local function dropRemains(encounter: Encounter, enemy: Enemy)
@@ -622,7 +721,7 @@ end
 ------------------------------------------------------------------------
 
 local function finishWave(encounter: Encounter)
-	if encounter.WaveIndex >= #encounter.Area.Config.Waves then
+	if encounter.WaveIndex >= #(encounter.Area.Config :: any).Waves then
 		endEncounter(encounter, "Cleared")
 	else
 		setPhase(encounter, "Between", serverNow() + EncounterConfig.WAVE_DELAY)
@@ -713,6 +812,18 @@ end
 -- One hit of the attack: its first at LandsAt, then one per tick. The
 -- cooldown counts from the last.
 local function landAttack(enemy: Enemy, attack: ActiveAttack, context)
+	-- A kind that summons (a feed sack's minions) does it once, as it first
+	-- lands.
+	if not attack.Landed and attack.Kind.Summon and enemy.Alive then
+		local types, positions = {}, {}
+		for _, summon in attack.Kind.Summon(enemy, attack, context) do
+			table.insert(types, summon.Type)
+			table.insert(positions, EnemyBrain.ClampToBounds(summon.Position, context.Bounds))
+		end
+		if #types > 0 then
+			spawnEnemies(enemy.Encounter, types, false, positions)
+		end
+	end
 	attack.Landed = true
 	attack.TicksLeft -= 1
 	attack.NextTickAt += attack.Config.TickInterval or 0
@@ -732,7 +843,8 @@ local function landAttack(enemy: Enemy, attack: ActiveAttack, context)
 		end
 		humanoid:TakeDamage(config.Damage)
 		local knockback = config.Knockback
-		if knockback and not attack.KnockedBack[player] then
+		-- A trapped player can be hurt, never thrown.
+		if knockback and not attack.KnockedBack[player] and not TrapService.IsTrapped(player) then
 			attack.KnockedBack[player] = true
 			KnockbackService.Throw(character, enemy.Position, knockback.Force, knockback.Up, knockback.Stun)
 		end
@@ -750,6 +862,15 @@ local function applyHazardHit(enemy: Enemy, attack: ActiveAttack, player: Player
 		return
 	end
 	humanoid:TakeDamage(hazard.Damage)
+	-- A trapping hazard (a falling cage) locks them in instead of throwing;
+	-- a trapped player can be hurt, never thrown.
+	if hazard.Trap and humanoid.Health > 0 then
+		TrapService.Trap(player, hazard.Trap)
+		return
+	end
+	if TrapService.IsTrapped(player) then
+		return
+	end
 	local knockback = attack.Config.Knockback
 	local knockKey = Hazards.KnockKeyOf(hazard)
 	local thrownKey = `{player.UserId}/{knockKey}`
@@ -797,7 +918,7 @@ local function chooseAttack(enemy: Enemy, context, allowSpecial: boolean): { Nam
 	local phasesStarted = enemy.NextPhase - 1
 	for name, config in enemy.Config.Attacks :: { [string]: EnemiesConfig.Attack } do
 		local weight = config.Weight or 1
-		if weight <= 0 or context.Now < (enemy.AttackReadyAt[name] or enemy.HittableAt) then
+		if weight <= 0 or context.Now < (enemy.AttackReadyAt[name] or enemy.RisenAt) then
 			continue
 		end
 		if not allowSpecial and not config.Basic then
@@ -840,7 +961,7 @@ local function beginAttack(enemy: Enemy, name: string, plan: any, now: number, w
 		Plan = plan,
 		StartAt = now,
 		LandsAt = landsAt,
-		EndsAt = EnemiesConfig.AttackEnd(config, landsAt),
+		EndsAt = EnemiesConfig.AttackEnd(config, landsAt, plan),
 		Landed = false,
 		TicksLeft = config.Ticks or 1,
 		NextTickAt = landsAt,
@@ -1052,7 +1173,7 @@ end
 local function tickEncounter(encounter: Encounter, dt: number)
 	-- Its party is gone (disbanded with nobody inside, or everyone left the
 	-- server): nobody is left to come back to it.
-	if not PartyService.GetById(encounter.PartyId) then
+	if not encounter.Event and not PartyService.GetById(encounter.PartyId :: number) then
 		endEncounter(encounter, "Removed")
 		return
 	end
@@ -1075,11 +1196,14 @@ local function tickEncounter(encounter: Encounter, dt: number)
 		end
 	end
 	if not resting then
-		local scale = scaleFor(#inside)
+		local scale = scaleFor(encounter, #inside)
 		if scale ~= encounter.Scale then
 			rescale(encounter, scale)
 		end
-		advance(encounter)
+		-- An event fight has no waves: its event spawns what it needs.
+		if not encounter.Event then
+			advance(encounter)
+		end
 		if encounters[encounter.Id] ~= encounter then
 			return
 		end
@@ -1091,7 +1215,7 @@ local function tickEncounter(encounter: Encounter, dt: number)
 	local targetPositions = {}
 	for _, member in inside do
 		local root = livingRoot(member)
-		if root and AreaPresence.IsStandingIn(member, encounter.Area.Name) then
+		if root and isStandingIn(encounter, member) then
 			table.insert(targets, { Player = member, Root = root })
 			table.insert(targetPositions, root.Position)
 		end
@@ -1141,7 +1265,18 @@ local function tickEncounter(encounter: Encounter, dt: number)
 		end
 	end
 	EnemyBrain.Step(moving, targetPositions, dt, bounds)
-	local context = { Now = now, Targets = targets, Bounds = bounds, Resting = resting }
+	-- CountAlive(type): how many of that enemy the fight has alive (a summon
+	-- keeps to its cap).
+	local function countAlive(enemyType: string): number
+		local count = 0
+		for _, other in encounter.Enemies do
+			if other.Type == enemyType then
+				count += 1
+			end
+		end
+		return count
+	end
+	local context = { Now = now, Targets = targets, Bounds = bounds, Resting = resting, CountAlive = countAlive }
 	tickAttacks(encounter, moving, context)
 	tickRemains(encounter, context)
 	-- Once they've all settled at home there's nothing new to send.
@@ -1221,17 +1356,11 @@ end
 -- ATTACKER_AREA_TOLERANCE studs (flat): only players in the fight can hurt
 -- it, as only they can be hurt by it.
 local function standsIn(root: BasePart, area: AreaPresence.Area): boolean
-	local offset = area.CFrame:PointToObjectSpace(root.Position)
-	local margin = EncounterConfig.ATTACKER_AREA_TOLERANCE
-	return math.abs(offset.X) <= area.Size.X / 2 + margin and math.abs(offset.Z) <= area.Size.Z / 2 + margin
+	return rootIn(root, area, EncounterConfig.ATTACKER_AREA_TOLERANCE)
 end
 
 local function onHits(player: Player, records: any)
 	if typeof(records) ~= "table" then
-		return
-	end
-	local party = PartyService.GetParty(player)
-	if not party then
 		return
 	end
 	local root = livingRoot(player)
@@ -1281,7 +1410,7 @@ local function onHits(player: Player, records: any)
 				else 0
 			local valid = enemy ~= nil
 				and enemy.Alive
-				and enemy.Encounter.PartyId == party.Id
+				and isMember(enemy.Encounter, player)
 				-- A fight nobody is inside is waiting, not being fought: its enemies
 				-- don't chase or attack anyone, so hits from outside would win it
 				-- (and open the next area) at no risk.
@@ -1314,6 +1443,10 @@ local function onHits(player: Player, records: any)
 				elseif fireMode.HitScale
 				then DamageMath.Scaled(weaponConfig, step, fireMode.HitScale(weaponConfig, shot.ClaimedTotal - 1))
 				else fullDamage
+			local crit = CritService.Decide(player, shot, id)
+			if crit then
+				damage = DamageMath.Critical(damage)
+			end
 			enemy.Health -= damage
 			-- Shoved away from the attacker, or from the blast (or pulled toward
 			-- it, a special's Pull); a frozen one stays put.
@@ -1323,8 +1456,12 @@ local function onHits(player: Player, records: any)
 			end
 
 			local encounter = enemy.Encounter
+			local event = encounter.Event
+			if event and event.OnHit then
+				task.spawn(event.OnHit, player, enemy.Id, damage)
+			end
 			if enemy.Health <= 0 then
-				kill(enemy, true)
+				kill(enemy, true, nil, player)
 			else
 				chill(enemy, shot.WeaponId, weaponConfig.Freeze, damage, now)
 				checkPhase(enemy)
@@ -1337,6 +1474,7 @@ local function onHits(player: Player, records: any)
 				By = player.UserId,
 				Seq = seq,
 				Damage = damage,
+				Crit = crit or nil,
 			})
 		end
 	end
@@ -1543,7 +1681,7 @@ local function onHazardHit(player: Player, encounterId: any, enemyId: any, start
 		return
 	end
 	local encounter = enemy.Encounter
-	if not encounter.Viewers[player] or not AreaPresence.IsInside(player, encounter.Area.Name) or not livingRoot(player) then
+	if not encounter.Viewers[player] or not isInside(encounter, player) or not livingRoot(player) then
 		return
 	end
 	local attack = enemy.OpenAttacks and enemy.OpenAttacks[startAt]
@@ -1577,7 +1715,13 @@ local function devHurtBosses(player: Player)
 	if not RunService:IsStudio() or not party then
 		return
 	end
-	for _, encounter in encountersOf(party.Id) do
+	local list = encountersOf(party.Id)
+	for _, encounter in encounters do
+		if encounter.Event and isMember(encounter, player) then
+			table.insert(list, encounter)
+		end
+	end
+	for _, encounter in list do
 		local changes = {}
 		for _, enemy in encounter.Enemies do
 			if enemy.IsBoss and enemy.Alive then
@@ -1614,6 +1758,124 @@ function EncounterService.KillAllIn(player: Player, areaName: string): boolean
 		fireViewers(encounter, RemoteConfig.Combat.EnemyHealth.Name, encounter.Id, changes)
 	end
 	return true
+end
+
+------------------------------------------------------------------------
+-- Event fights (the world boss)
+------------------------------------------------------------------------
+
+-- Starts an event fight in `spec`'s box, with no enemies yet. Returns its id.
+function EncounterService.StartEvent(spec: EventSpec): number
+	local area = { Name = spec.Name, CFrame = spec.CFrame, Size = spec.Size, Config = nil :: any }
+	local encounter = newEncounter(nil, area :: any, spec)
+	-- No waves: it's fighting from the start, as far as clients care.
+	encounter.Phase = "Boss"
+	for _, member in spec.Members() do
+		reconcile(member)
+	end
+	return encounter.Id
+end
+
+-- Its members changed: whoever joined sees it, whoever left stops.
+function EncounterService.RefreshEvent(encounterId: number, players: { Player })
+	if not encounters[encounterId] then
+		return
+	end
+	for _, player in players do
+		reconcile(player)
+	end
+end
+
+-- Spawns `enemyType` in event fight `encounterId` at `position` (flat),
+-- facing `facing`. Returns its id, or nil.
+function EncounterService.SpawnIn(encounterId: number, enemyType: string, position: Vector3, isBoss: boolean, facing: Vector3?): number?
+	local encounter = encounters[encounterId]
+	if not encounter then
+		return nil
+	end
+	local created = spawnEnemies(encounter, { enemyType }, isBoss, { position }, true)[1]
+	if not created then
+		return nil
+	end
+	if facing and facing.Magnitude > 0.01 then
+		created.Facing = (facing * FLAT).Unit
+	end
+	return created.Id
+end
+
+-- Sets the enemy going with its attack `name` now, whatever it's doing (an
+-- entrance). False if it can't (no such enemy or attack, or no plan).
+function EncounterService.ForceAttack(encounterId: number, enemyId: number, name: string): boolean
+	local encounter = encounters[encounterId]
+	local enemy = enemies[enemyId]
+	local config = enemy and enemy.Config.Attacks and (enemy.Config.Attacks :: any)[name]
+	if not encounter or not enemy or enemy.Encounter ~= encounter or not config then
+		return false
+	end
+	local now = serverNow()
+	local context = { Now = now, Targets = {}, Bounds = { CFrame = encounter.Area.CFrame, Size = encounter.Area.Size, Margin = 0, Obstacles = {} } }
+	local plan = EnemyAttacks[config.Kind].Plan(enemy, config, context)
+	if not plan then
+		return false
+	end
+	if enemy.Attack then
+		enemy.Attack.Cancelled = true
+		enemy.Attack = nil
+	end
+	startAttack(encounter, enemy, name, plan, now, true)
+	return true
+end
+
+-- Shields (`hittable` false: nothing can hurt it until told otherwise) or
+-- unshields the enemy, and tells every viewer.
+function EncounterService.SetHittable(encounterId: number, enemyId: number, hittable: boolean)
+	local encounter = encounters[encounterId]
+	local enemy = enemies[enemyId]
+	if not encounter or not enemy or enemy.Encounter ~= encounter then
+		return
+	end
+	-- Unshielded mid-way through an Invulnerable attack (an entrance), it
+	-- stays unhittable until that ends, as clients work out for themselves.
+	local attack = enemy.Attack
+	local invulnerableUntil = if attack and attack.Config.Invulnerable and not attack.Cancelled then attack.EndsAt else 0
+	enemy.HittableAt = if hittable then math.max(serverNow(), invulnerableUntil) else SHIELDED_UNTIL
+	fireViewers(encounter, RemoteConfig.Combat.EnemyHittable.Name, encounter.Id, enemy.Id, enemy.HittableAt)
+end
+
+-- { Health, MaxHealth } of a living enemy, or nil once it's gone.
+function EncounterService.GetEnemyHealth(enemyId: number): (number?, number?)
+	local enemy = enemies[enemyId]
+	if not enemy or not enemy.Alive then
+		return nil, nil
+	end
+	return enemy.Health, enemy.MaxHealth
+end
+
+-- Every enemy left in event fight `encounterId` dies at once (its boss fell,
+-- so its minions go with it): death pops for viewers, nothing goes off.
+function EncounterService.KillAll(encounterId: number)
+	local encounter = encounters[encounterId]
+	if not encounter or not encounter.Event then
+		return
+	end
+	local changes = {}
+	for _, enemy in encounter.Enemies do
+		if enemy.Alive then
+			kill(enemy)
+			table.insert(changes, { Id = enemy.Id, Health = 0, MaxHealth = enemy.MaxHealth })
+		end
+	end
+	if #changes > 0 then
+		fireViewers(encounter, RemoteConfig.Combat.EnemyHealth.Name, encounter.Id, changes)
+	end
+end
+
+-- Ends event fight `encounterId` (its viewers drop it, enemies and all).
+function EncounterService.EndEvent(encounterId: number, reason: string)
+	local encounter = encounters[encounterId]
+	if encounter and encounter.Event then
+		endEncounter(encounter, reason)
+	end
 end
 
 -- Whether `player`'s party has a fight in `areaName` with an enemy alive.

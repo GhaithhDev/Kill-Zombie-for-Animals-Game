@@ -2,19 +2,25 @@
 	WorldBossHudController
 
 	Drives the world boss UI, which is authored in Studio under
-	StarterGui.HUD.WorldBoss; this only fills in text, shows and hides things,
-	and moves the health bar. It also keeps HUD.BossAriveTimer's text counting
-	down for everyone (COUNTDOWN_TEXT). Everything it shows comes from
-	ReplicatedStorage.WorldBossState, the boss model's attributes, the local
-	player's InWorldBoss / WorldBossDamage attributes and the Leaderboard remote.
+	StarterGui.HUD.WorldBoss and HUD.TopCenter; this only fills in text, shows and hides things,
+	and moves the health bar. Everything it shows comes from
+	ReplicatedStorage.WorldBossState (its phase, the boss's health, shield and
+	objective) and the local player's InWorldBoss attribute. Who did what is
+	shown after the fight (WorldBossResultsController), not during it.
 
-	  HUD.WorldBoss
-	    Invite        not in the fight, while one is coming or running
+	The top middle of the screen is HUD.TopCenter, a UIListLayout stack, so a
+	hidden piece takes no room and the Invite pushes HUD.TopCenter.Encounter
+	down under it. During the join window the Invite shows whatever the player
+	is doing; the countdown row above it is WorldBossCountdownController's.
+
+	  HUD.TopCenter
+	    Invite          not in the fight, during the join window (Warning)
 	      Title, Status, Join
+	  HUD.WorldBoss
 	    BossBar       in the fight
 	      BossName, Timer, Bar { Trail, Fill, HealthText }
-	    Leaderboard   in the fight
-	      Rows { RowTemplate (cloned once per leaderboard place) }, MyDamage
+	    Objective     in the fight, from the intro: what to do (free the
+	                  animals, then attack), with a UIScale
 	    Leave         in the fight, until it ends
 	    Result        in the fight, when it ends
 	      Defeated, Escaped
@@ -32,10 +38,10 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local WorldBossConfig = require(ReplicatedStorage.Shared.Configs.WorldBossConfig)
 
 --//Packages
+local GuiScaleUtils = require(ReplicatedStorage.Shared.Packages.GuiScaleUtils)
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
-local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
+local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 local TimeFormat = require(ReplicatedStorage.Shared.Packages.TimeFormat)
-local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 
 --//Combat
 local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
@@ -47,14 +53,10 @@ local localPlayer = Players.LocalPlayer
 
 local JUICE = WorldBossConfig.JUICE
 local OPEN_PHASES = { Warning = true, Intro = true, Fighting = true }
-local TIMER_REFRESH = 0.2
 
 local WorldBossHudController = {}
 
-local function formatTime(seconds: number): string
-	seconds = math.max(0, math.ceil(seconds))
-	return string.format("%d:%02d", seconds // 60, seconds % 60)
-end
+local formatTime = TimeFormat.FormatCountdown
 
 local function withCommas(value: number): string
 	local formatted = tostring(math.floor(value))
@@ -69,11 +71,9 @@ end
 
 function WorldBossHudController.Start()
 	local state = ReplicatedStorage:WaitForChild("WorldBossState")
-	local bossValue = state:WaitForChild("Boss") :: ObjectValue
-	local bossTrove = Trove.new()
 
 	local root = UIRef.Await({ "HUD", "WorldBoss" })
-	local invite = root:WaitForChild("Invite") :: Frame
+	local invite = UIRef.Await({ "HUD", "TopCenter", "Invite" }) :: Frame
 	local inviteTitle = invite:WaitForChild("Title") :: TextLabel
 	local inviteStatus = invite:WaitForChild("Status") :: TextLabel
 	local joinButton = invite:WaitForChild("Join") :: GuiButton
@@ -85,11 +85,9 @@ function WorldBossHudController.Start()
 	local barTrail = bar:WaitForChild("Trail") :: Frame
 	local barFill = bar:WaitForChild("Fill") :: Frame
 	local healthText = bar:WaitForChild("HealthText") :: TextLabel
+	local fillColor = barFill.BackgroundColor3
+	local objective = root:WaitForChild("Objective") :: TextLabel
 
-	local board = root:WaitForChild("Leaderboard") :: Frame
-	local rowsFrame = board:WaitForChild("Rows")
-	local rowTemplate = rowsFrame:WaitForChild("RowTemplate") :: TextLabel
-	local myDamage = board:WaitForChild("MyDamage") :: TextLabel
 
 	local leaveButton = root:WaitForChild("Leave") :: GuiButton
 
@@ -100,27 +98,16 @@ function WorldBossHudController.Start()
 		Escaped = result:WaitForChild("Escaped") :: GuiObject,
 	}
 
-	local countdownLabel = UIRef.Await({ "HUD", "BossAriveTimer", "TextLabel" }) :: TextLabel
 
-	local rows = {}
-	for i = 1, WorldBossConfig.LEADERBOARD_SIZE do
-		local row = rowTemplate:Clone()
-		row.Name = `Row{i}`
-		row.LayoutOrder = i
-		row.Text = ""
-		row.Visible = true
-		row.Parent = rowsFrame
-		rows[i] = row
-	end
 
 	local function inFight(): boolean
 		return localPlayer:GetAttribute("InWorldBoss") == true
 	end
 
 	local function updateHealth(animate: boolean)
-		local boss = bossValue.Value
-		local maxHealth = (boss and boss:GetAttribute("MaxHealth")) or state:GetAttribute("MaxHealth") or 1
-		local health = if boss then boss:GetAttribute("Health") or maxHealth else maxHealth
+		local maxHealth = math.max(state:GetAttribute("BossMaxHealth") or 1, 1)
+		local health = state:GetAttribute("BossHealth") or maxHealth
+		barFill.BackgroundColor3 = if state:GetAttribute("Shielded") then JUICE.SHIELDED_BAR_COLOR else fillColor
 		local size = UDim2.fromScale(math.clamp(health / maxHealth, 0, 1), 1)
 		healthText.Text = `{withCommas(health)} / {withCommas(maxHealth)}`
 
@@ -140,13 +127,40 @@ function WorldBossHudController.Start()
 		end
 	end
 
+	-- Pops the Invite in as it appears. The stack follows its UIScale, so
+	-- Encounter slides down as it grows in.
+	local function showInvite(visible: boolean)
+		if visible and not invite.Visible then
+			GuiScaleUtils.Pop(invite, JUICE.INVITE_POP_FROM, JUICE.INVITE_POP_TIME)
+		end
+		invite.Visible = visible
+	end
+
 	local function updateVisibility()
-		local open = OPEN_PHASES[state:GetAttribute("Phase")] == true
+		local phase = state:GetAttribute("Phase")
 		local joined = inFight()
-		invite.Visible = not joined and open
+		showInvite(phase == "Warning" and not joined)
 		bossBar.Visible = joined
-		board.Visible = joined
-		leaveButton.Visible = joined and open
+		leaveButton.Visible = joined and OPEN_PHASES[phase] == true
+		objective.Visible = joined and (phase == "Intro" or phase == "Fighting") and state:GetAttribute("ObjectiveTotal") ~= nil
+	end
+
+	-- The objective's line: cages left while shielded, then the call to
+	-- attack. It pops whenever its text changes.
+	local function updateObjective()
+		local text = if state:GetAttribute("Shielded")
+			then TextTemplate.Fill(WorldBossConfig.OBJECTIVE.RESCUE_TEXT, {
+				done = state:GetAttribute("ObjectiveDone") or 0,
+				total = state:GetAttribute("ObjectiveTotal") or 0,
+			})
+			else WorldBossConfig.OBJECTIVE.ATTACK_TEXT
+		if objective.Text ~= text then
+			objective.Text = text
+			if objective.Visible then
+				GuiScaleUtils.Pop(objective, 1 + JUICE.OBJECTIVE_POP, JUICE.OBJECTIVE_POP_TIME)
+			end
+		end
+		updateVisibility()
 	end
 
 	local function updateTimers()
@@ -157,28 +171,17 @@ function WorldBossHudController.Start()
 		bossName.Text = name
 
 		if phase == "Warning" then
-			inviteStatus.Text = `Arrives in {formatTime(remaining)}`
-			timer.Text = `Arrives in {formatTime(remaining)}`
+			local left = { time = formatTime(remaining) }
+			inviteStatus.Text = TextTemplate.Fill(WorldBossConfig.INVITE_STATUS_TEXT, left)
+			timer.Text = TextTemplate.Fill(WorldBossConfig.WAITING_TIMER_TEXT, left)
 		elseif phase == "Intro" then
-			inviteStatus.Text = "Is here! Join the fight!"
-			timer.Text = formatTime(WorldBossConfig.FIGHT_TIME)
+			local boss = WorldBossConfig.Bosses[state:GetAttribute("BossKey") or ""]
+			timer.Text = if boss then formatTime(boss.FightTime) else ""
 		elseif phase == "Fighting" then
-			inviteStatus.Text = `Is here! {formatTime(remaining)} left`
 			timer.Text = formatTime(remaining)
 		else
 			timer.Text = ""
 		end
-
-		-- Time until the boss arrives while it's coming, until it escapes
-		-- while it's here.
-		local untilNext = remaining
-		if phase == "Idle" then
-			untilNext += WorldBossConfig.WARNING_TIME
-		elseif phase == "Intro" then
-			untilNext += WorldBossConfig.FIGHT_TIME
-		end
-		local template = WorldBossConfig.COUNTDOWN_TEXT[phase] or ""
-		countdownLabel.Text = string.gsub(template, "{time}", TimeFormat.FormatDuration(math.ceil(untilNext)))
 	end
 
 	local function showResult(phase: string)
@@ -201,43 +204,27 @@ function WorldBossHudController.Start()
 		end)
 	end
 
-	local function watchBoss()
-		bossTrove:Clean()
-		local boss = bossValue.Value
-		if boss then
-			bossTrove:Connect(boss:GetAttributeChangedSignal("Health"), function()
-				updateHealth(true)
-			end)
-		end
+	state:GetAttributeChangedSignal("BossHealth"):Connect(function()
+		updateHealth(true)
+	end)
+	state:GetAttributeChangedSignal("BossMaxHealth"):Connect(function()
 		updateHealth(false)
+	end)
+	for _, name in { "Shielded", "ObjectiveDone", "ObjectiveTotal" } do
+		state:GetAttributeChangedSignal(name):Connect(function()
+			updateObjective()
+			updateHealth(false)
+		end)
 	end
-
-	local function updateMyDamage()
-		myDamage.Text = `You: {NumberFormat.Format(localPlayer:GetAttribute("WorldBossDamage") or 0)}`
-	end
-
-	bossValue.Changed:Connect(watchBoss)
 	state:GetAttributeChangedSignal("Phase"):Connect(function()
 		local phase = state:GetAttribute("Phase")
 		updateVisibility()
 		updateTimers()
 		if phase == "Defeated" or phase == "Escaped" then
 			showResult(phase)
-		elseif phase == "Warning" then
-			for _, row in rows do
-				row.Text = ""
-			end
 		end
 	end)
 	localPlayer:GetAttributeChangedSignal("InWorldBoss"):Connect(updateVisibility)
-	localPlayer:GetAttributeChangedSignal("WorldBossDamage"):Connect(updateMyDamage)
-
-	Net:Connect(RemoteConfig.WorldBoss.Leaderboard.Name, function(top)
-		for i, row in rows do
-			local entry = top[i]
-			row.Text = if entry then `{i}. {entry.Name}  {NumberFormat.Format(entry.Damage)}` else ""
-		end
-	end)
 
 	joinButton.Activated:Connect(function()
 		JuiceDirector.PlaySound(JUICE.BUTTON_SOUND)
@@ -251,16 +238,16 @@ function WorldBossHudController.Start()
 	local sinceTimerUpdate = 0
 	RunService.Heartbeat:Connect(function(dt)
 		sinceTimerUpdate += dt
-		if sinceTimerUpdate >= TIMER_REFRESH then
+		if sinceTimerUpdate >= WorldBossConfig.COUNTDOWN_REFRESH then
 			sinceTimerUpdate = 0
 			updateTimers()
 		end
 	end)
 
-	watchBoss()
+	updateHealth(false)
+	updateObjective()
 	updateVisibility()
 	updateTimers()
-	updateMyDamage()
 end
 
 return WorldBossHudController

@@ -31,6 +31,9 @@ local IndexService
 -- cycle. Only read from BuildAnimalModel, which needs a Tool in a player's
 -- hand and so likewise can't run before Start.
 local AnimalsService
+-- Same again: SellService requires this module. Read when a Tool is built,
+-- which needs a loaded profile and so can't run before Start assigns it.
+local SellService
 
 local AnimalModels = ReplicatedStorage.Shared.Assets.Animals
 
@@ -244,6 +247,9 @@ local function CreateAnimalTool(animalName: string, size: string, animalId: stri
 	tool:SetAttribute("AnimalId", animalId)
 	tool:SetAttribute("Category", "Pets")
 	tool:SetAttribute(InventoryConfig.RARITY_ATTRIBUTE, AnimalsConfig.GetRarity(animalName))
+	-- What the sell panel shows, sorts and totals; SellService pays the same figure.
+	tool:SetAttribute("WeightKg", weight)
+	tool:SetAttribute("SellValue", SellService.GetAnimalValue(animalName, size))
 
 	local handle = PartUtils.createToolHandle()
 	handle.Parent = tool
@@ -451,6 +457,7 @@ end
 function InventoryService.Start(Services)
 	IndexService = Services.IndexService
 	AnimalsService = Services.AnimalsService
+	SellService = Services.SellService
 
 	for _, player in Players:GetPlayers() do
 		InventoryService.SetupPlayer(player)

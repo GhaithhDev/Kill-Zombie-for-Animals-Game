@@ -105,7 +105,24 @@ function DeathOfferController.Start(Controllers)
 		Revive = frame:WaitForChild("ReviveFrame") :: GuiObject,
 		Revenge = frame:WaitForChild("RevengeFrame") :: GuiObject,
 	}
+	local giveUpHolder = frame:WaitForChild("GiveUpFrame") :: GuiObject
 	PopupController.Register(frame, nil, nil, true, nil)
+
+	-- The buttons on show, in this order, spread evenly round the middle
+	-- (BUTTON_SPACING apart), so a missing one leaves no gap.
+	local function layOut()
+		local shown = {}
+		for _, key in { "Revive", "Revenge" } do
+			if holders[key].Visible then
+				table.insert(shown, holders[key])
+			end
+		end
+		table.insert(shown, giveUpHolder)
+		for index, holder in shown do
+			local x = 0.5 + (index - (#shown + 1) / 2) * ReviveConfig.BUTTON_SPACING
+			holder.Position = UDim2.new(x, 0, holder.Position.Y.Scale, holder.Position.Y.Offset)
+		end
+	end
 
 	-- Bumped by every offer, so an old countdown stops.
 	local generation = 0
@@ -169,6 +186,7 @@ function DeathOfferController.Start(Controllers)
 		for key, holder in holders do
 			holder.Visible = offered[key] ~= nil
 		end
+		layOut()
 		if not open then
 			SoundController.PlayLocalSound(ReviveConfig.OPEN_SOUND)
 		end

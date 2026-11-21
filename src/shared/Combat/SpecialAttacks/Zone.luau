@@ -13,6 +13,9 @@
 	field's size following the player. Style Fire throws Embers puffs of
 	EmberParticles off its edge each tick; Style Storm drops Bolts bolts somewhere in it each
 	tick on teammates' screens (the user sees the real zaps).
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig):
+	TickArcs (Fire) or StormSparks (Storm) every few ticks.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,6 +24,7 @@ local RunService = game:GetService("RunService")
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
 local Lightning = require(ReplicatedStorage.Shared.Combat.Lightning)
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
 
 local Zone = {}
 
@@ -97,8 +101,27 @@ function Zone.Show(view)
 
 	local storm = view:Get("Style") == "Storm"
 	local ticks = math.floor(view:Get("Duration") / view:Get("TickInterval"))
-	for _ = 1, ticks do
+	local tickArcs, sparks = view:Get("TickArcs"), view:Get("StormSparks")
+	for tick = 1, ticks do
 		local center = Fx.Ground(root.Position)
+		if storm and sparks and tick % sparks.Every == 1 % sparks.Every then
+			local phase = math.rad(tick * sparks.PhaseStep)
+			for j = 1, sparks.Count do
+				local angle = phase + j * 2 * math.pi / sparks.Count
+				local point = center + Vector3.new(math.cos(angle) * radius, sparks.Lift, math.sin(angle) * radius)
+				local kink = point + sparks.Kink
+				Fx.Line(point, kink, sparks.Width, color, sparks.Time)
+				Fx.Line(kink, kink + sparks.Tip, sparks.TipWidth, color, sparks.Time)
+			end
+		elseif not storm and tickArcs and tick % tickArcs.Every == 1 % tickArcs.Every then
+			local base = CFrame.new(center + UP * tickArcs.Lift) * CFrame.Angles(0, math.rad(tick * tickArcs.PhaseStep), 0)
+			for k, width in tickArcs.Widths do
+				local style = table.clone(tickArcs)
+				style.Width = width
+				local facing = base * CFrame.Angles(0, (k - 1) * 2 * math.pi / #tickArcs.Widths, 0)
+				Flourish.Arc(facing, radius * tickArcs.RadiusShare, color, style)
+			end
+		end
 		if storm then
 			if not view.IsLocal then
 				for _ = 1, view:Get("Bolts") do

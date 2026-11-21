@@ -18,7 +18,7 @@
 	layout):
 	  WeaponName       TextLabel
 	  Preview          ViewportFrame: the weapon, spinning while the shop is open
-	  Icon             ImageLabel, unused (weapons have no image), kept hidden
+	  Icon             ImageLabel for the matching shop artwork
 	  PowerPill.Power  its damage per second (WeaponStats.DamagePerSecond)
 	  Buy              the raised two-look Cash button (RaisedButton): the price
 	                   while not owned (green when affordable), EQUIP once owned;
@@ -201,10 +201,21 @@ local function FillCard(card: GuiObject, weaponId: string)
 		dps = NumberFormat.Format(math.floor(WeaponStats.DamagePerSecond(config))),
 	}))
 	local icon = Content(card):FindFirstChild("Icon")
-	if icon and icon:IsA("GuiObject") then
+	local preview = Content(card):FindFirstChild("Preview")
+	local artwork = ReplicatedStorage.Shared.Assets.WeaponShopIcons:FindFirstChild(weaponId)
+	if icon and icon:IsA("ImageLabel") and artwork and artwork:IsA("StringValue") and artwork.Value ~= "" then
+		icon.Image = artwork.Value
+		icon.ScaleType = Enum.ScaleType.Fit
+		icon.BackgroundTransparency = 1
+		icon.Visible = true
+		if preview and preview:IsA("ViewportFrame") then
+			preview.Visible = false
+		end
+		return
+	end
+	if icon and icon:IsA("ImageLabel") then
 		icon.Visible = false
 	end
-	local preview = Content(card):FindFirstChild("Preview")
 	local template = ReplicatedStorage.Shared.Assets.Weapons:FindFirstChild(config.Model)
 	if preview and preview:IsA("ViewportFrame") and template and template:IsA("Model") then
 		table.insert(previewModels, ViewportPreview.Show(preview, template, CARD.MODEL_ROTATION))

@@ -15,7 +15,7 @@ local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacks
 
 local GroundLift = require(script.Parent.GroundLift)
 
-local DISC_THICKNESS = 0.2
+local DISC_THICKNESS = EnemyAttacksConfig.GROUND_LIFT.THICKNESS
 -- The smallest the fill is drawn, so a zero-size part never shows up.
 local MIN_DIAMETER = 0.05
 
@@ -68,7 +68,7 @@ function GroundCircle.new(config, ground: Vector3, radius: number): GroundCircle
 		Ring = disc(config, get(config, "TelegraphTransparency")),
 		Fill = disc(config, get(config, "TelegraphFillTransparency")),
 	}, GroundCircle)
-	place(self.Ring :: BasePart, ground, radius * 2, self.Lift + 0.05)
+	place(self.Ring :: BasePart, ground, radius * 2, self.Lift + EnemyAttacksConfig.GROUND_LIFT.OUTLINE_LIFT)
 	self:SetProgress(0)
 	return self
 end
@@ -82,7 +82,7 @@ function GroundCircle.MoveTo(self: GroundCircle, ground: Vector3)
 		self.LiftAt = ground
 	end
 	if self.Ring then
-		place(self.Ring, ground, self.Radius * 2, self.Lift + 0.05)
+		place(self.Ring, ground, self.Radius * 2, self.Lift + EnemyAttacksConfig.GROUND_LIFT.OUTLINE_LIFT)
 	end
 end
 
@@ -90,7 +90,7 @@ end
 function GroundCircle.SetProgress(self: GroundCircle, alpha: number)
 	self.Progress = alpha
 	if self.Fill then
-		place(self.Fill, self.Ground, math.max(self.Radius * 2 * math.clamp(alpha, 0, 1), MIN_DIAMETER), self.Lift + 0.1)
+		place(self.Fill, self.Ground, math.max(self.Radius * 2 * math.clamp(alpha, 0, 1), MIN_DIAMETER), self.Lift + EnemyAttacksConfig.GROUND_LIFT.FILL_LIFT)
 	end
 end
 
@@ -98,7 +98,7 @@ end
 function GroundCircle.SetRadius(self: GroundCircle, radius: number)
 	self.Radius = math.max(radius, MIN_DIAMETER)
 	if self.Ring then
-		place(self.Ring, self.Ground, self.Radius * 2, self.Lift + 0.05)
+		place(self.Ring, self.Ground, self.Radius * 2, self.Lift + EnemyAttacksConfig.GROUND_LIFT.OUTLINE_LIFT)
 	end
 	self:SetProgress(self.Progress or 0)
 end

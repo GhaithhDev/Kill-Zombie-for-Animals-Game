@@ -30,6 +30,27 @@ return {
 			Green = 3733507434,
 			Blue = 3733507447,
 		},
+		-- The crit chance ladder (CritConfig.LADDER, CritService), bought one
+		-- step at a time from HUD.PlusCritical. Keys must match its PassIds.
+		-- Created through Open Cloud on 2026-11-19, 8 to 2,500 Robux.
+		Crit = {
+			Crit25 = 3733618289,
+			Crit30 = 3733618442,
+			Crit35 = 3733618470,
+			Crit40 = 3733618493,
+			Crit45 = 3733618516,
+			Crit50 = 3733618537,
+			Crit55 = 3733618703,
+			Crit60 = 3733618733,
+			Crit65 = 3733618764,
+			Crit70 = 3733618785,
+			Crit75 = 3733618806,
+			Crit80 = 3733618963,
+			Crit85 = 3733618981,
+			Crit90 = 3733619007,
+			Crit95 = 3733619028,
+			Crit100 = 3733619050,
+		},
 	},
 
 	DevProducts = {
@@ -40,6 +61,10 @@ return {
 		-- Server Boost tiers x2, x4, x6, x8, x10 (ServerBoostService,
 		-- ServerBoostConfig). A 0 tier is granted free in Studio.
 		ServerBoost = { 3733507920, 3733508085, 3733507977, 3733507986, 3733508045 },
+		-- Skips the wait for the next world boss: the join window opens for the
+		-- whole server at once (WorldBossService; the Skip button on
+		-- HUD.TopCenter.WorldBossTimer). A 0 is free in Studio.
+		SkipBossWait = 3733589113,
 		-- Claims the offline earnings popup's cash times
 		-- OfflineEarningsConfig.BOOST.MULTIPLIER (OfflineEarningsService).
 		OfflineEarningsBoost = 3733506963,

@@ -62,6 +62,7 @@ IntroConfig.Loading = {
 		"Buy better weapons to take on tougher areas.",
 		"Bigger animals earn far more Cash.",
 		"Invite friends: a party fights together.",
+		"Tired of the cage drop cutscene? Turn it off in Settings.",
 	},
 	TipSeconds = 4,
 	TipFadeTime = 0.25,

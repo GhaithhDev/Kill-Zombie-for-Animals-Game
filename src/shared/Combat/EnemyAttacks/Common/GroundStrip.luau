@@ -15,7 +15,7 @@ local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacks
 
 local GroundLift = require(script.Parent.GroundLift)
 
-local THICKNESS = 0.2
+local THICKNESS = EnemyAttacksConfig.GROUND_LIFT.THICKNESS
 -- The shortest the fill is drawn, so a zero-size part never shows up.
 local MIN_LENGTH = 0.05
 
@@ -72,7 +72,7 @@ function GroundStrip.new(config, start: Vector3, direction: Vector3, length: num
 		Band = band(config, get(config, "TelegraphTransparency")),
 		Fill = band(config, get(config, "TelegraphFillTransparency")),
 	}, GroundStrip)
-	place(self, self.Band :: BasePart, length, 0.05)
+	place(self, self.Band :: BasePart, length, EnemyAttacksConfig.GROUND_LIFT.OUTLINE_LIFT)
 	self:SetProgress(0)
 	return self
 end
@@ -80,7 +80,7 @@ end
 -- `alpha` (0 to 1) is how far along the fill has grown.
 function GroundStrip.SetProgress(self: GroundStrip, alpha: number)
 	if self.Fill then
-		place(self, self.Fill, math.max(self.Length * math.clamp(alpha, 0, 1), MIN_LENGTH), 0.1)
+		place(self, self.Fill, math.max(self.Length * math.clamp(alpha, 0, 1), MIN_LENGTH), EnemyAttacksConfig.GROUND_LIFT.FILL_LIFT)
 	end
 end
 

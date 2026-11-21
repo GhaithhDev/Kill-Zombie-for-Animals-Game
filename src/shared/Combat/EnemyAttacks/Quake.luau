@@ -25,6 +25,14 @@
 	(Common/PullZone), and a swirl of SwirlAsset pieces turns round it,
 	tightening. Walking away (faster than the pull) still escapes; the ring
 	then catches whoever it pulled in and didn't jump.
+
+	With SlamsByHealth it slams more than once in a row (the Cagebreaker's
+	Cage Smash): the lower its health, the more slams (each { Below = share
+	of max health, Slams = n }, the lowest Below it's under wins; 1 above
+	them all), SlamInterval seconds apart, each sending its own ring to jump
+	and throwing on its own. The plan carries the count (Slams) and the time
+	the extra slams add (ExtraTime, which lengthens the attack:
+	EnemiesConfig.AttackEnd).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -76,6 +84,16 @@ function Quake.Validate(config, where: string)
 	if raise <= 0 or slam <= 0 or raise + slam > config.Windup then
 		error(`{where}: its RaiseTime and SlamTime must be above 0 and fit in its Windup`)
 	end
+	if config.SlamsByHealth ~= nil then
+		if typeof(config.SlamInterval) ~= "number" or config.SlamInterval <= 0 then
+			error(`{where}: a Quake with SlamsByHealth needs a SlamInterval, above 0`)
+		end
+		for _, step in config.SlamsByHealth do
+			if typeof(step.Below) ~= "number" or typeof(step.Slams) ~= "number" or step.Slams < 1 or step.Slams % 1 ~= 0 then
+				error(`{where}: each SlamsByHealth step needs a Below (0 to 1) and Slams (a whole number, at least 1)`)
+			end
+		end
+	end
 	AttackAnimations.Check(config, { "SlamAnimation" }, where)
 	for _, name in get(config, "DebrisAssets") do
 		AttackAssets.Check(config.AssetFolder, name, where)
@@ -93,13 +111,41 @@ function Quake.Validate(config, where: string)
 	end
 end
 
+-- How many slams in a row at this share of max health (SlamsByHealth).
+local function slamsFor(config, share: number): number
+	local slams, lowest = 1, math.huge
+	for _, step in config.SlamsByHealth or {} do
+		if share < step.Below and step.Below < lowest then
+			slams, lowest = step.Slams, step.Below
+		end
+	end
+	return slams
+end
+
 function Quake.Plan(enemy, config, context)
 	for _, target in context.Targets do
 		if ((target.Root.Position - enemy.Position) * FLAT).Magnitude <= config.TriggerRange then
-			return { X = enemy.Position.X, Z = enemy.Position.Z, DirX = enemy.Facing.X, DirZ = enemy.Facing.Z }
+			local slams = slamsFor(config, enemy.Health / math.max(enemy.MaxHealth, 1))
+			return {
+				X = enemy.Position.X,
+				Z = enemy.Position.Z,
+				DirX = enemy.Facing.X,
+				DirZ = enemy.Facing.Z,
+				Slams = if slams > 1 then slams else nil,
+				ExtraTime = if slams > 1 then (slams - 1) * config.SlamInterval else nil,
+			}
 		end
 	end
 	return nil
+end
+
+-- Slams in this attack, and server time slam `index` lands.
+local function slamCount(attack): number
+	return attack.Plan.Slams or 1
+end
+
+local function slamAt(attack, index: number): number
+	return attack.LandsAt + (index - 1) * (attack.Config.SlamInterval or 0)
 end
 
 -- Stands still through the whole quake.
@@ -117,24 +163,30 @@ end
 -- Both
 ------------------------------------------------------------------------
 
+-- One ring per slam, each hitting and throwing on its own.
 function Quake.Hazards(attack)
 	local config, plan = attack.Config, attack.Plan
 	local center = Vector3.new(plan.X, 0, plan.Z)
-	return {
-		{
+	local count = slamCount(attack)
+	local hazards = {}
+	for index = 1, count do
+		local landing = slamAt(attack, index)
+		hazards[index] = {
 			Shape = "Ring",
 			Center = center,
 			StartRadius = config.StartRadius,
 			Speed = config.RingSpeed,
 			MaxRadius = config.MaxRadius,
 			Width = config.RingWidth,
-			From = attack.LandsAt,
-			To = attack.LandsAt + rollTime(config),
+			From = landing,
+			To = landing + rollTime(config),
 			Dodge = "Airborne",
 			Damage = config.Damage,
 			KnockFrom = center,
-		},
-	}
+			KnockGroup = if count > 1 then `Slam{index}` else nil,
+		}
+	end
+	return hazards
 end
 
 ------------------------------------------------------------------------
@@ -148,11 +200,13 @@ local function removeTelegraph(state)
 	end
 end
 
-local function removeRing(state)
-	for _, piece in state.Ring or {} do
-		piece:Destroy()
+local function removeRings(state)
+	for _, ring in state.Rings or {} do
+		for _, piece in ring.Pieces do
+			piece:Destroy()
+		end
 	end
-	state.Ring = nil
+	state.Rings = nil
 end
 
 -- The ring: RingSegments low blocks round the circle, laid out by placeRing.
@@ -285,7 +339,6 @@ function Quake.Draw(enemy, attack, clock: number, now: number): (CFrame?, boolea
 	local config, plan, state = attack.Config, attack.Plan, attack.State
 	state.Ground = state.Ground or Vector3.new(plan.X, enemy:GroundAt(plan.X, plan.Z), plan.Z)
 	local ground = state.Ground
-	local rollEnd = attack.LandsAt + rollTime(config)
 
 	-- How far it will reach, filling by the server's time until the slam.
 	if not state.Telegraphed then
@@ -307,41 +360,66 @@ function Quake.Draw(enemy, attack, clock: number, now: number): (CFrame?, boolea
 		whirl(enemy, attack, clock, ground)
 	end
 
-	-- The slam and the ring go by the clock the body is drawn at.
-	if clock >= attack.LandsAt and not state.Slammed then
-		state.Slammed = true
+	-- Each slam and its ring go by the clock the body is drawn at.
+	local count = slamCount(attack)
+	state.Rings = state.Rings or {}
+	state.SlamsDone = state.SlamsDone or 0
+	while state.SlamsDone < count and clock >= slamAt(attack, state.SlamsDone + 1) do
+		state.SlamsDone += 1
 		slam(enemy, config, ground)
-		state.Ring = makeRing(config)
+		table.insert(state.Rings, { LandsAt = slamAt(attack, state.SlamsDone), Pieces = makeRing(config) })
 	end
-	if state.Ring then
-		if clock >= rollEnd then
-			removeRing(state)
+	for index = #state.Rings, 1, -1 do
+		local ring = state.Rings[index]
+		if clock >= ring.LandsAt + rollTime(config) then
+			for _, piece in ring.Pieces do
+				piece:Destroy()
+			end
+			table.remove(state.Rings, index)
 		else
-			local radius = radiusAt(config, attack.LandsAt, clock)
+			local radius = radiusAt(config, ring.LandsAt, clock)
 			local fadeFrom = config.MaxRadius - get(config, "RingFadeDistance")
 			local fade = math.clamp((radius - fadeFrom) / get(config, "RingFadeDistance"), 0, 1)
-			placeRing(config, state.Ring, ground, radius, fade)
-			if clock - (state.DebrisAt or 0) >= get(config, "DebrisInterval") then
-				state.DebrisAt = clock
+			placeRing(config, ring.Pieces, ground, radius, fade)
+			if clock - (ring.DebrisAt or 0) >= get(config, "DebrisInterval") then
+				ring.DebrisAt = clock
 				throwDebris(config, ground, radius, get(config, "DebrisPerBurst"))
 			end
 		end
 	end
+	local ringsLive = #state.Rings > 0 or state.SlamsDone < count
 
 	local glowing = WindupGlow.Update(enemy, attack, clock)
 	if clock < attack.StartAt then
 		return nil, false
 	end
-	local finished = clock >= attack.LandsAt + get(config, "HoldTime") + get(config, "SettleTime")
+	local lastSlam = slamAt(attack, count)
+	local finished = clock >= lastSlam + get(config, "HoldTime") + get(config, "SettleTime")
+	-- The slam being acted out now: each later one restarts the pose (or
+	-- the animation) so its fists land on its own time.
+	local current = 1
+	while current < count and clock >= slamAt(attack, current + 1) - (attack.LandsAt - attack.StartAt) do
+		current += 1
+	end
+	local poseStart = slamAt(attack, current) - (attack.LandsAt - attack.StartAt)
 	if state.Animated == nil then
 		state.Animated = AttackAnimations.Available(enemy, config.SlamAnimation)
 	end
 	if state.Animated then
-		AttackAnimations.Play(enemy, state, config.SlamAnimation, clock - attack.StartAt)
-		return nil, finished and not state.Ring and not glowing
+		if state.AnimatedSlam ~= current then
+			state.AnimatedSlam = current
+			if state.Animations then
+				state.Animations[config.SlamAnimation] = nil
+			end
+		end
+		AttackAnimations.Play(enemy, state, config.SlamAnimation, clock - poseStart)
+		return nil, finished and not ringsLive and not glowing
 	end
-	local forward, lean, drop, jaw = stance(config, attack, clock)
-	if finished and not state.Ring then
+	local forward, lean, drop, jaw = stance(config, {
+		StartAt = poseStart,
+		LandsAt = slamAt(attack, current),
+	}, clock)
+	if finished and not ringsLive then
 		Arms.Lower(state.Arms)
 		Jaw.Close(state)
 		return nil, not glowing
@@ -354,7 +432,7 @@ end
 function Quake.Stop(enemy, attack)
 	local state = attack.State
 	removeTelegraph(state)
-	removeRing(state)
+	removeRings(state)
 	removeSwirl(state)
 	AttackAnimations.StopAll(enemy, state)
 	Arms.Lower(state.Arms)

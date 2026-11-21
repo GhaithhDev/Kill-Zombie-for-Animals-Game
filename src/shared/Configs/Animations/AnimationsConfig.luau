@@ -213,7 +213,8 @@ return {
 	-- (its "Impact" KeyframeMarker), back to rest at 2.2 s.
 	CagebreakerCageSmash = "rbxassetid://140069473651615",
 	CagebreakerIdle = "rbxassetid://73705722873478", -- 3.6 s loop
-	CagebreakerWalk = "rbxassetid://103726920935824", -- 1.0 s stride, made for WalkAnimationSpeed 2.5
+	CagebreakerWalk = "rbxassetid://103726920935824", -- 1.0 s stride, made for WalkAnimationSpeed 2.5,
+	CagebreakerFoodThrow = "rbxassetid://81738210633577",
 
 	--Weapons
 	["MiniGunHold"] = "rbxassetid://87988501605008",
@@ -225,13 +226,16 @@ return {
 	["ShotgunHold"] = "rbxassetid://105911232114660",
 	["ShotgunShoot"] = "rbxassetid://120268736358994",
 
-	-- The Sword's chain and hold, built by tools/MeleePoses.luau and published
-	-- to the group through Open Cloud (sources in ServerStorage.MeleeAnimations).
-	-- A rebuilt one needs a new upload.
-	SwordHold = "rbxassetid://130847471933199",
-	SwordSlash1 = "rbxassetid://124182595502304",
-	SwordSlash2 = "rbxassetid://72325175991816",
-	SwordThrust = "rbxassetid://84566059217332",
+	-- The Sword's chain and hold: the "Rework" set (2026-11-19), published to
+	-- the group through Open Cloud. Sources in ServerStorage.KeyframeSequences.
+	-- Sword; tools/MeleePoses.luau still has the older sword poses, so rerunning
+	-- it doesn't rebuild these. SwordHold loops a slow breath (Guard, Inhale,
+	-- Guard) and is held low; the Sword's HoldGrip (WeaponsConfig) turns the
+	-- blade in the hand with it. A rebuilt one needs a new upload.
+	SwordHold = "rbxassetid://82034711345855",
+	SwordSlash1 = "rbxassetid://88351433210949",
+	SwordSlash2 = "rbxassetid://140473181918228",
+	SwordThrust = "rbxassetid://94677510198258",
 
 	KatanaHold = "rbxassetid://97739953084237",
 	KatanaSwing1 = "rbxassetid://135350835022735",

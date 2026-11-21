@@ -6,6 +6,11 @@
 	numbers. Juice components ask it for an effect and it caps, blends and
 	merges them, so auto-attacking into a crowd stays readable instead of
 	shaking the screen apart.
+
+	A critical hit's number is its own, bigger and coloured: a clone of
+	Shared.Assets.BillBoards.CritDamageNumber (Studio: a BillboardGui holding
+	Holder{UIScale, Tag, Number}), styled in Studio and timed by
+	CritConfig.NUMBER.
 ]]
 
 --//Services
@@ -14,10 +19,17 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+--//Configs
+local CritConfig = require(ReplicatedStorage.Shared.Configs.CritConfig)
+local DamageNumberConfig = require(ReplicatedStorage.Shared.Configs.DamageNumberConfig)
+
 --//Packages
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 local SoundUtils = require(ReplicatedStorage.Shared.Packages.SoundUtils)
+
+--//Modules
+local NumberPlacement = require(script.Parent.NumberPlacement)
 
 local JuiceDirector = {}
 
@@ -233,13 +245,13 @@ end
 ------------------------------------------------------------------------
 
 -- Hits on the same enemy within MERGE_WINDOW of each other add into one
--- growing number instead of stacking a new label per hit.
-local MERGE_WINDOW = 0.6
-local FADE_TIME = 0.45
-local NORMAL_COLOR = Color3.fromRGB(255, 255, 255)
-local KILL_COLOR = Color3.fromRGB(255, 205, 60)
+-- growing number instead of stacking a new label per hit. Each new number is
+-- placed round the enemy's outline (NumberPlacement), not on top of it.
+local MERGE_WINDOW = DamageNumberConfig.MERGE_WINDOW
+local FADE_TIME = DamageNumberConfig.FADE_TIME
+local KILL_COLOR = DamageNumberConfig.KILL_COLOR
 
-local POP_TWEEN = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local POP_TWEEN = TweenInfo.new(DamageNumberConfig.POP_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local FADE_TWEEN = TweenInfo.new(FADE_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 
 type NumberEntry = {
@@ -258,15 +270,14 @@ local function createNumber(position: Vector3): NumberEntry
 	-- Anchored to a point in the world rather than to the enemy, so the number
 	-- outlives an enemy that dies on the hit that made it.
 	local anchor = Instance.new("Attachment")
-	anchor.WorldPosition = position + Vector3.new((math.random() - 0.5) * 1.5, 0, 0)
+	anchor.WorldPosition = position
 	anchor.Parent = Workspace.Terrain
 
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(140, 50)
-	gui.StudsOffset = Vector3.new(0, 1.5, 0)
+	gui.Size = DamageNumberConfig.SIZE
 	gui.AlwaysOnTop = true
 	gui.LightInfluence = 0
-	gui.MaxDistance = 150
+	gui.MaxDistance = DamageNumberConfig.MAX_DISTANCE
 	gui.Parent = anchor
 
 	local label = Instance.new("TextLabel")
@@ -274,11 +285,11 @@ local function createNumber(position: Vector3): NumberEntry
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.FredokaOne
 	label.TextScaled = true
-	label.TextColor3 = NORMAL_COLOR
+	label.TextColor3 = DamageNumberConfig.NORMAL_COLOR
 	label.Parent = gui
 
 	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 2.5
+	stroke.Thickness = DamageNumberConfig.STROKE_THICKNESS
 	stroke.Color = Color3.new(0, 0, 0)
 	stroke.Parent = label
 
@@ -300,7 +311,7 @@ local function fadeNumber(key: any, entry: NumberEntry)
 	if numbers[key] == entry then
 		numbers[key] = nil
 	end
-	TweenService:Create(entry.Gui, FADE_TWEEN, { StudsOffset = entry.Gui.StudsOffset + Vector3.new(0, 2, 0) }):Play()
+	TweenService:Create(entry.Gui, FADE_TWEEN, { StudsOffset = entry.Gui.StudsOffset + Vector3.new(0, DamageNumberConfig.FADE_RISE, 0) }):Play()
 	TweenService:Create(entry.Label, FADE_TWEEN, { TextTransparency = 1 }):Play()
 	TweenService:Create(entry.Stroke, FADE_TWEEN, { Transparency = 1 }):Play()
 	task.delay(FADE_TIME, function()
@@ -308,13 +319,152 @@ local function fadeNumber(key: any, entry: NumberEntry)
 	end)
 end
 
+------------------------------------------------------------------------
+-- Critical hit numbers
+------------------------------------------------------------------------
+
+local CRIT_NUMBER = CritConfig.NUMBER
+local CRIT_POP_TWEEN = TweenInfo.new(CRIT_NUMBER.POP_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local CRIT_FADE_TWEEN = TweenInfo.new(CRIT_NUMBER.FADE_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+
+type CritEntry = {
+	Anchor: Attachment,
+	Gui: BillboardGui,
+	Holder: GuiObject,
+	Number: TextLabel,
+	Scale: UIScale,
+	Total: number,
+	LastAt: number,
+	-- Which way the next pop tilts (1 or -1), so a run of crits rocks.
+	Side: number,
+}
+
+local critNumbers: { [any]: CritEntry } = setmetatable({}, { __mode = "k" }) :: any
+local critTemplate: BillboardGui? = nil
+local warnedNoCritTemplate = false
+
+-- The Studio template, or nil (with one warning) if it's missing.
+local function findCritTemplate(): BillboardGui?
+	if critTemplate then
+		return critTemplate
+	end
+	local assets = ReplicatedStorage.Shared:FindFirstChild("Assets")
+	local boards = assets and assets:FindFirstChild("BillBoards")
+	local found = boards and boards:FindFirstChild(CRIT_NUMBER.TEMPLATE)
+	if found and found:IsA("BillboardGui") then
+		critTemplate = found
+		return found
+	end
+	if not warnedNoCritTemplate then
+		warnedNoCritTemplate = true
+		warn(`JuiceDirector: no Shared.Assets.BillBoards.{CRIT_NUMBER.TEMPLATE}; crits show as plain numbers`)
+	end
+	return nil
+end
+
+-- `position` is already placed (NumberPlacement); `placed` false means it's the
+-- bare hit point, which gets the template's own lift and jitter.
+local function createCritNumber(template: BillboardGui, position: Vector3, placed: boolean): CritEntry?
+	local holder = template:FindFirstChild("Holder")
+	local number = holder and holder:FindFirstChild("Number")
+	local scale = holder and holder:FindFirstChildOfClass("UIScale")
+	if not (holder and holder:IsA("GuiObject") and number and number:IsA("TextLabel") and scale) then
+		return nil
+	end
+	-- In the world, not on the enemy, so it outlives the enemy the crit killed.
+	local anchor = Instance.new("Attachment")
+	anchor.WorldPosition = if placed
+		then position
+		else position + Vector3.new((math.random() - 0.5) * CRIT_NUMBER.JITTER, CRIT_NUMBER.HEIGHT, 0)
+	anchor.Parent = Workspace.Terrain
+
+	local gui = template:Clone()
+	gui.Parent = anchor
+	local clonedHolder = gui:FindFirstChild("Holder") :: GuiObject
+	return {
+		Anchor = anchor,
+		Gui = gui,
+		Holder = clonedHolder,
+		Number = clonedHolder:FindFirstChild("Number") :: TextLabel,
+		Scale = clonedHolder:FindFirstChildOfClass("UIScale") :: UIScale,
+		Total = 0,
+		LastAt = 0,
+		Side = if math.random() < 0.5 then 1 else -1,
+	}
+end
+
+local function fadeCritNumber(key: any, entry: CritEntry)
+	if critNumbers[key] == entry then
+		critNumbers[key] = nil
+	end
+	TweenService:Create(entry.Gui, CRIT_FADE_TWEEN, {
+		StudsOffset = entry.Gui.StudsOffset + Vector3.new(0, CRIT_NUMBER.FADE_RISE, 0),
+	}):Play()
+	for _, item in entry.Gui:GetDescendants() do
+		if item:IsA("TextLabel") then
+			TweenService:Create(item, CRIT_FADE_TWEEN, { TextTransparency = 1 }):Play()
+		elseif item:IsA("UIStroke") then
+			TweenService:Create(item, CRIT_FADE_TWEEN, { Transparency = 1 }):Play()
+		end
+	end
+	task.delay(CRIT_NUMBER.FADE_TIME, function()
+		entry.Anchor:Destroy()
+	end)
+end
+
+-- Shows a crit's damage; false if there's no template to show it with.
+local function critNumber(key: any, amount: number, position: Vector3, model: Model?, isKill: boolean?): boolean
+	local now = os.clock()
+	local entry = critNumbers[key]
+	if not entry or now - entry.LastAt > CRIT_NUMBER.MERGE_WINDOW then
+		local template = findCritTemplate()
+		local placed = model ~= nil and model.Parent ~= nil
+		local at = if placed then NumberPlacement.Around(key, model, position) else position
+		local created = template and createCritNumber(template, at, placed)
+		if not created then
+			return false
+		end
+		entry = created
+		critNumbers[key] = created
+	end
+	local shown = entry :: CritEntry
+
+	shown.Total += amount
+	shown.LastAt = now
+	shown.Number.Text = NumberFormat.Format(shown.Total)
+	shown.Scale.Scale = if isKill then CRIT_NUMBER.KILL_POP_SCALE else CRIT_NUMBER.POP_SCALE
+	TweenService:Create(shown.Scale, CRIT_POP_TWEEN, { Scale = 1 }):Play()
+	shown.Holder.Rotation = CRIT_NUMBER.POP_TILT * shown.Side
+	shown.Side = -shown.Side
+	TweenService:Create(shown.Holder, CRIT_POP_TWEEN, { Rotation = 0 }):Play()
+
+	task.delay(CRIT_NUMBER.MERGE_WINDOW, function()
+		if shown.LastAt == now then
+			fadeCritNumber(key, shown)
+		end
+	end)
+	return true
+end
+
 -- `key` is whatever identifies the thing that was hit (the enemy), so its
--- hits merge together.
-function JuiceDirector.DamageNumber(key: any, amount: number, position: Vector3, isKill: boolean?)
+-- hits merge together. A crit gets its own number (critNumber). `model` is the
+-- enemy's body, which new numbers are placed round; without it they sit at
+-- `position`.
+function JuiceDirector.DamageNumber(
+	key: any,
+	amount: number,
+	position: Vector3,
+	isKill: boolean?,
+	isCrit: boolean?,
+	model: Model?
+)
+	if isCrit and critNumber(key, amount, position, model, isKill) then
+		return
+	end
 	local now = os.clock()
 	local entry = numbers[key]
 	if not entry or now - entry.LastAt > MERGE_WINDOW then
-		entry = createNumber(position)
+		entry = createNumber(NumberPlacement.Around(key, model, position))
 		numbers[key] = entry
 	end
 
@@ -325,7 +475,7 @@ function JuiceDirector.DamageNumber(key: any, amount: number, position: Vector3,
 		entry.Label.TextColor3 = KILL_COLOR
 	end
 
-	entry.Scale.Scale = if isKill then 1.9 else 1.5
+	entry.Scale.Scale = if isKill then DamageNumberConfig.KILL_POP_SCALE else DamageNumberConfig.POP_SCALE
 	TweenService:Create(entry.Scale, POP_TWEEN, { Scale = 1 }):Play()
 
 	local stamp = now

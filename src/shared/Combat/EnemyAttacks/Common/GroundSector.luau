@@ -19,7 +19,7 @@ local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacks
 local GroundLift = require(script.Parent.GroundLift)
 
 local SLICES = 8
-local THICKNESS = 0.2
+local THICKNESS = EnemyAttacksConfig.GROUND_LIFT.THICKNESS
 -- The smallest a wedge is drawn, so a zero-size part never shows up.
 local MIN_SIZE = 0.05
 local UP = Vector3.yAxis
@@ -104,14 +104,14 @@ function GroundSector.new(config, apex: Vector3, direction: Vector3, range: numb
 		Outline = wedges(config, get(config, "TelegraphTransparency")),
 		Fill = wedges(config, get(config, "TelegraphFillTransparency")),
 	}, GroundSector)
-	placeLayer(self, self.Outline, range, 0.05)
+	placeLayer(self, self.Outline, range, EnemyAttacksConfig.GROUND_LIFT.OUTLINE_LIFT)
 	self:SetProgress(0)
 	return self
 end
 
 -- `alpha` (0 to 1) is how far the fill has grown out from the point.
 function GroundSector.SetProgress(self: GroundSector, alpha: number)
-	placeLayer(self, self.Fill, math.max(self.Range * math.clamp(alpha, 0, 1), MIN_SIZE), 0.1)
+	placeLayer(self, self.Fill, math.max(self.Range * math.clamp(alpha, 0, 1), MIN_SIZE), EnemyAttacksConfig.GROUND_LIFT.FILL_LIFT)
 end
 
 function GroundSector.Destroy(self: GroundSector)

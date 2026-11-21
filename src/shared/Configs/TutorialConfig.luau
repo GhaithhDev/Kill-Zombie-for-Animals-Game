@@ -121,9 +121,23 @@ TutorialConfig.STEP_SOUND = "Sparkle"
 -- in from POP_FROM of its size over POP_TIME seconds whenever its text changes,
 -- and fades over FADE_TIME when it goes.
 TutorialConfig.BANNER = {
+	-- UIScale it pops in from, seconds it pops in over, seconds it fades out over.
 	POP_FROM = 0.6,
 	POP_TIME = 0.3,
 	FADE_TIME = 0.25,
+	-- The step badge's counter ({index} of {count} steps).
+	STEP_TEXT = "STEP {index}/{count}",
+	-- The icon beside the title, by the step's Kind.
+	KIND_ICONS = {
+		Stage = "rbxassetid://139602566020433",
+		Cage = "rbxassetid://97165827243638",
+		Place = "rbxassetid://88326368645311",
+		Buy = "rbxassetid://81426247564096",
+	},
+	-- The title's place (scale of the banner): higher with a hint under it,
+	-- centred and taller alone.
+	TITLE_WITH_HINT = { Position = UDim2.fromScale(0.16, 0.35), Size = UDim2.fromScale(0.8, 0.32) },
+	TITLE_ALONE = { Position = UDim2.fromScale(0.16, 0.4), Size = UDim2.fromScale(0.8, 0.4) },
 	-- It steps aside (the arrow stays) while any popup in Main.Frames is open,
 	-- and while any of these shows (paths under PlayerGui; for a folder, any
 	-- visible child): the walk-in area banners, the recommended weapon and the

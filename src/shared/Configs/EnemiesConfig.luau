@@ -1193,6 +1193,11 @@ EnemiesConfig.Items = {
 				SegmentStyle = "Explode",
 				SegmentSpacing = 7,
 				ExplodeRadius = 4.5,
+				-- Each explosion is a lava blast (Common/LavaEffects) with a small,
+				-- quick fireball at its core.
+				LavaBlast = true,
+				ExplodeCoreShare = 0.38,
+				ExplodeCoreTimeShare = 0.55,
 				Windup = 1.2,
 				-- Its longest run ((55 - 6) / 40 = 1.2s), settling and the drawing
 				-- delay.
@@ -1229,13 +1234,20 @@ EnemiesConfig.Items = {
 				Recovery = 1.5,
 				Cooldown = 6,
 				Knockback = { Force = 60, Up = 30, Stun = 0.6 },
+				-- The golden chest laser (Shared.Assets.Effects.GoldenChestLaser,
+				-- drawn by Common/LaserModel) out of the core box, with a small flash
+				-- there and gold sparks, ending BeamFloat studs up so it runs out
+				-- nearly level.
+				BeamStyle = "Laser",
+				BeamTemplate = "GoldenChestLaser",
+				MuzzleFlashRadius = 2,
+				BeamColor = Color3.fromRGB(255, 190, 40),
+				BeamFloat = 3,
 			},
 			MagmaFissure = {
 				Kind = "Spokes",
 				-- Drives a fist into the ground and the cracks race out.
 				StompAnimation = "ColossusFissureStrike",
-				-- The crack and its end: Shared.Assets.BossAttacks.MoltenColossus.
-				AssetFolder = "MoltenColossus",
 				-- To a player the crack runs over.
 				Damage = 20,
 				-- One crack at each player between these many studs of its centre
@@ -1247,7 +1259,7 @@ EnemiesConfig.Items = {
 				Overshoot = 10,
 				InnerRadius = 5,
 				Length = 80,
-				HitWidth = 5,
+				HitWidth = 9,
 				RunSpeed = 55,
 				-- Each crack keeps burning BurnTime seconds after it's run out,
 				-- hurting BurnDamage every BurnRehit seconds to anyone on it.
@@ -1260,16 +1272,14 @@ EnemiesConfig.Items = {
 				Recovery = 2.1,
 				Cooldown = 6,
 				Knockback = { Force = 30, Up = 35, Stun = 0.4 },
-				-- Its look (EnemyAttacksConfig.Kinds.Spokes): the crack segments
-				-- (15 long, 9 wide) narrowed to the lane, standing while it burns,
-				-- with a spike cluster at each end.
-				RootAsset = "LavaFissureSegment",
-				RootScale = Vector3.new(0.7, 1, 0.6),
-				RootSink = 0.4,
+				-- Its look (EnemyAttacksConfig.Kinds.Spokes): the lane burns open as
+				-- a crack of lava (Common/LavaEffects) in SegmentSpacing-stud
+				-- stretches, standing while it burns and ending flush with it.
+				SegmentStyle = "Rift",
+				SegmentSpacing = 10.5,
 				RootHold = 3,
 				TelegraphTime = 0.8,
-				TipAsset = "LavaSpikeCluster",
-				TipScale = 0.6,
+				TipAsset = false,
 				DustColor = Color3.fromRGB(70, 55, 50),
 				LeafColor = Color3.fromRGB(255, 110, 20),
 				RootSound = "PharaohMummy/LashCrack",
@@ -2683,6 +2693,152 @@ EnemiesConfig.Items = {
 			},
 		},
 	}),
+
+	-- The world boss Cagebreaker (WorldBossConfig.Bosses.Cagebreaker). It
+	-- drops into its arena (Entrance), and fights with four attacks: Cage
+	-- Smash up close (two to five slams in a row, more as it weakens, each
+	-- sending a ring to jump), Ground Smash right next to it (one slam that
+	-- throws and stuns, no ring), Feeding Frenzy at range (a feed sack that
+	-- bursts into minions) and Cage Shower at any range (cages rain down and
+	-- lock in whoever they land on, until someone picks the lock). Health is
+	-- for one player; WorldBossConfig raises it per player in the fight.
+	Cagebreaker = {
+		Name = "Cagebreaker",
+		Model = "Cagebreaker",
+		IdleAnimation = "CagebreakerIdle",
+		WalkAnimation = "CagebreakerWalk",
+		-- Its walk cycle was made for this speed.
+		WalkAnimationSpeed = 2.5,
+		MaxHealth = 15_000,
+		WalkSpeed = BOSS_WALK_SPEED,
+		StopDistance = 3,
+		Separation = 10,
+		-- About half its 21-stud width.
+		Radius = 10,
+		KnockbackTaken = 0,
+		AttackGap = 1,
+		Attacks = {
+			-- Falls into the arena during the intro cutscene (never picked).
+			Entrance = {
+				Kind = "Entrance",
+				Weight = 0,
+				Invulnerable = true,
+				AssetFolder = "Cagebreaker",
+				-- The fall, then standing through its slam-roar (CageSmash plays
+				-- RoarAt after landing: 0.6 + its 2.2s).
+				Windup = 1.6,
+				Recovery = 3,
+				Cooldown = 0,
+				RoarAnimation = "CagebreakerCageSmash",
+				Damage = 0,
+				Radius = 18,
+				Knockback = { Force = 45, Up = 30, Stun = 0.6 },
+			},
+			-- Two slams above 75% health, then 3, 4 and 5 below 75, 50 and 25%.
+			CageSmash = {
+				Kind = "Quake",
+				-- The cage hits the ground 1.05s in (its "Impact" marker).
+				SlamAnimation = "CagebreakerCageSmash",
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				AssetFolder = "Cagebreaker",
+				DebrisAssets = { "Rubble_A", "Rubble_B", "Rubble_C" },
+				-- Once per player each ring passes while they're on the ground.
+				Damage = 20,
+				TriggerRange = 30,
+				StartRadius = 7,
+				MaxRadius = 55,
+				RingSpeed = 26,
+				RingWidth = 4,
+				RingColor = Color3.fromRGB(120, 110, 100),
+				Windup = 1.05,
+				-- Seconds between one slam landing and the next.
+				SlamInterval = 1.3,
+				SlamsByHealth = {
+					{ Below = 1.01, Slams = 2 },
+					{ Below = 0.75, Slams = 3 },
+					{ Below = 0.5, Slams = 4 },
+					{ Below = 0.25, Slams = 5 },
+				},
+				-- Only time one slam's ring ((55 - 7) / 26 = 1.85s); each extra
+				-- slam adds its SlamInterval to the attack.
+				Ticks = 19,
+				TickInterval = 0.1,
+				Recovery = 1.2,
+				Cooldown = 9,
+				Knockback = { Force = 40, Up = 50, Stun = 0.6 },
+			},
+			-- One slam right beside it: no ring, it just throws and stuns.
+			GroundSmash = {
+				Kind = "Roar",
+				RoarAnimation = "CagebreakerCageSmash",
+				Damage = 25,
+				TriggerRange = 16,
+				Radius = 16,
+				Windup = 1.05,
+				Recovery = 1.3,
+				Cooldown = 5,
+				Knockback = { Force = 55, Up = 30, Stun = 1.2 },
+				RoarSound = "GroundSmash",
+				RoarShake = 1.1,
+				RingColor = Color3.fromRGB(150, 130, 110),
+				DustColor = Color3.fromRGB(150, 130, 110),
+			},
+			-- A feed sack thrown at someone further off; it bursts into minions.
+			FeedingFrenzy = {
+				Kind = "SackThrow",
+				-- Grabs the sack 0.25s in, lets go at 0.98s ("Grab"/"Release").
+				ThrowAnimation = "CagebreakerFoodThrow",
+				AssetFolder = "Cagebreaker",
+				Damage = 15,
+				Radius = 7,
+				MinDistance = 12,
+				MaxDistance = 90,
+				-- The sack lands at Windup.
+				Windup = 1.7,
+				Recovery = 0.6,
+				Cooldown = 12,
+				SummonType = "CagebreakerMinion",
+				SummonCount = 4,
+				SummonRadius = 8,
+				-- No throw while this many minions are still up.
+				MaxAlive = 8,
+				Knockback = { Force = 35, Up = 25, Stun = 0.4 },
+			},
+			-- Cages rain on everyone (and around them) in three waves; one that
+			-- lands on a player locks them in (TrapService) until it's picked.
+			CageShower = {
+				Kind = "DropRain",
+				ArmRig = EnemyAttacksConfig.ArmRigs.UpperArms,
+				AssetFolder = "Cagebreaker",
+				DropAsset = "FallingCage",
+				Damage = 10,
+				Radius = 4.5,
+				MaxDistance = 250,
+				MaxTargets = 8,
+				AimJitter = 3,
+				ScatterCount = 6,
+				Windup = 2,
+				Ticks = 3,
+				TickInterval = 1.2,
+				-- A cage that missed stands a moment, then breaks apart.
+				StandTime = 0.8,
+				Trap = { Asset = "PlayerCage", Lock = "PlayerCage" },
+				-- Its waves (2.4s), lowering its arms and the drawing delay.
+				Recovery = 3.2,
+				Cooldown = 18,
+				FallSound = "Whoosh",
+				LandSound = "GroundSmash",
+				CrumbleSound = "Cage/Break",
+				CrumbleColor = Color3.fromRGB(110, 110, 115),
+				DustColor = Color3.fromRGB(150, 130, 110),
+			},
+		},
+	},
+	-- The Cagebreaker's minions, out of its feed sacks: R6 zombies that walk,
+	-- punch and pounce like the area zombies.
+	CagebreakerMinion = areaZombie("Cage Minion", "CagebreakerMinion", 400, {
+		Attacks = { Pounce = Specials.Pounce() },
+	}),
 } :: { [string]: Enemy }
 
 -- Stage II of a biome fights a tougher version of its zombies: the same zombie
@@ -2740,9 +2896,11 @@ function EnemiesConfig.HitWindow(attack: Attack): number
 end
 
 -- Server time an attack whose first hit lands at `landsAt` ends: its
--- Recovery, or its last tick if that's later.
-function EnemiesConfig.AttackEnd(attack: Attack, landsAt: number): number
-	return landsAt + math.max(attack.Recovery or 0, EnemiesConfig.HitWindow(attack))
+-- Recovery, or its last tick if that's later. A plan can add ExtraTime (more
+-- slams in a row than one, a Quake's SlamsByHealth).
+function EnemiesConfig.AttackEnd(attack: Attack, landsAt: number, plan: any?): number
+	local extra = if typeof(plan) == "table" and typeof(plan.ExtraTime) == "number" then plan.ExtraTime else 0
+	return landsAt + extra + math.max(attack.Recovery or 0, EnemiesConfig.HitWindow(attack))
 end
 
 -- A misspelt animation would leave an enemy frozen in place without a word,

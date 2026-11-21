@@ -37,6 +37,8 @@ local Fx = {}
 export type View = {
 	IsLocal: boolean,
 	Root: BasePart,
+	-- Where the gun's shots leave from (SpecialSession:Muzzle).
+	Muzzle: (self: any) -> Vector3,
 }
 
 -- An anchored neon part that touches nothing.

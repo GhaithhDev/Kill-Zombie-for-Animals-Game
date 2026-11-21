@@ -8,12 +8,18 @@
 	Show: Sound as it starts; at HitAt a ring of Color swelling to the
 	strike's BlastRadius over RingTime, Particles sparks, HitSound, Shake and,
 	for the user, a camera Push of that many studs.
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig):
+	Splinters, GroundArc, RisingArcs and Whirlwind (BladeFlourish) at the hit,
+	each false to leave it out.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
+local BladeFlourish = require(script.Parent.Common.BladeFlourish)
 
 local Nova = {}
 
@@ -58,7 +64,27 @@ function Nova.Show(view)
 	end
 	local center = Fx.Ground(view.Root.Position)
 	local color = view:Get("Color")
-	Fx.Ring(center, view:StrikeConfig("Nova").BlastRadius, color, view:Get("RingTime"))
+	local radius = view:StrikeConfig("Nova").BlastRadius
+	local splinters, groundArc = view:Get("Splinters"), view:Get("GroundArc")
+	local risingArcs, whirlwind = view:Get("RisingArcs"), view:Get("Whirlwind")
+	if splinters then
+		Flourish.Splinters(center, radius, color, splinters)
+	end
+	if groundArc then
+		Flourish.Arc(CFrame.new(center + Vector3.yAxis * groundArc.Lift), radius * groundArc.RadiusShare, color, groundArc)
+	end
+	if risingArcs then
+		local tilt = math.rad(risingArcs.Tilt)
+		for i = 1, risingArcs.Count do
+			local frame = CFrame.new(center + Vector3.yAxis * (risingArcs.Lift + i * risingArcs.LiftStep))
+				* CFrame.Angles(tilt * i, math.rad(risingArcs.Spin * i), tilt)
+			Flourish.Arc(frame, radius * (risingArcs.RadiusShare + i * risingArcs.RadiusStep), color, risingArcs)
+		end
+	end
+	if whirlwind then
+		BladeFlourish.Whirlwind(center, radius, color, whirlwind)
+	end
+	Fx.Ring(center, radius, color, view:Get("RingTime"))
 	Effects.Burst(center + Vector3.yAxis * 2, color, view:Get("Particles"))
 	Fx.Sound(view, view:Get("HitSound"))
 	Fx.Shake(view, view:Get("Shake"))

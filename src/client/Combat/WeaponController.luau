@@ -76,6 +76,7 @@ local ContextRouter = require(Combat.ContextRouter)
 local JuiceDirector = require(Combat.Juice.JuiceDirector)
 local Knock = require(Combat.Knock)
 local Stun = require(Combat.Stun)
+local Trap = require(Combat.Trap)
 local Targeter = require(Combat.Targeter)
 local WeaponInstance = require(Combat.WeaponInstance)
 local WeaponStats = require(Combat.WeaponStats)
@@ -166,6 +167,8 @@ local function canUseWeapon(): boolean
 		and humanoid.Health > 0
 		-- Stunned (Shared.Combat.Stun): thrown, pulled or grabbed.
 		and not Stun.IsStunned()
+		-- Locked in a cage (Shared.Combat.Trap).
+		and not Trap.IsTrapped()
 		and rootPart ~= nil
 		and character ~= nil
 		and not toolInHand()
@@ -558,8 +561,10 @@ local function refreshEquipAnimation()
 			-- Play can wait for the Animator; if the weapon changed, a Tool came
 			-- out or another call already set a track meanwhile, this one is
 			-- stale. keepEquipAnimation would replay a stale one for good.
+			-- Looped, so a hold that moves (the Sword's breathing guard) keeps
+			-- cycling; a one-keyframe hold just holds either way.
 			local forWeapon, forCharacter = weapon, character
-			local track = AnimationController.Play(character, name, false, Enum.AnimationPriority.Action)
+			local track = AnimationController.Play(character, name, true, Enum.AnimationPriority.Action)
 			local stale = weapon ~= forWeapon
 				or character ~= forCharacter
 				or equipTrack ~= nil

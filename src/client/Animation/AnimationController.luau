@@ -23,15 +23,30 @@ local AnimationController = {}
 local loadedTracks = {} -- [Animator] = { [animationName] = AnimationTrack }
 local markerRegistrations = {} -- [animationName] = { {markerName, callback}, ... }
 
+-- How long getAnimator waits for a rig's Humanoid/AnimationController and its
+-- Animator to replicate, in seconds.
+local ANIMATOR_WAIT = 5
+
+-- The Humanoid or, for a rig without one (a ridden animal: MountService swaps
+-- its Humanoid for an AnimationController), the AnimationController.
+local function findRigOwner(character: Model): Instance?
+	return character:FindFirstChildOfClass("Humanoid") or character:FindFirstChildOfClass("AnimationController")
+end
+
 -- Waits (bounded) rather than giving up instantly - a just-spawned NPC's
 -- Humanoid/Animator can still be mid-replication when the very first
 -- Play/Resume remote for it arrives, especially right after PathfindingAgent
 -- parents a freshly cloned model.
 local function getAnimator(character: Model?): Animator?
 	if not character then return nil end
-	local humanoid = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 5)
-	if not humanoid then return nil end
-	return humanoid:FindFirstChildOfClass("Animator") or humanoid:WaitForChild("Animator", 5)
+	local owner = findRigOwner(character)
+	local deadline = os.clock() + ANIMATOR_WAIT
+	while not owner and os.clock() < deadline and character.Parent do
+		task.wait(0.1)
+		owner = findRigOwner(character)
+	end
+	if not owner then return nil end
+	return owner:FindFirstChildOfClass("Animator") or owner:WaitForChild("Animator", ANIMATOR_WAIT)
 end
 
 -- Registers a callback fired whenever ANY character's track for animationName crosses
@@ -85,8 +100,8 @@ local function getTrack(animator: Animator, animationName: string): AnimationTra
 
 	local registrations = markerRegistrations[animationName]
 	if registrations then
-		local humanoid = animator.Parent :: Humanoid?
-		local character = humanoid and humanoid.Parent
+		local owner = animator.Parent
+		local character = owner and owner.Parent
 		for _, registration in registrations do
 			track:GetMarkerReachedSignal(registration.markerName):Connect(function(...)
 				registration.callback(character, ...)

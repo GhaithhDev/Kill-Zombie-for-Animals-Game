@@ -12,9 +12,9 @@ local TAB_ORDER = { InventoryConfig.Categories.Pets }
 -- Base tab measurements. The whole stack (edge offset, tabs, gaps, bottom margin) is scaled
 -- to fill the inventory panel's height, so it always fits beside the panel on any screen -
 -- the phone's 2-row panel as much as the PC's 4-row one.
--- One knob on top of that: 1 = fill the panel height, 0.8 = 80% of it. Values above 1 are
--- capped, since the stack would spill past the panel onto the hotbar.
-local TAB_SCALE = 1
+-- One knob on top of that, InventoryConfig.TAB_SCALE: 1 = fill the panel height, 0.8 = 80%
+-- of it. Values above 1 are capped, since the stack would spill past the panel onto the hotbar.
+local TAB_SCALE = InventoryConfig.TAB_SCALE
 local TAB_WIDTH = 64
 local LABEL_HEIGHT = 22
 local TAB_GAP = 14

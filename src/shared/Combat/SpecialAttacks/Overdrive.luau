@@ -8,12 +8,16 @@
 
 	Show: Sound, and the character glows Color (GlowTransparency) while it
 	lasts.
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig): a
+	MuzzleArc every Interval while it lasts.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Tint = require(ReplicatedStorage.Shared.Combat.Juice.Tint)
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
 
 local Overdrive = {}
 
@@ -40,7 +44,22 @@ function Overdrive.Show(view)
 	view.Trove:Add(function()
 		Tint.SetGlow(character, nil)
 	end)
-	view:Wait(view:Get("Duration"))
+	-- Muzzle arcs every Interval until it ends (or the view is cut short).
+	local arc = view:Get("MuzzleArc")
+	local duration = view:Get("Duration")
+	if not arc then
+		view:Wait(duration)
+		return
+	end
+	local elapsed = 0
+	while elapsed < duration do
+		Flourish.MuzzleArc(view, arc.Color or view:Get("Color"), arc)
+		local wait = math.min(arc.Interval, duration - elapsed)
+		if not view:Wait(wait) then
+			return
+		end
+		elapsed += wait
+	end
 end
 
 return Overdrive

@@ -128,11 +128,11 @@ local function bannerYields(): boolean
 	return false
 end
 
-local function showBanner(title: string, hint: string?)
+local function showBanner(step: TutorialConfig.Step, hint: string?)
 	if bannerYields() then
 		TutorialBanner.Hide()
 	else
-		TutorialBanner.Show(title, hint)
+		TutorialBanner.Show(step, hint)
 	end
 end
 
@@ -149,7 +149,7 @@ local function refresh()
 	end
 
 	if lingering and lingering.Visible then
-		showBanner(step.Text)
+		showBanner(step)
 		TutorialPointer.Point(nil)
 		TutorialPointer.Spotlight(closeButtonOf(lingering))
 		return
@@ -157,7 +157,7 @@ local function refresh()
 	lingering = nil
 
 	local guide = kinds[step.Kind].Guide(step, InputDevice.Current())
-	showBanner(step.Text, guide.Hint)
+	showBanner(step, guide.Hint)
 	TutorialPointer.Point(guide.Target, guide.Label, guide.ShowBox)
 	TutorialPointer.Spotlight(guide.Button)
 end

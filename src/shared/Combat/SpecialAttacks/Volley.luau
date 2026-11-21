@@ -13,9 +13,13 @@
 	The shots draw themselves (and reach teammates as shots do).
 
 	Show: Sound as it starts.
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig):
+	MuzzleArc (and ExtraMuzzleArc, MuzzleSplinters) on each shot.
 ]]
 
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
 
 local Volley = {}
 
@@ -88,6 +92,23 @@ end
 
 function Volley.Show(view)
 	Fx.Sound(view, view:Get("Sound"))
+	local arc, extra, splinters = view:Get("MuzzleArc"), view:Get("ExtraMuzzleArc"), view:Get("MuzzleSplinters")
+	local shots = view:Get("Shots")
+	for i = 1, shots do
+		local color = (arc and arc.Color) or view:Get("Color") or Color3.new(1, 1, 1)
+		if arc then
+			Flourish.MuzzleArc(view, color, arc, if i % 2 == 0 then 1 else -1)
+		end
+		if extra then
+			Flourish.MuzzleArc(view, extra.Color or color, extra)
+		end
+		if splinters then
+			Flourish.Splinters(view:Muzzle(), splinters.Radius, color, splinters)
+		end
+		if i < shots and not view:Wait(view:Get("ShotInterval")) then
+			return
+		end
+	end
 end
 
 return Volley

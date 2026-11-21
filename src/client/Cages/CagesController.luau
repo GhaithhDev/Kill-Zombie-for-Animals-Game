@@ -36,6 +36,7 @@ local Workspace = game:GetService("Workspace")
 
 --//Configs
 local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
+local ClaimShowcaseConfig = require(ReplicatedStorage.Shared.Configs.ClaimShowcaseConfig)
 local CagesConfig = require(ReplicatedStorage.Shared.Configs.CagesConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
@@ -54,6 +55,7 @@ local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirecto
 local Tint = require(ReplicatedStorage.Shared.Combat.Juice.Tint)
 
 --//Controllers
+local ClaimShowcaseController = require(script.Parent.Parent.UI.ClaimShowcaseController)
 local NotificationController = require(script.Parent.Parent.UI.NotificationController)
 local PressPrompt = require(script.Parent.Parent.UI.PressPrompt)
 local SettingsClient = require(script.Parent.Parent.Settings.SettingsClient)
@@ -700,6 +702,8 @@ local function showcase(mySession: number, drop: Drop, reveal: CagesConfig.Revea
 	Effects.Burst(arrivedAt, reveal.Color, OPEN.FLIGHT.PICKUP_PARTICLES)
 	Effects.Burst(arrivedAt, OPEN.VANISH_COLOR, OPEN.VANISH_PARTICLES)
 	playSound(OPEN.ARRIVE_SOUND)
+	-- The claim card, as it lands (CageService grants it quietly for this).
+	ClaimShowcaseController.Show(ClaimShowcaseConfig.Kinds.Animal, drop.Info.Animal, drop.Info.Size)
 	NotificationController.Show(OPEN.GOT_KIND, fill(OPEN.GOT_TEXT, {
 		animal = AnimalsConfig.GetDisplayName(drop.Info.Animal, drop.Info.Size),
 	}))

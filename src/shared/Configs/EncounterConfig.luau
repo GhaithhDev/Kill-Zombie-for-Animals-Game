@@ -84,7 +84,7 @@ EncounterConfig.KNOCKBACK_PREDICTION_FADE = 6
 -- A hit the server never answers is forgotten after this long.
 EncounterConfig.PENDING_HIT_TIMEOUT = 2
 
--- HUD.Encounter, shown while the local player counts as inside an area their
+-- HUD.TopCenter.Encounter, shown while the local player counts as inside an area their
 -- party is fighting in. {wave}, {waves} and {boss} are filled in.
 EncounterConfig.HUD_TEXT = {
 	Starting = "Get ready!",

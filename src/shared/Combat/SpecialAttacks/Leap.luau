@@ -9,12 +9,17 @@
 	spot (TelegraphTransparency) while they're in the air; on landing a ring
 	swelling over RingTime, Particles of DustColor, SlamSound, Shake and for
 	the user a camera Push.
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig):
+	Splinters, Cracks and Earthsplitter (BladeFlourish) on landing.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
+local BladeFlourish = require(script.Parent.Common.BladeFlourish)
 
 local Leap = {}
 
@@ -71,6 +76,24 @@ function Leap.Show(view, show)
 	telegraph:Destroy()
 	if not landed then
 		return
+	end
+	local splinters, cracks, fissures = view:Get("Splinters"), view:Get("Cracks"), view:Get("Earthsplitter")
+	if splinters then
+		Flourish.Splinters(point, radius, color, splinters)
+	end
+	if cracks then
+		local origin = point + Vector3.yAxis * cracks.Lift
+		for i = 1, cracks.Count do
+			local angle = i * 2 * math.pi / cracks.Count
+			local out = Vector3.new(math.cos(angle), 0, math.sin(angle))
+			local side = Vector3.new(-out.Z, 0, out.X)
+			local bend = origin + out * radius * cracks.InnerShare
+			Fx.Line(origin, bend, cracks.Width, color, cracks.Time)
+			Fx.Line(bend, bend + out * radius * cracks.OuterShare + side * cracks.Kink, cracks.TipWidth, color, cracks.TipTime)
+		end
+	end
+	if fissures then
+		BladeFlourish.Earthsplitter(point, radius, color, fissures)
 	end
 	Fx.Ring(point, radius, color, view:Get("RingTime"))
 	Effects.Burst(point + Vector3.yAxis, view:Get("DustColor"), view:Get("Particles"))

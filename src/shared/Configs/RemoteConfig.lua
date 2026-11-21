@@ -49,8 +49,7 @@ return {
 		RequestRobuxPurchase = { Name = "RequestRobuxPurchase", Type = "Event" },
 		EquipItem = { Name = "EquipItem", Type = "Function" },
 
-		SellHoldingTool = { Name = "SellHoldingTool", Type = "Event"  },
-		SellAll = {Name = "SellAll", Type = "Event"}
+		SellSelected = { Name = "SellSelected", Type = "Function" }, -- (itemIds: {string}) -> boolean
 	},
 
 	Animals = {
@@ -131,7 +130,8 @@ return {
 		-- FrozenBy? }.
 		EnemiesSpawned = { Name = "CombatEnemiesSpawned", Type = "Event" },
 		-- Server to party members (encounterId, changes): each
-		-- { Id, Health, MaxHealth, By (attacker UserId)?, Seq?, Damage? }.
+		-- { Id, Health, MaxHealth, By (attacker UserId)?, Seq?, Damage?,
+		-- Crit? (true when that hit was a critical, CritService) }.
 		EnemyHealth = { Name = "CombatEnemyHealth", Type = "Event" },
 		-- Server to party members (buffer): enemy positions, see EncounterSnapshot.
 		EnemySnapshot = { Name = "CombatEnemySnapshot", Type = "UnreliableEvent" },
@@ -172,6 +172,10 @@ return {
 		-- and any attack it was in the middle of is called off. It thaws on its
 		-- own.
 		EnemyFrozen = { Name = "CombatEnemyFrozen", Type = "Event" },
+		-- Server to viewers (encounterId, enemyId, hittableAt): the enemy can't
+		-- be hurt before server time hittableAt (1e15: until told again).
+		-- An event fight shields its boss this way (the world boss's cages).
+		EnemyHittable = { Name = "CombatEnemyHittable", Type = "Event" },
 		-- Client to server (weaponId, show): the player used the special
 		-- attack of the weapon in hand (SpecialAttackService). `show` is what
 		-- teammates need to draw it ({ Point?, Direction?, Points?, Seed? }).
@@ -295,17 +299,42 @@ return {
 	WorldBoss = {
 		Join = { Name = "WorldBossJoin", Type = "Event" }, -- Client to server, no args
 		Leave = { Name = "WorldBossLeave", Type = "Event" }, -- Client to server, no args
-		-- Client to server ({ Seq, WeaponId, ChainStep, Count }): a swing or
-		-- shot that the client saw hit the boss Count times (a shotgun's
-		-- pellets; 1 for a swing). A shot's hits may come in several of these.
-		Attack = { Name = "WorldBossAttack", Type = "Event" },
-		-- Server to client (seq, damage): the server counted one Attack record
-		-- of that seq, for this much damage.
-		HitConfirmed = { Name = "WorldBossHitConfirmed", Type = "Event" },
-		-- Server to participants (top: { { Name, Damage } }).
-		Leaderboard = { Name = "WorldBossLeaderboard", Type = "Event" },
+		-- Client to server, no args: the Skip button. The server prompts the
+		-- SkipBossWait product while the wait (Idle) is on.
+		RequestSkip = { Name = "WorldBossRequestSkip", Type = "Event" },
+		-- Server to everyone who fought (result, rows, earned): the fight is
+		-- over. result is "Defeated" or "Escaped"; rows are { UserId, Name,
+		-- Damage, Rescued, Kills, Tokens }, best first; earned is your Tokens.
+		Results = { Name = "WorldBossResults", Type = "Event" },
 		-- Studio-only test command, client to server, no args.
 		SpawnNow = { Name = "WorldBossSpawnNow", Type = "Event" },
+	},
+
+	BossShop = {
+		-- Client to server (itemId) -> (ok, message): buy a BossShopConfig item
+		-- with Boss Tokens.
+		Buy = { Name = "BossShopBuy", Type = "Function" },
+	},
+
+	-- The lockpicking minigame (LockpickService, LockpickController), on any
+	-- lock: a rescue cage, a trapped player's cage.
+	Lockpick = {
+		-- Server to the picker (sessionId, kind, seed, startedAt, progress): a
+		-- session began on a lock of that LockpickConfig kind; the rounds
+		-- follow from the seed (Shared.Combat.Lockpick).
+		Started = { Name = "LockpickStarted", Type = "Event" },
+		-- Client to server (sessionId, pressedAt: server time): the arrow was
+		-- stopped then.
+		Press = { Name = "LockpickPress", Type = "Event" },
+		-- Server to the picker (sessionId, outcome, progress, pressedAt,
+		-- nextIndex, nextStart, nextStartAngle): the server's judgement of a
+		-- press and the round after it, which settle the client's guess.
+		Judged = { Name = "LockpickJudged", Type = "Event" },
+		-- Client to server (sessionId): the picker gave up.
+		Cancel = { Name = "LockpickCancel", Type = "Event" },
+		-- Server to the picker (sessionId, reason: "Unlocked" | "Cancelled" |
+		-- "Gone"): the session is over.
+		Ended = { Name = "LockpickEnded", Type = "Event" },
 	},
 
 	AnimalIndex = {

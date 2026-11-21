@@ -1,7 +1,7 @@
 --[[
 	HideHUDController
 
-	Tab (or the topbarplus "hideHud" icon) takes the whole HUD away - icons,
+	Tab or the Hide Gui icon (HideGuiButtonController) takes the whole HUD away - icons,
 	stats, boosts, events. The icon's selected state reads as "HUD hidden", and
 	ToggleHUD keeps the two in step whichever side started the toggle.
 
@@ -19,6 +19,9 @@
 	sides can't undo each other: releasing a hold restores whatever the player had
 	chosen rather than forcing the HUD back on, and a Tab press during a hold is
 	remembered for when the hold lifts.
+
+	Changed fires (playerHidden, held) whenever either side moves, for anything
+	drawn outside the HUD that follows it (HideGuiButtonController).
 ]]
 
 --//Services
@@ -32,7 +35,7 @@ local SELECTED_ICON = "rbxassetid://99496547504894"
 local FORCED_HOLD = "Forced"
 
 --//Pacakges
-local TopBarPlusIcon: any = require(ReplicatedStorage.Shared.Packages.topbarplus)
+local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 local HUDSlideController = require(script.Parent.HUDSlideController)
 local UIRef = require(script.Parent.UIRef)
 local isHidden = false -- the player's own toggle, not what's on screen (see IsHidden)
@@ -42,6 +45,10 @@ local isForced = false
 local hud: ScreenGui? = nil
 local hideIcon: any = nil
 local HideHUDController = {}
+
+-- (playerHidden: boolean, held: boolean): the player's own toggle, and whether
+-- a hold (a panel, a cutscene, the tutorial) has the HUD away regardless.
+HideHUDController.Changed = Signal.new()
 
 -- Only Start needs this now, to read what the HUD was authored as - hiding it is
 -- HUDSlideController's, and that resolves the HUD on its own. Kept lazy anyway:
@@ -55,6 +62,7 @@ end
 
 local function applyVisibility()
 	HUDSlideController.SetShown(not (isHidden or holdCount > 0))
+	HideHUDController.Changed:Fire(isHidden, holdCount > 0)
 end
 
 -- Pass nothing to flip, or true/false to set it outright. The icon connects its
@@ -121,6 +129,16 @@ function HideHUDController.SetForcedHidden(forced: boolean)
 	HideHUDController.SetHold(FORCED_HOLD, forced)
 end
 
+-- The player's own toggle, without the holds.
+function HideHUDController.IsHiddenByPlayer(): boolean
+	return isHidden
+end
+
+-- Whether a hold has the HUD away, whatever the player chose.
+function HideHUDController.IsHeld(): boolean
+	return holdCount > 0
+end
+
 -- What's on screen, player toggle and holds together - not just the toggle.
 function HideHUDController.IsHidden(): boolean
 	return isHidden or holdCount > 0
@@ -137,26 +155,7 @@ function HideHUDController.Start(Controllers)
 	end
 	applyVisibility()
 
-	hideIcon = TopBarPlusIcon.new()
-		:setName("hideHud")
-		:setCaption("hideHud")
-		:bindToggleKey(Enum.KeyCode.Tab)
-		:autoDeselect(false)
-		:setRight() -- the other three icons stay left-aligned (topbarplus' default)
-		:setOrder(0)
-		:setImage(SELECTED_ICON, "Selected")
-		:setImage(NOT_SELECTED_ICON, "Deselected")
-		:setImageScale(.8)
-
-	-- Catch up with anything that ran before Start (see GetHud).
-	if isHidden then
-		hideIcon:select()
-	end
-	if isForced then
-		hideIcon:lock()
-	end
-
-	hideIcon.toggled:Connect(HideHUDController.ToggleHUD)
+	-- The Hide Gui icon and its key live in HideGuiButtonController.
 end
 
 return HideHUDController

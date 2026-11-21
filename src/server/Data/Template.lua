@@ -43,6 +43,10 @@ local Template = {
 	ReviveCredits = 0,
 	RevengeCredits = 0,
 
+	-- Boss Tokens earned from world boss fights, spent in the Boss Shop
+	-- (BossTokenService, BossShopConfig).
+	BossTokens = 0,
+
 	-- False only for a brand new player: it makes their session a tutorial session,
 	-- which plays the opening cutscene (FirstRescueController) and holds back offers
 	-- and auto-opened rewards. Profiles from before this already saved true.

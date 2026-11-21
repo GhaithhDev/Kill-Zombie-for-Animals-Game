@@ -55,6 +55,7 @@ local Workspace = game:GetService("Workspace")
 --//Configs
 local AreasConfig = require(ReplicatedStorage.Shared.Configs.AreasConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
+local CritConfig = require(ReplicatedStorage.Shared.Configs.CritConfig)
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
 local EnemiesConfig = require(ReplicatedStorage.Shared.Configs.EnemiesConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
@@ -67,6 +68,7 @@ local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 
 --//Modules
 local AttackConfig = require(script.Parent.AttackConfig)
+local Crit = require(script.Parent.Crit)
 local DamageMath = require(script.Parent.DamageMath)
 local EncounterSnapshot = require(script.Parent.EncounterSnapshot)
 local EnemyAnimations = require(script.Parent.EnemyAnimations)
@@ -203,6 +205,8 @@ function EncounterContext.new()
 		-- (encounter, enemy): the kill that clears the area, as soon as this
 		-- client sees it (predicted, so ahead of the server's Cleared).
 		FinalKill = Signal.new(),
+		-- (enemy): an event fight shielded or unshielded it (its HittableAt).
+		HittableChanged = Signal.new(),
 	}, EncounterContext)
 
 	local folder = self.Trove:Add(Instance.new("Folder"))
@@ -806,12 +810,21 @@ function EncounterContext:_OnHealth(encounterId: number, changes)
 		local attacker = if change.By then Players:GetPlayerByUserId(change.By) else nil
 		local wasAlive = enemy.Alive
 		if byTeammate and enemy.Model and wasAlive then
-			Effects.Flash(enemy.Model, JUICE.HIT_FLASH_COLOR, JUICE.HIT_FLASH_DURATION)
+			-- A teammate's crit shows as one, without the sting and shake
+			-- that sell your own (CritJuice).
+			local crit = change.Crit == true
+			if crit then
+				Effects.Flash(enemy.Model, CritConfig.JUICE.FLASH_COLOR, CritConfig.JUICE.FLASH_DURATION)
+			else
+				Effects.Flash(enemy.Model, JUICE.HIT_FLASH_COLOR, JUICE.HIT_FLASH_DURATION)
+			end
 			JuiceDirector.DamageNumber(
 				enemy,
 				change.Damage or 0,
 				enemy.RenderPosition + Vector3.new(0, enemy.HipHeight, 0),
-				change.Health <= 0
+				change.Health <= 0,
+				crit,
+				enemy.Model
 			)
 			local character = attacker and attacker.Character
 			local attackerRoot = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -853,7 +866,7 @@ function EncounterContext:_OnAttack(encounterId: number, enemyId: number, name: 
 		table.clear(enemy.Lingering)
 	end
 	if config.Invulnerable then
-		enemy.HittableAt = math.max(enemy.HittableAt, EnemiesConfig.AttackEnd(config, landsAt))
+		enemy.HittableAt = math.max(enemy.HittableAt, EnemiesConfig.AttackEnd(config, landsAt, plan))
 	end
 	enemy.Attack = attack
 end
@@ -1019,6 +1032,14 @@ function EncounterContext:_Listen()
 	end)
 	self.Trove:Connect(Net:RemoteEvent(combat.EnemyFrozen.Name).OnClientEvent, function(encounterId, enemyId, frozenUntil, weaponId)
 		self:_OnFrozen(encounterId, enemyId, frozenUntil, weaponId)
+	end)
+	-- An event fight shielding or unshielding an enemy (the world boss).
+	self.Trove:Connect(Net:RemoteEvent(combat.EnemyHittable.Name).OnClientEvent, function(encounterId, enemyId, hittableAt)
+		local enemy = self.Enemies[enemyId]
+		if enemy and enemy.EncounterId == encounterId and typeof(hittableAt) == "number" then
+			enemy.HittableAt = hittableAt
+			self.HittableChanged:Fire(enemy)
+		end
 	end)
 end
 
@@ -1287,6 +1308,11 @@ function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
 		end
 		-- A blast's contact (FireModes/Explosive) carries its falloff.
 		local damage = if contact.Scale then DamageMath.Scaled(weaponConfig, intent.ChainStep, contact.Scale) else fullDamage
+		-- Rolled as the server will (CritService), so it shows at once.
+		local crit = Crit.ForLocal(intent.Seq, enemy.Id)
+		if crit then
+			damage = DamageMath.Critical(damage)
+		end
 		enemy.PendingDamage += damage
 
 		local pending = self.PendingHits[intent.Seq]
@@ -1320,6 +1346,7 @@ function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
 				Killed = false,
 				-- Trusted on the spot; the server undoes the rare one it refuses.
 				Confirmed = true,
+				Crit = crit,
 			}
 			hitOf[enemy] = hit
 			table.insert(hits, hit)
@@ -1349,6 +1376,12 @@ function EncounterContext:GetEncounterIn(areaName: string)
 		end
 	end
 	return nil
+end
+
+-- Whether the local player stands in the fight's box (anything that grabs
+-- the player, like a phase's camera or a pull, checks it first).
+function EncounterContext:StandsIn(encounterId: number): boolean
+	return self:_StandsIn(self.Encounters[encounterId])
 end
 
 -- The fight's living boss, if one is up.

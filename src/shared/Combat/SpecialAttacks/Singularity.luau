@@ -11,12 +11,16 @@
 	BlastRadius wide (SwirlTransparency) turning SwirlTurnsPerSecond, with
 	PullSound; then BurstSound, a fireball the Detonate's BlastRadius fading
 	over FireballTime with Particles sparks, a ring and Shake.
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig):
+	OrbitArcs round the hole through the pull.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
 
 local Singularity = {}
 
@@ -74,7 +78,15 @@ function Singularity.Show(view, show)
 	local turns = view:Get("SwirlTurnsPerSecond")
 	local pullTime = view:Get("PullTime")
 	local holeSize = view:Get("HoleSize")
+	local orbit = view:Get("OrbitArcs")
+	local nextOrbit = 0
 	if not view:Animate(pullTime, function(alpha: number)
+		if orbit and alpha >= nextOrbit then
+			nextOrbit += orbit.Every
+			local frame = CFrame.new(hole) * CFrame.Angles(math.rad(orbit.TiltX), math.rad(orbit.Spin * alpha), math.rad(orbit.TiltZ))
+			local share = orbit.StartShare + (orbit.EndShare - orbit.StartShare) * alpha
+			Flourish.Arc(frame, holeSize * share, color, orbit)
+		end
 		ball.Size = Vector3.one * holeSize * math.min(1, alpha * 4)
 		swirl.CFrame = Fx.DiscCFrame(point) * CFrame.Angles(alpha * pullTime * turns * 2 * math.pi, 0, 0)
 	end) then

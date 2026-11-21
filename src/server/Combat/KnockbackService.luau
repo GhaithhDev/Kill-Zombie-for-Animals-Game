@@ -2,9 +2,8 @@
 	KnockbackService
 
 	The server's "throw this player away from something and stun them", for
-	the hits the server applies itself: the world boss's attacks
-	(WorldBossService) and the older enemy attacks that hit through Hits
-	(EncounterService). Each caller passes its own force and stun numbers.
+	the hits the server applies itself: the older enemy attacks that hit
+	through Hits (EncounterService). Each caller passes its own force and stun numbers.
 
 	A player's own client runs their character's physics, so the throw is
 	sent to it (Combat.Thrown) and played there by LocalKnockback, the same

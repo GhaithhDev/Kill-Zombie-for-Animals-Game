@@ -61,6 +61,11 @@
 	      tick after it died, and drawn and judged with no enemy left
 	      (its Draw gets a stand-in with RenderPosition and GroundAt only,
 	      no Model). Only such a kind can be a DeathAttack.
+	  Summon(enemy, attack, context) -> { { Type, Position } }   optional, server
+	      Enemies it brings into the fight as it first lands (a feed sack
+	      bursting into minions): each of EnemiesConfig type Type, at
+	      Position (flat, kept inside the area). They're ordinary enemies of
+	      the same fight.
 	  Release(enemy, attack, player, now) -> boolean   optional, server
 	      The player says they broke free of the attack's hold
 	      (Combat.BreakFree, a Grab); true if they were the one held and
@@ -68,7 +73,8 @@
 
 	  `enemy` is EncounterService's enemy (Position, Config). `context` has
 	  Now, Targets ({ Player, Root } for every member standing in the area,
-	  alive) and Bounds (the area, for EnemyBrain.ClampToBounds).
+	  alive), Bounds (the area, for EnemyBrain.ClampToBounds) and
+	  CountAlive(type) (how many enemies of that type the fight has alive).
 
 	Client
 	  Draw(enemy, attack, clock, now) -> (CFrame?, boolean)

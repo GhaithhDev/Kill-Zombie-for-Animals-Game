@@ -15,7 +15,8 @@
 
 	The character never leaves its Humanoid's control: the slide is a
 	LinearVelocity in the ground's plane (gravity still works on the hop),
-	so it's real physics and a wall in the way stops it. One push at a time:
+	so it's real physics and a wall in the way stops it. A player locked in a
+	cage (Shared.Combat.Trap) is never thrown or pulled. One push at a time:
 	a new one replaces the last. Tunables: CombatConfig.STUN, HAZARDS.
 ]]
 
@@ -29,6 +30,7 @@ local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 
 --//Modules
 local Stun = require(script.Parent.Parent.Stun)
+local Trap = require(script.Parent.Parent.Trap)
 
 local STUN = CombatConfig.STUN
 local SETTINGS = CombatConfig.HAZARDS
@@ -104,7 +106,7 @@ end
 -- PUSH_TIME / 2 studs.
 function LocalKnockback.Apply(from: Vector3, force: number, up: number, stun: number)
 	local humanoid, root = living()
-	if not humanoid or not root then
+	if not humanoid or not root or Trap.IsTrapped() then
 		return
 	end
 
@@ -125,7 +127,7 @@ end
 -- stopping `stopShort` studs before it, then holds it `stun` seconds more.
 function LocalKnockback.Pull(to: Vector3, speed: number, stopShort: number, stun: number)
 	local humanoid, root = living()
-	if not humanoid or not root then
+	if not humanoid or not root or Trap.IsTrapped() then
 		return
 	end
 

@@ -12,12 +12,16 @@
 	there (at least FireballMinRadius) with FireballParticles sparks, fading
 	over FireballTime; then every BurnInterval,
 	EmberParticles embers somewhere in it.
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig):
+	FireballArc round each fireball.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
 
 local ConeBurst = {}
 
@@ -64,6 +68,10 @@ function ConeBurst.Show(view, show)
 		local out = config.Range * i / count
 		local point = origin + direction * out
 		local radius = math.max(view:Get("FireballMinRadius"), out * halfWidth * view:Get("FireballWidthShare"))
+		local arc = view:Get("FireballArc")
+		if arc then
+			Flourish.Arc(Flourish.Across(point, direction, i * arc.Roll), radius * arc.RadiusShare, color, arc)
+		end
 		Effects.Fireball(point, radius, color, view:Get("FireballTime"), view:Get("FireballParticles"))
 		if not view:Wait(view:Get("FireballStagger")) then
 			return

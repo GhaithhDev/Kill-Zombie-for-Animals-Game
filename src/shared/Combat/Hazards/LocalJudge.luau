@@ -24,6 +24,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local AreasConfig = require(ReplicatedStorage.Shared.Configs.AreasConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
@@ -55,28 +56,42 @@ local function claimOrder(hazard, position: Vector3, clock: number): number
 	return ((position - Hazards.CenterAt(hazard, clock)) * Vector3.new(1, 0, 1)).Magnitude
 end
 
+-- Whether `player` fights in the same fight as the local player: for an
+-- area fight, the same party in the same area; for an event fight (the
+-- world boss, whose fight isn't an area stage), standing in its box.
+local function sameFight(enemy, player: Player, root: BasePart): boolean
+	local encounter = enemy.Context and enemy.Context.Encounters[enemy.EncounterId]
+	if encounter and AreasConfig.Items[encounter.Area] == nil and encounter.AreaCFrame then
+		local offset = encounter.AreaCFrame:PointToObjectSpace(root.Position)
+		return math.abs(offset.X) <= encounter.AreaSize.X / 2 and math.abs(offset.Z) <= encounter.AreaSize.Z / 2
+	end
+	local localPlayer = Players.LocalPlayer
+	return player:GetAttribute(PARTY_ATTRIBUTE) == localPlayer:GetAttribute(PARTY_ATTRIBUTE)
+		and player:GetAttribute(AREA_ATTRIBUTE) == localPlayer:GetAttribute(AREA_ATTRIBUTE)
+end
+
 -- Whether a hazard with a Victims cap is already taken by others: the
--- server named someone else, or as many party members fighting in the same
--- area are inside it now and ahead of the local player. Each client judges
+-- server named someone else, or as many players in the same fight
+-- (sameFight) are inside it now and ahead of the local player. Each client judges
 -- only itself, so without this a second player in a bandage's line would
 -- be pulled on their own screen though the server catches only the first.
-local function claimedByOthers(attack, hazard, root: BasePart, clock: number): boolean
+local function claimedByOthers(enemy, attack, hazard, root: BasePart, clock: number): boolean
 	local localPlayer = Players.LocalPlayer
 	local named = attack.State.CaughtUserId
 	if named and named ~= localPlayer.UserId then
 		return true
 	end
 	local mine = claimOrder(hazard, root.Position, clock)
-	local party, area = localPlayer:GetAttribute(PARTY_ATTRIBUTE), localPlayer:GetAttribute(AREA_ATTRIBUTE)
 	local ahead = 0
 	for _, player in Players:GetPlayers() do
-		if player == localPlayer or player:GetAttribute(PARTY_ATTRIBUTE) ~= party or player:GetAttribute(AREA_ATTRIBUTE) ~= area then
+		if player == localPlayer then
 			continue
 		end
 		local character = player.Character
 		local other = character and character:FindFirstChild("HumanoidRootPart")
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		if other and other:IsA("BasePart") and humanoid and humanoid.Health > 0
+			and sameFight(enemy, player, other)
 			and Hazards.Test(hazard, other.Position, clock, clock, 0, false)
 			and claimOrder(hazard, other.Position, clock) < mine
 		then
@@ -149,7 +164,7 @@ local function judgeAttack(enemy, attack, root: BasePart, previous: number, cloc
 			continue
 		end
 		if Hazards.Test(hazard, root.Position, previous, clock, 0, airborne) then
-			if hazard.Victims and claimedByOthers(attack, hazard, root, clock) then
+			if hazard.Victims and claimedByOthers(enemy, attack, hazard, root, clock) then
 				continue
 			end
 			if hazard.Dodge == "Airborne" then

@@ -33,6 +33,12 @@
 	mushroom, swollen) PrimeTime before it goes off, blinking, and bursts
 	into a fireball of BurstColor at the moment it would have landed,
 	leaving nothing standing.
+
+	With a Trap ({ Asset, Lock }: the Cagebreaker's Cage Shower) a drop that
+	lands on a player locks them in a cage instead of throwing them
+	(TrapService): Asset from the attack's folder, opened by lockpicking a
+	lock of LockpickConfig kind Lock. The drop itself should then stand only
+	a moment (StandTime), as the trap's own cage takes its place.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -42,6 +48,8 @@ local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local EncounterConfig = require(ReplicatedStorage.Shared.Configs.EncounterConfig)
 local EnemiesConfig = require(ReplicatedStorage.Shared.Configs.EnemiesConfig)
 local EnemyAttacksConfig = require(ReplicatedStorage.Shared.Configs.EnemyAttacksConfig)
+local LockpickConfig = require(ReplicatedStorage.Shared.Configs.LockpickConfig)
+local TrapConfig = require(ReplicatedStorage.Shared.Configs.TrapConfig)
 
 local Arms = require(script.Parent.Common.Arms)
 local AttackAnimations = require(script.Parent.Common.AttackAnimations)
@@ -100,6 +108,13 @@ function DropRain.Validate(config, where: string)
 	AttackAssets.Check(config.AssetFolder, get(config, "DropAsset"), where)
 	if get(config, "LandAsset") then
 		AttackAssets.Check(config.AssetFolder, get(config, "LandAsset"), where)
+	end
+	if config.Trap ~= nil then
+		local trap = config.Trap
+		if typeof(trap) ~= "table" or typeof(trap.Asset) ~= "string" or LockpickConfig.Kinds[trap.Lock] == nil then
+			error(`{where}: its Trap needs an Asset and a Lock (a LockpickConfig.Kinds key)`)
+		end
+		AttackAssets.CheckOf(config.AssetFolder, trap.Asset, "Model", where)
 	end
 	if config.Sprout and get(config, "PrimeAsset") then
 		AttackAssets.Check(config.AssetFolder, get(config, "PrimeAsset"), where)
@@ -210,6 +225,7 @@ function DropRain.Hazards(attack)
 	local config = attack.Config
 	local waves = attack.Waves or (attack.State and attack.State.Waves) or {}
 	local hazards = {}
+	local trap = config.Trap and { AssetFolder = config.AssetFolder, Asset = config.Trap.Asset, Lock = config.Trap.Lock }
 	for wave, points in waves do
 		local landing = landsAt(attack, wave)
 		for drop = 1, math.min(#points // 2, perWave(config)) do
@@ -221,6 +237,9 @@ function DropRain.Hazards(attack)
 				To = landing + CombatConfig.HAZARDS.INSTANT,
 				Damage = config.Damage,
 				Group = `Wave{wave}`,
+				Trap = trap,
+				-- Just let out of a cage: not caught again at once.
+				Immune = if trap then TrapConfig.IMMUNE_ATTRIBUTE else nil,
 			}
 		end
 	end

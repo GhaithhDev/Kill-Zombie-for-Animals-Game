@@ -57,6 +57,11 @@ local EVENT_NAMES = { "Swing", "Fired", "HitPredicted", "HitConfirmed", "Kill", 
 local BUILT_IN_JUICE = {
 	{ Component = "WeaponSounds" },
 }
+-- Built-in juice attached after the weapon's own, so it plays over it:
+-- CritJuice's flash must land after HitFlash's (the last flash wins).
+local BUILT_IN_JUICE_LAST = {
+	{ Component = "CritJuice" },
+}
 
 local WeaponInstance = {}
 WeaponInstance.__index = WeaponInstance
@@ -91,6 +96,9 @@ local function attachJuice(self)
 		attach(entry)
 	end
 	for _, entry in self.Config.Juice do
+		attach(entry)
+	end
+	for _, entry in BUILT_IN_JUICE_LAST do
 		attach(entry)
 	end
 end

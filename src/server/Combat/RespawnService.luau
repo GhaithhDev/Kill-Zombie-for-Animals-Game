@@ -5,7 +5,7 @@
 	(Players.RespawnTime is set out of reach) and each death loads the
 	character itself.
 
-	A death outside any area (the hub, the world boss) respawns after the
+	A death outside any area (the hub) respawns after the
 	place's own RespawnTime, as before. A death in an area (standing in it, or
 	thrown out of it a moment ago: the CombatArea attribute) opens a choice
 	for ReviveConfig.OFFER_TIME seconds (Revive.Offer; DeathOfferController
@@ -32,6 +32,15 @@
 	A revived character spawns in the hub and is moved back; until the server
 	sees it near where it fell it's held away from home
 	(AreaRunService.HoldAway), so the run doesn't reset under it.
+
+	A feature can claim deaths somewhere that isn't an area (the world boss's
+	arena) with RegisterDeathSite: its finder returns a DeathSite for a
+	player who died there. Such a death gets the same popup with Revive only
+	(while the site's CanRevive says a revive is still worth having), and a
+	Give Up, a timeout or a plain death (nothing to offer) respawns them and
+	hands them to the site's OnGaveUp (the world boss sends them home and
+	takes them out of the fight). GiveUp(player) ends an open offer from
+	outside (the fight ended under them).
 ]]
 
 --//Services
@@ -66,8 +75,19 @@ local CHOICES = { "Revive", "Revenge" }
 
 type Choice = "Revive" | "Revenge"
 
+-- Somewhere a feature handles deaths itself (RegisterDeathSite).
+export type DeathSite = {
+	-- Whether reviving back where they fell still makes sense (the fight
+	-- there is still on).
+	CanRevive: () -> boolean,
+	-- They gave up, timed out or had nothing to buy, and have respawned.
+	OnGaveUp: (Player) -> (),
+}
+
 type Offer = {
-	Area: string,
+	-- The area they fell in, or nil for a death site's death.
+	Area: string?,
+	Site: DeathSite?,
 	-- Where they fell: the spot, facing as they were (flat).
 	Spot: CFrame,
 	Character: Model,
@@ -82,6 +102,8 @@ local RespawnService = {}
 -- Seconds a plain death waits, the place's own RespawnTime.
 local plainDelay = 5
 local offers: { [Player]: Offer } = {}
+-- Each returns a DeathSite for a player who died somewhere it handles.
+local siteFinders: { (Player) -> DeathSite? } = {}
 
 local function serverNow(): number
 	return Workspace:GetServerTimeNow()
@@ -117,7 +139,12 @@ local function buttonsFor(player: Player, offer: Offer): { [string]: string }
 		if not obtainable(player, choice) then
 			continue
 		end
-		if choice == "Revenge" and not EncounterService.HasEnemiesIn(player, offer.Area) then
+		-- A death site offers a revive alone, while the site still wants one.
+		local site = offer.Site
+		if site and (choice == "Revenge" or not site.CanRevive()) then
+			continue
+		end
+		if choice == "Revenge" and not EncounterService.HasEnemiesIn(player, offer.Area :: string) then
 			continue
 		end
 		buttons[choice] = if creditsOf(player, choice) > 0 then "Free" else "Paid"
@@ -155,6 +182,22 @@ local function giveUp(player: Player)
 	end
 	closeOffer(player)
 	respawn(player, offer.Character)
+	if offer.Site then
+		offer.Site.OnGaveUp(player)
+	end
+end
+
+-- A plain death: back after the place's RespawnTime, then to its site, if any.
+local function plainDeath(player: Player, character: Model, site: DeathSite?)
+	task.delay(plainDelay, function()
+		if player.Parent ~= Players or player.Character ~= character then
+			return
+		end
+		respawn(player, character)
+		if site then
+			site.OnGaveUp(player)
+		end
+	end)
 end
 
 -- Keeps the revived player from counting as home until the server sees
@@ -213,10 +256,16 @@ local function fulfil(player: Player, choice: Choice)
 		grantCredit(player, choice)
 		return
 	end
+	-- Its fight ended while the prompt was open: nothing to go back to.
+	if offer.Site and not offer.Site.CanRevive() then
+		grantCredit(player, choice)
+		giveUp(player)
+		return
+	end
 	closeOffer(player)
 	-- Bought while a teammate finished the fight: it still revives, and the
 	-- difference is kept as a Revive for next time.
-	local revenge = choice == "Revenge" and EncounterService.HasEnemiesIn(player, offer.Area)
+	local revenge = choice == "Revenge" and offer.Area ~= nil and EncounterService.HasEnemiesIn(player, offer.Area)
 	if choice == "Revenge" and not revenge then
 		grantCredit(player, "Revive")
 	end
@@ -224,7 +273,7 @@ local function fulfil(player: Player, choice: Choice)
 	local toast = if revenge then ReviveConfig.REVENGE_TOAST else ReviveConfig.REVIVED_TOAST
 	Notify.Send(player, toast.Kind, toast.Text)
 	if revenge then
-		task.spawn(takeRevenge, player, offer.Area)
+		task.spawn(takeRevenge, player, offer.Area :: string)
 	end
 end
 
@@ -241,27 +290,43 @@ local function watchOffer(player: Player, offer: Offer)
 	end
 end
 
+local function findSite(player: Player): DeathSite?
+	for _, find in siteFinders do
+		local site = find(player)
+		if site then
+			return site
+		end
+	end
+	return nil
+end
+
 local function onDied(player: Player, character: Model)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local site = findSite(player)
 	-- Health is 0 now, but presence still says where they were a moment ago
 	-- (standing, or thrown out within its grace).
 	local attribute = player:GetAttribute(AREA_ATTRIBUTE)
 	local areaName = AreaPresence.GetStandingArea(player) or (if typeof(attribute) == "string" then attribute else nil)
-	if not root or not areaName or not AreaPresence.GetArea(areaName) then
-		task.delay(plainDelay, respawn, player, character)
+	if not site and (not areaName or not AreaPresence.GetArea(areaName)) then
+		areaName = nil
+	end
+	if not root or (not site and not areaName) then
+		plainDeath(player, character, site)
 		return
 	end
 	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
 	local position = root.Position
 	local offer: Offer = {
-		Area = areaName,
+		Area = if site then nil else areaName,
+		Site = site,
 		Spot = if look.Magnitude > 0.01 then CFrame.lookAt(position, position + look) else CFrame.new(position),
 		Character = character,
 		EndsAt = serverNow() + ReviveConfig.OFFER_TIME,
 	}
-	-- Nothing to offer (no products yet): a plain death.
+	-- Nothing to offer (no products yet, or the site's fight is over): a
+	-- plain death.
 	if next(buttonsFor(player, offer)) == nil then
-		task.delay(plainDelay, respawn, player, character)
+		plainDeath(player, character, site)
 		return
 	end
 	offers[player] = offer
@@ -323,6 +388,22 @@ local function onPromptFinished(userId: number, productId: number, purchased: bo
 	local extra = if purchased then ReviveConfig.RECEIPT_WAIT else ReviveConfig.RESUME_TIME
 	offer.EndsAt = math.max(offer.EndsAt, serverNow() + extra)
 	sendOffer(player, offer)
+end
+
+-- Lets a feature handle deaths somewhere that isn't an area: `find` returns
+-- a DeathSite for a player who just died there, else nil.
+function RespawnService.RegisterDeathSite(find: (Player) -> DeathSite?)
+	table.insert(siteFinders, find)
+end
+
+-- Ends `player`'s open offer as if they gave up (their fight ended).
+-- False if they had none.
+function RespawnService.GiveUp(player: Player): boolean
+	if not offers[player] then
+		return false
+	end
+	giveUp(player)
+	return true
 end
 
 function RespawnService.Init()

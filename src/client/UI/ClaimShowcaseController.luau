@@ -10,6 +10,10 @@
 	grows in from nothing to the template's size, stays DISPLAY_TIME and shrinks
 	back out. Cards line up in arrival order; past MAX_VISIBLE the oldest leaves
 	early to make room.
+
+	ClaimShowcaseController.Show lets client reveals pop the card at their own
+	moment: the cage reveal shows its animal's card as it lands on the player
+	(its server grant is quiet, so there's no second card).
 ]]
 
 --//Services
@@ -109,6 +113,14 @@ local function Show(kind: string, value: any, size: any)
 		PopOut(shown[1])
 	end
 	task.delay(ClaimShowcaseConfig.DISPLAY_TIME, PopOut, card)
+end
+
+-- Pops a card from this client (`kind` from ClaimShowcaseConfig.Kinds), for
+-- a reveal that knows the moment better than the server does.
+function ClaimShowcaseController.Show(kind: string, value: any, size: any)
+	if row and templates then
+		Show(kind, value, size)
+	end
 end
 
 function ClaimShowcaseController.Start()

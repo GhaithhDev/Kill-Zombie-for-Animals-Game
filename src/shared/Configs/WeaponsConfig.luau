@@ -33,6 +33,19 @@ export type ProjectileStats = {
 	RopeSag: number?,
 }
 
+-- How a weapon turns in the hand while its hold pose plays
+-- (WeaponHoldGripController). An animation can't move the weapon's weld, so
+-- this turns it instead: breathing from Guard to Inhale and back in time with
+-- the hold animation's loop, faded out under any swing.
+export type HoldGrip = {
+	-- Degrees about the hand weld's X, Y and Z (applied in that order) at the
+	-- top and the middle of the hold's loop.
+	Guard: Vector3,
+	Inhale: Vector3,
+	-- How far down the palm the handle sits, as a share of the hand's height.
+	PalmDrop: number,
+}
+
 export type Juice = {
 	-- Module name under ReplicatedStorage.Shared.Combat.Juice.Components. The
 	-- rest of the table is that component's parameters.
@@ -177,6 +190,9 @@ export type Weapon = {
 	EquipAnimation: string?,
 	-- Replaces CombatConfig.DEFAULT_GRIP for this weapon.
 	Grip: CFrame?,
+	-- Turns the weapon in the hand while EquipAnimation plays (see HoldGrip).
+	-- Can't be combined with Recoil juice, which moves the same weld.
+	HoldGrip: HoldGrip?,
 	Juice: { Juice },
 }
 
@@ -244,7 +260,14 @@ WeaponsConfig.Items = {
 			{ "Weapons/SwordSwing3" },
 		},
 		ImpactSounds = { FLESH_HITS },
+		-- Carried low, the blade angled across the body, breathing with the
+		-- hold's loop.
 		EquipAnimation = "SwordHold",
+		HoldGrip = {
+			Guard = Vector3.new(-56.1, -38.3, -46.5),
+			Inhale = Vector3.new(-57.8, -38.3, -46.2),
+			PalmDrop = 0.12,
+		},
 		Juice = {
 			{ Component = "SwingTrail", Color = Color3.fromRGB(200, 230, 255), Lifetime = 0.15 },
 			-- Matches its three animations (tools/MeleePoses.luau).
@@ -1024,6 +1047,21 @@ for id, weapon in WeaponsConfig.Items do
 				or (typeof(sound) == "table" and typeof(sound.Path) == "string")
 			if not valid then
 				error(`WeaponsConfig.{id}.Freeze.{field} must be a sound name or path, or a table with a Path`)
+			end
+		end
+	end
+
+	local holdGrip = weapon.HoldGrip
+	if holdGrip ~= nil then
+		if typeof(holdGrip.Guard) ~= "Vector3" or typeof(holdGrip.Inhale) ~= "Vector3" or typeof(holdGrip.PalmDrop) ~= "number" then
+			error(`WeaponsConfig.{id}.HoldGrip needs Guard and Inhale (Vector3 degrees) and a PalmDrop`)
+		end
+		if not weapon.EquipAnimation then
+			error(`WeaponsConfig.{id}.HoldGrip needs an EquipAnimation to follow`)
+		end
+		for _, juice in weapon.Juice do
+			if juice.Component == "Recoil" then
+				error(`WeaponsConfig.{id}: HoldGrip and Recoil both move the hand weld; use one`)
 			end
 		end
 	end

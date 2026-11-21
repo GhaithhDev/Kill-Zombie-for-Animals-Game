@@ -10,12 +10,17 @@
 	fading over TrailTime; then at the cut a slash SlashWidth wide down the
 	whole path (SlashColor) fading over SlashTime, Particles sparks along it, CutSound
 	and Shake.
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig): CutArcs
+	across the path and PhantomCuts (BladeFlourish) as it is cut.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
+local BladeFlourish = require(script.Parent.Common.BladeFlourish)
 
 local Dash = {}
 
@@ -65,7 +70,25 @@ function Dash.Show(view, show)
 	if not view:Wait(view:Get("CutDelay")) then
 		return
 	end
-	Fx.Line(start, finish, view:Get("SlashWidth"), view:Get("SlashColor"), view:Get("SlashTime"))
+	local facing = view.Root.CFrame.LookVector
+	local path = finish - start
+	local along = if path.Magnitude > 0.05 then path.Unit else facing
+	local arcs = view:Get("CutArcs")
+	if arcs then
+		for i = 1, arcs.Count do
+			local point = start:Lerp(finish, i / (arcs.Count + 1))
+			local frame = CFrame.lookAt(point, point + along) * CFrame.Angles(0, 0, math.rad(i * arcs.Roll))
+			Flourish.Arc(frame, arcs.Radius, color, arcs)
+		end
+	end
+	local cuts = view:Get("PhantomCuts")
+	if cuts then
+		BladeFlourish.PhantomCuts(start, finish, facing, color, cuts)
+	end
+	-- A dash blocked at once has no path to draw a line along.
+	if path.Magnitude > 0.05 then
+		Fx.Line(start, finish, view:Get("SlashWidth"), view:Get("SlashColor"), view:Get("SlashTime"))
+	end
 	for i = 0, 2 do
 		Effects.Burst(start:Lerp(finish, (i + 0.5) / 3), color, view:Get("Particles"))
 	end

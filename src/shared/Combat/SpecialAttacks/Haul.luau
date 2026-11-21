@@ -9,12 +9,16 @@
 	Show: Sound; a harpoon head of Color (HeadSize) on a rope RopeWidth wide
 	from the muzzle, out and back; at the far end HitSound, Particles and
 	Shake.
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig): TipArc
+	and TipRipples where the head lands.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
 
 local Haul = {}
 
@@ -66,6 +70,17 @@ function Haul.Show(view, show)
 		return
 	end
 	local tip = view:Muzzle() + direction * length
+	local tipArc, ripples = view:Get("TipArc"), view:Get("TipRipples")
+	local plane = Flourish.Across(tip, direction)
+	if tipArc then
+		Flourish.Arc(plane, tipArc.Radius, tipArc.Color or color, tipArc)
+	end
+	if ripples then
+		for i = 1, ripples.Count do
+			local radius = ripples.Radius - i * ripples.RadiusStep
+			Flourish.Arc(plane * CFrame.new(0, i * ripples.Spacing, 0), radius, ripples.Color or color, ripples)
+		end
+	end
 	Effects.Burst(tip, color, view:Get("Particles"))
 	Fx.Sound(view, view:Get("HitSound"), tip)
 	Fx.Shake(view, view:Get("Shake"), tip)

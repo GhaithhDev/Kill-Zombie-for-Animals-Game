@@ -78,7 +78,8 @@ local function finishPick(player: Player, id: string)
 	end
 	DataManager.Set(player, PENDING_KEY, {})
 	local cage = pending.Cages[pending.Picked]
-	-- Quiet: the cage reveal has just flown this animal into the player.
+	-- Quiet: the cage reveal has just flown this animal into the player and
+	-- popped its claim card on landing (CagesController).
 	if InventoryService.GrantAnimal(player, cage.Animal, cage.Size, true) then
 		CageService.Opened:Fire(player)
 	end

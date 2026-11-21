@@ -13,12 +13,16 @@
 	shell (ShellSize) dropping onto it, then a fireball fading over
 	FireballTime with Particles sparks, BurstSound and a shake (LocalShake
 	for the user, less for teammates).
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig):
+	BurstSplinters and BurstArc at each burst.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
 
 local Barrage = {}
 
@@ -84,6 +88,13 @@ local function dropShell(view, point: Vector3)
 	shell:Destroy()
 	if not landed then
 		return
+	end
+	local splinters, arc = view:Get("BurstSplinters"), view:Get("BurstArc")
+	if splinters then
+		Flourish.Splinters(point, radius, color, splinters)
+	end
+	if arc then
+		Flourish.Arc(CFrame.new(point + Vector3.yAxis * arc.Lift), radius * arc.RadiusShare, color, arc)
 	end
 	Effects.Fireball(point + Vector3.yAxis, radius, color, view:Get("FireballTime"), view:Get("Particles"))
 	Fx.Sound(view, view:Get("BurstSound"), point)

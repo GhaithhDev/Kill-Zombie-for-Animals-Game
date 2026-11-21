@@ -10,6 +10,7 @@
 	round its head (StunPoseController, StunStarsController).
 
 	Every stun lasts at least STUN.MIN_SECONDS, whatever its source asked for.
+	A player locked in a cage (Shared.Combat.Trap) can't be stunned.
 
 	Movement is held through MovementLock under the "Stun" key, so a stun and
 	a cutscene overlapping can't free the character early. A later stun that
@@ -31,6 +32,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 --//Configs
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
+
+--//Modules
+local Trap = require(script.Parent.Trap)
 
 --//Packages
 local MovementLock = require(ReplicatedStorage.Shared.Packages.MovementLock)
@@ -70,7 +74,7 @@ end
 -- Stuns the local player for `seconds` from now (or until a stun already
 -- running ends, if that's later).
 function Stun.Apply(seconds: number, options: Options?)
-	if seconds <= 0 then
+	if seconds <= 0 or Trap.IsTrapped() then
 		return
 	end
 	seconds = math.max(seconds, CombatConfig.STUN.MIN_SECONDS)

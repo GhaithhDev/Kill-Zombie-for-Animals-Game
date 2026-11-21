@@ -670,11 +670,17 @@ EnemyAttacksConfig.Kinds.Spokes = {
 	RootPitchMax = 1.4,
 	RootShake = 0.15,
 	ImpactRange = 60,
-	-- "Rise" (roots or crystals burst up, as above) or "Explode": a fireball
-	-- every SegmentSpacing studs along the lane, ExplodeRadius studs across
-	-- at the full swell, ExplodeLift studs above the ground, fading over
-	-- ExplodeTime with ExplodeParticles sparks, and one TipExplodeRadius
-	-- across at each lane's end with TipSound. RootSound plays per row.
+	-- SegmentStyle: "Rise" (roots or crystals burst up, as above), "Explode"
+	-- or "Rift". Explode: a fireball every SegmentSpacing studs along the
+	-- lane, ExplodeRadius studs across at the full swell, ExplodeLift studs
+	-- above the ground, fading over ExplodeTime with ExplodeParticles sparks,
+	-- and one TipExplodeRadius across at each lane's end with TipSound. With
+	-- LavaBlast each goes off over a lava blast (Common/LavaEffects) of that
+	-- radius, the fireball shrunk to ExplodeCoreShare of it and lasting
+	-- ExplodeCoreTimeShare of ExplodeTime. Rift: the lane burns open as a
+	-- crack of lava (Common/LavaEffects), SegmentSpacing-stud stretches laid
+	-- flush end to end, rising over RiseTime, standing RootHold (or while the
+	-- lane burns) and sinking over SinkTime. RootSound plays per row.
 	SegmentStyle = "Rise",
 	SegmentSpacing = 7,
 	ExplodeRadius = 4.5,
@@ -683,6 +689,9 @@ EnemyAttacksConfig.Kinds.Spokes = {
 	ExplodeColor = Color3.fromRGB(255, 130, 40),
 	ExplodeTime = 0.4,
 	ExplodeParticles = 10,
+	LavaBlast = false,
+	ExplodeCoreShare = 1,
+	ExplodeCoreTimeShare = 1,
 	TipSound = "Explosion",
 }
 
@@ -778,6 +787,29 @@ EnemyAttacksConfig.Kinds.Blast = {
 	SparkInterval = 0.05,
 	SparkParticles = 8,
 	MuzzleFlashRadius = 4,
+	-- The beam's look: the BeamTemplate effect in Shared.Assets.Effects (its
+	-- Beams' WidthShare attributes are shares of the width above, Tint "Beam" /
+	-- "Core" takes BeamColor / BeamCoreColor; false draws the two neon boxes
+	-- instead). Its width shimmers by BeamFlicker (a share of it), BeamFlickerRate
+	-- radians a second. A Ring leaves the core every
+	-- RingInterval seconds while the blast runs, travelling RingReach of the
+	-- beam's length over RingTravelTime and growing from RingStartShare to
+	-- RingEndShare of the width as it fades. The beam leaves the core part
+	-- BeamStartShare of the core's smaller side across and widens to the full
+	-- width at the ground. A template without a Ring part sends no rings.
+	BeamTemplate = "CoreBeam",
+	-- "Template" (the BeamTemplate effect as above) or "Laser" (the
+	-- BeamTemplate is an animated laser model drawn by Common/LaserModel, which
+	-- ignores the Ring and BeamStart fields; tunables in LASER_BEAM).
+	BeamStyle = "Template",
+	BeamStartShare = 1,
+	BeamFlicker = 0.05,
+	BeamFlickerRate = 45,
+	RingInterval = 0.09,
+	RingTravelTime = 0.35,
+	RingReach = 0.55,
+	RingStartShare = 0.4,
+	RingEndShare = 1.6,
 	-- The code pose: tipped RearLean degrees back through the charge, then
 	-- FireLean forward and pushed Recoil studs back as it fires, settling over
 	-- SettleTime.
@@ -1502,12 +1534,343 @@ EnemyAttacksConfig.GROUND_LIFT = {
 	MAX_STEP = 1.5,
 	-- How far below where it was placed each sample looks, in studs.
 	PROBE_BELOW = 2,
+	-- Every ground telegraph's two flat layers (GroundCircle, GroundSector,
+	-- GroundStrip): THICKNESS studs thick, the outline OUTLINE_LIFT studs over
+	-- the ground and the growing fill FILL_LIFT. Clear of floor decals (an
+	-- arena's paw print, pads) and of each other, so neither z-fights and
+	-- flickers.
+	THICKNESS = 0.04,
+	OUTLINE_LIFT = 0.18,
+	FILL_LIFT = 0.25,
+}
+
+-- Lava effects built in code (Common/LavaEffects), used by Spokes' "Rift"
+-- segments and LavaBlast explosions (the Molten Colossus's lanes). Sizes in
+-- studs, times in seconds, speeds in studs a second, angles in degrees unless
+-- said otherwise.
+EnemyAttacksConfig.LAVA_EFFECTS = {
+	-- The molten channel, its hot seam, the split rock either side and the
+	-- dark rock tones (the lighter one mixed in at random up to BASALT_MIX).
+	MOLTEN_COLOR = Color3.fromRGB(255, 91, 12),
+	HOT_COLOR = Color3.fromRGB(255, 212, 68),
+	BASALT_COLOR = Color3.fromRGB(54, 40, 51),
+	BASALT_LIGHT_COLOR = Color3.fromRGB(95, 57, 54),
+	BASALT_MIX = 0.7,
+	-- Particle textures. Fire is bright enough to stay orange; ash is smoke
+	-- (fire_main.dds would turn it brown).
+	FIRE_TEXTURE = "rbxasset://textures/particles/fire_main.dds",
+	SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds",
+	SPARK_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds",
+	-- Every effect particle: spread, spin (degrees a second either way) and
+	-- its transparency over its life (opaque, then thinning to nothing).
+	SPREAD = 32,
+	SPIN = 70,
+	PARTICLE_TRANSPARENCY = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.12),
+		NumberSequenceKeypoint.new(0.6, 0.34),
+		NumberSequenceKeypoint.new(1, 1),
+	}),
+	-- Cinders: sparks thrown up (MIN_SPEED_SHARE to all of the caller's
+	-- speed) that fall back under GRAVITY (studs a second squared), SIZE
+	-- shrinking to END_SIZE over LIFE, spread SPREAD, LIGHT light-emitting.
+	CINDERS = {
+		GRAVITY = 25,
+		LIFE = NumberRange.new(0.32, 0.65),
+		SIZE = 0.52,
+		END_SIZE = 0.08,
+		SPREAD = 52,
+		MIN_SPEED_SHARE = 0.65,
+		LIGHT = 0.9,
+	},
+	-- A rift: one stretch of a burning crack along a lane.
+	RIFT = {
+		-- Drawn as KINKS straight pieces whose joints wander KINK of the lane's
+		-- width off its middle, alternately each side (both ends on it, so
+		-- stretches meet flush), LIFT above the ground. Each piece overlaps the
+		-- next by OVERLAP studs so no gap shows at the kinks.
+		KINKS = 3,
+		KINK = NumberRange.new(0.09, 0.18),
+		LIFT = 0.09,
+		OVERLAP = 0.25,
+		-- The molten channel (CHANNEL_WIDTH of the lane's width, CHANNEL_HEIGHT
+		-- tall) and the hot seam on it (SEAM_WIDTH of the width, SEAM_HEIGHT
+		-- tall, SEAM_OFFSET studs from the channel's middle: right, up, along).
+		CHANNEL_WIDTH = 0.53,
+		CHANNEL_HEIGHT = 0.26,
+		SEAM_WIDTH = 0.17,
+		SEAM_HEIGHT = 0.07,
+		SEAM_OFFSET = Vector3.new(0.12, 0.14, 0),
+		-- Split rock wedges either side: BANK_WIDTH of the lane's width wide,
+		-- BANK_OFFSET of it out from the middle, BANK_HEIGHT tall (raised
+		-- BANK_LIFT of that), BANK_LENGTH of the piece long, tipped BANK_TILT
+		-- radians outward.
+		BANK_WIDTH = 0.3,
+		BANK_OFFSET = 0.31,
+		BANK_HEIGHT = NumberRange.new(0.65, 1.35),
+		BANK_LIFT = 0.24,
+		BANK_LENGTH = 0.99,
+		BANK_TILT = NumberRange.new(0.12, 0.32),
+		-- It rises RISE_DEPTH out of the ground and sinks SINK_DEPTH back in.
+		RISE_DEPTH = 1.45,
+		SINK_DEPTH = 1.6,
+		-- A plume of flame from VENT_LIFT above it while it stands (RATE a
+		-- second), and CINDERS sparks at CINDER_SPEED as it opens.
+		VENT_LIFT = 0.4,
+		PLUME = {
+			RATE = 6,
+			SIZE = NumberSequence.new(1.7, 0.35),
+			SPEED = NumberRange.new(2, 4),
+			LIFE = NumberRange.new(0.28, 0.48),
+			LIGHT = 0.8,
+		},
+		CINDERS = 7,
+		CINDER_SPEED = 11,
+	},
+	-- A lava blast of radius r (an explosion's). TIP_ values are for a lane's
+	-- end; sizes and speeds marked "x r" are multiplied by r.
+	BLAST = {
+		-- The blast's origin sits LIFT above the ground; it all goes LIFE after.
+		LIFT = 0.22,
+		LIFE = 1.2,
+		-- Jets of fire (TRAILS, TIP_TRAILS of them) arcing out to REACH x r and
+		-- HEIGHT x r high over TRAIL_FLIGHT, each a trail TRAIL_WIDTH x r wide
+		-- lasting TRAIL_LIFE (MIN_LENGTH studs between its segments), its
+		-- colour TRAIL_START_COLOR through the molten colour (at
+		-- TRAIL_MID) to TRAIL_END_COLOR, fading by TRAIL_TRANSPARENCY.
+		TRAILS = 3,
+		TIP_TRAILS = 6,
+		REACH = NumberRange.new(1.03, 1.32),
+		HEIGHT = NumberRange.new(1.15, 1.65),
+		TRAIL_FLIGHT = 0.62,
+		TRAIL_WIDTH = 0.39,
+		TRAIL_LIFE = 0.45,
+		TRAIL_MIN_LENGTH = 0.05,
+		TRAIL_START_COLOR = Color3.fromRGB(255, 245, 156),
+		TRAIL_MID = 0.4,
+		TRAIL_END_COLOR = Color3.fromRGB(166, 30, 8),
+		TRAIL_TRANSPARENCY = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.02),
+			NumberSequenceKeypoint.new(0.55, 0.17),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		TRAIL_LIGHT = 0.95,
+		-- Flames licking off each jet's head (SIZE x r shrinking to END_SIZE
+		-- studs), RATE a second, BURST at once.
+		LICK = {
+			SIZE = 0.64,
+			END_SIZE = 0.19,
+			SPEED = NumberRange.new(0.6, 1.8),
+			LIFE = NumberRange.new(0.14, 0.26),
+			RATE = 30,
+			BURST = 2,
+			LIGHT = 0.95,
+		},
+		-- The burst of flame: COUNT (TIP_COUNT) flames, SIZE x r shrinking to
+		-- END_SIZE x r, SPEED x r, fading from the hot colour to END_COLOR.
+		FLAMES = {
+			COUNT = 13,
+			TIP_COUNT = 20,
+			SIZE = 1.25,
+			END_SIZE = 0.46,
+			SPEED = NumberRange.new(1.8, 3.2),
+			LIFE = NumberRange.new(0.24, 0.46),
+			END_COLOR = Color3.fromRGB(217, 52, 9),
+			LIGHT = 0.8,
+		},
+		-- Ash: COUNT (TIP_COUNT) puffs, SIZE x r growing to END_SIZE x r,
+		-- COLOR darkening to the basalt colour.
+		ASH = {
+			COUNT = 3,
+			TIP_COUNT = 6,
+			SIZE = 0.38,
+			END_SIZE = 0.95,
+			SPEED = NumberRange.new(4, 8),
+			LIFE = NumberRange.new(0.45, 0.8),
+			COLOR = Color3.fromRGB(108, 69, 59),
+		},
+		-- Cinders: COUNT (TIP_COUNT) at CINDER_SPEED x r.
+		CINDERS = 9,
+		TIP_CINDERS = 18,
+		CINDER_SPEED = 4,
+		-- The pressure ring: four curved beams (SEGMENTS each, TRANSPARENCY)
+		-- racing out from RING_START x r to r over RING_TIME, their curve
+		-- growing from RING_CURVE x r to RING_END_CURVE x r as they thin from
+		-- RING_WIDTH studs to nothing.
+		RING_START = 0.35,
+		RING_TIME = 0.24,
+		RING_CURVE = 0.19,
+		RING_END_CURVE = 0.552,
+		RING_WIDTH = 0.45,
+		RING_SEGMENTS = 6,
+		RING_TRANSPARENCY = 0.1,
+	},
+}
+
+-- An animated laser drawn from a model template (Common/LaserModel), Blast's
+-- BeamStyle "Laser": the Molten Colossus's golden chest laser. Rates are a
+-- second.
+EnemyAttacksConfig.LASER_BEAM = {
+	-- Its texture tiles scroll along the beam TILE_SCROLL_RATE times a second,
+	-- and its Phase nodes (waves) flow down it NODE_FLOW_RATE lengths a second.
+	TILE_SCROLL_RATE = 0.64,
+	NODE_FLOW_RATE = 0.76,
+	-- The muzzle bloom shows until the fade passes this share.
+	MUZZLE_FADE = 0.6,
+	-- Offsets each spark's and bolt's timing by this share of a cycle per
+	-- index (the golden ratio's fraction, so neighbours never line up).
+	STAGGER = 0.618,
+	-- Sparks (its FlashBlade beams) flicking out of the muzzle: each relights
+	-- RATE times a second (RATE_STEP more for each of RATE_VARIANTS groups so
+	-- they don't pulse together) and points up to WANDER radians off where it
+	-- was authored, a new way each relight (noise sampled WANDER_SCALE apart
+	-- per spark and WANDER_CHANGE apart per relight). It's LENGTH studs plus
+	-- LENGTH_SHARE of its reach long, fades in over the first 1 / FADE_IN and
+	-- out over the last 1 / FADE_OUT of its life, WIDTH_BOOST times as wide.
+	SPARKS = {
+		RATE = 2.1,
+		RATE_STEP = 0.23,
+		RATE_VARIANTS = 5,
+		WANDER = 1.3,
+		WANDER_SCALE = 0.48,
+		WANDER_CHANGE = 0.8,
+		LENGTH = 0.65,
+		LENGTH_SHARE = 0.5,
+		FADE_IN = 8,
+		FADE_OUT = 7,
+		WIDTH_BOOST = 1.6,
+	},
+	-- Bolts (its chained Filament beams) spiralling down the beam: each
+	-- travels SPEED studs a second (SPEED_STEP more per SPEED_VARIANTS group),
+	-- looping every LOOP studs, and sways SWAY radians at SWAY_RATE radians a
+	-- second, PHASE_STEP radians out of step with the bolt before. It bends
+	-- up to BEND radians and BEND_RADIUS studs, re-bent FLICKER times a second
+	-- (noise sampled NOISE_BOLT apart per bolt, NOISE_POINT per point and
+	-- NOISE_FLICKER per re-bend). It starts RADIUS studs from the middle and
+	-- widens FLARE studs per stud travelled.
+	BOLTS = {
+		SPEED = 28,
+		SPEED_STEP = 4,
+		SPEED_VARIANTS = 4,
+		LOOP = 48,
+		SWAY = 0.55,
+		SWAY_RATE = 3,
+		PHASE_STEP = 2.4,
+		BEND = 0.65,
+		BEND_RADIUS = 1.25,
+		FLICKER = 12,
+		NOISE_BOLT = 0.7,
+		NOISE_POINT = 1.4,
+		NOISE_FLICKER = 0.7,
+		RADIUS = 2.25,
+		FLARE = 0.055,
+	},
+}
+
+-- The Cagebreaker's Feeding Frenzy (EnemyAttacks/SackThrow): a feed sack
+-- grabbed, thrown and burst into minions.
+EnemyAttacksConfig.Kinds.SackThrow = {
+	-- Seconds from the start the sack appears in the hand, and leaves it
+	-- (match the throw animation's Grab and Release markers).
+	GrabTime = 0.25,
+	LaunchTime = 0.98,
+	-- The part of the boss that holds it, and the sack's place against it.
+	HandPart = "Hand_R",
+	HoldOffset = CFrame.new(0, -2.5, 0),
+	-- The sack's flight: ArcHeight studs high at its top, tumbling FlightSpin
+	-- radians over the trip.
+	ArcHeight = 18,
+	FlightSpin = 6,
+	-- The sack and what's left of it, from Shared.Assets.BossAttacks.<the
+	-- attack's AssetFolder>. The torn sack lies TornTime seconds, sunk
+	-- TornSink studs, then sinks away as it fades over TornFadeTime.
+	SackAsset = "FeedSack",
+	TornAsset = "TornSack",
+	TornTime = 8,
+	TornSink = 0.4,
+	TornFadeTime = 1,
+	-- The code pose (without a ThrowAnimation): leaning WindupLean degrees
+	-- back, snapping ThrowLean forward over ThrowTime.
+	WindupLean = 14,
+	ThrowLean = 18,
+	ThrowTime = 0.5,
+	-- Where it lands, shown from the start.
+	TelegraphColor = Color3.fromRGB(255, 50, 40),
+	TelegraphTransparency = 0.75,
+	TelegraphFillTransparency = 0.5,
+	-- Sounds under SoundService.SFX for players within ImpactRange: the
+	-- throw, and the landing (with a shake fading to nothing at ImpactRange
+	-- and DustParticles), on top of the sack's own burst (SackBurst).
+	ThrowSound = "Whoosh",
+	LandSound = "GroundSmash",
+	LandShake = 0.4,
+	ImpactRange = 70,
+	DustColor = Color3.fromRGB(214, 184, 128),
+	DustParticles = 20,
+}
+
+-- A boss dropping out of the sky into its arena (EnemyAttacks/Entrance).
+EnemyAttacksConfig.Kinds.Entrance = {
+	-- Studs above its spot it falls from.
+	DropHeight = 120,
+	-- Its shadow on the ground while it falls.
+	TelegraphColor = Color3.fromRGB(20, 20, 20),
+	TelegraphTransparency = 0.6,
+	TelegraphFillTransparency = 0.35,
+	-- The landing: a shockwave ShockwaveScale times its Radius across, a
+	-- LandShake shake and the camera pushed LandPush studs (fading to nothing
+	-- at ImpactRange), DustParticles of DustColor and DebrisCount chunks of
+	-- DebrisAssets (from its AssetFolder) thrown up at DebrisSpeed, out at
+	-- DebrisSpread, fading over DebrisLife.
+	ShockwaveScale = 2.5,
+	RingColor = Color3.fromRGB(235, 220, 180),
+	RingTransparency = 0.3,
+	RingLift = 0.3,
+	RingTime = 0.6,
+	LandShake = 1.4,
+	LandPush = 3,
+	ImpactRange = 200,
+	DustColor = Color3.fromRGB(150, 130, 110),
+	DustParticles = 80,
+	DebrisAssets = { "Rubble_A", "Rubble_B", "Rubble_C" },
+	DebrisCount = 14,
+	DebrisSpeed = 55,
+	DebrisSpread = 18,
+	DebrisLife = 1.4,
+	DebrisScale = 1.2,
+	-- Seconds after landing it plays its RoarAnimation and RoarSound.
+	RoarAt = 0.6,
+	-- Sounds under SoundService.SFX: the whistle of the fall, the landing,
+	-- the roar.
+	FallSound = "Whoosh",
+	LandSound = "GroundSmash",
+	RoarSound = "ZombieGrowl",
 }
 
 -- Chunks attacks throw up (EnemyAttacks/Common/Debris).
 EnemyAttacksConfig.Debris = {
 	-- How fast a chunk tumbles, in radians a second at most on each axis.
 	SPIN = 10,
+}
+
+-- A feed sack bursting where it lands (the Cagebreaker's Feeding Frenzy;
+-- EnemyAttacks/Common/SackBurst). The look is the Asset template in
+-- Shared.Assets.BossAttacks.<AssetFolder>: its emitters' EmitCount / EmitDelay /
+-- Tint attributes set the particles (VFXUtils), Color tints the dust,
+-- and its flat Ring grows from RingStartSize to RingEndSize studs across over
+-- RingTime, fading from RingTransparency. For a local player within
+-- ImpactRange: Sound (one of the list at random) and a Shake fading to
+-- nothing at ImpactRange.
+EnemyAttacksConfig.SackBurst = {
+	AssetFolder = "Cagebreaker",
+	Asset = "SackBurst",
+	Color = Color3.fromRGB(214, 184, 128),
+	RingStartSize = 4,
+	RingEndSize = 20,
+	RingTime = 0.4,
+	RingTransparency = 0,
+	Sound = { "StrawBurst/HayLand1", "StrawBurst/HayLand2" },
+	Shake = 0.3,
+	ImpactRange = 60,
 }
 
 -- Attack animations (EnemyAttacks/Common/AttackAnimations).

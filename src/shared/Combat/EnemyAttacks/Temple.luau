@@ -366,7 +366,7 @@ function Temple.Update(_enemy, attack, update)
 end
 
 local function attackEnd(attack): number
-	return EnemiesConfig.AttackEnd(attack.Config, attack.LandsAt)
+	return EnemiesConfig.AttackEnd(attack.Config, attack.LandsAt, attack.Plan)
 end
 
 local function groundAt(enemy, point: Vector3): Vector3

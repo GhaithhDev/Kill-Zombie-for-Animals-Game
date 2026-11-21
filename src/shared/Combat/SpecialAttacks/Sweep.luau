@@ -9,12 +9,16 @@
 	Show: Sound, looped while it sweeps; the beam (Color, BeamWidth wide, the
 	strike's Length long) flickering to FlickerTransparency; every tick
 	SparkParticles where it ends and a Shake.
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig): a
+	TipArc at the beam end with each spark burst.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
 
 local Sweep = {}
 
@@ -72,6 +76,10 @@ function Sweep.Show(view, show)
 		beam.Transparency = math.random() * flicker
 		if alpha * sweepTime >= nextShake then
 			nextShake += interval
+			local arc = view:Get("TipArc")
+			if arc then
+				Flourish.Arc(Flourish.Across(tip, from - tip), arc.Radius, color, arc)
+			end
 			Effects.Burst(tip, color, view:Get("SparkParticles"))
 			Fx.Shake(view, view:Get("Shake"))
 		end

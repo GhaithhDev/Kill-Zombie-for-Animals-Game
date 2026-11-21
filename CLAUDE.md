@@ -58,8 +58,12 @@ the shop and the admin panel.
 - **Holding:** every player always holds one weapon, a model welded to the hand (not a Tool). It
   hides, and can't attack, while any Tool is held. Its `EquipAnimation` (e.g. the never-ending
   `KatanaIdle` pose) stops then too; at Action priority it would hold the arm down over the Tool's
-  `toolnone` pose and point held animals at the ground. A single-keyframe animation holds its pose
-  until stopped, so a hold pose needs no looping. Swing and shoot animations play at Action2, above
+  `toolnone` pose and point held animals at the ground. Every hold plays looped, so one that moves
+  (the Sword's breathing guard) keeps cycling. A weapon's `HoldGrip` (`WeaponHoldGripController`,
+  the Sword's) turns the weapon in the hand with it (an animation can't move the weld): from
+  `Guard` to `Inhale` and back in time with the hold's loop, the handle `PalmDrop` lower, faded
+  out under any swing; on every character, client-side. It can't share a weapon with `Recoil`
+  (both move the weld; checked at load). Swing and shoot animations play at Action2, above
   it; at the same priority the two would blend half and half. The model streams to clients
   atomically, so juice always finds its parts and attachments. A hold started the moment a
   respawned character appears (weapon already in hand) can be dropped by Roblox without
@@ -210,8 +214,11 @@ the shop and the admin panel.
   `SwingAnimations` sets the chain length, and every stat in `PER_STEP_STATS` may be a per-step
   table. The Sword's is Forehand Slash, Backhand Rise and Lunging Thrust (a narrow, longer
   finisher); the Katana's a diagonal cut, a flat cut and the Rising Moon Cut (a vertical cut up
-  from a crouch, with a taller hitbox). Their holds and swings, like the Greatsword's, are built by
+  from a crouch, with a taller hitbox). The Katana's and Greatsword's holds and swings are built by
   `tools/MeleePoses.luau` (sources in `ServerStorage.MeleeAnimations`, published to the group).
+  The Sword's are the hand-made "Rework" set (2026-11-19; sources in
+  `ServerStorage.KeyframeSequences.Sword`, published to the group); MeleePoses still holds the
+  older sword poses, so rerunning it doesn't rebuild these.
 - **Animation speed:** any `SwingAnimations` entry can be `{ Name = key, Speed = n }`
   (`WeaponStats.AnimationOf`); hit-stop resumes the swing at that speed. `HitTime` and `Cooldown`
   are real seconds, so scale them with it (the Greatsword plays at 2 with halved HitTimes).
@@ -220,6 +227,10 @@ the shop and the admin panel.
   direction; field of view belongs to `ZoomController`), hit-stop (`Frozen` signal), slow motion,
   sounds (with an optional pitch) and merged damage numbers. `Juice/Effects` holds the flash,
   death pop, kill fling and particle burst that other code reuses.
+  - **Damage numbers** (`JuiceDirector.DamageNumber`, `Juice/NumberPlacement`,
+    `DamageNumberConfig`): each new number sits on a ring round the enemy's bounding box in the
+    camera's plane (`PLACEMENT`), stepping round it per number, so a boss's body never hides
+    them; callers pass the enemy's model. Crit numbers are placed the same way.
   - **Slow motion** (`JuiceDirector.SlowMo`, `TimeScale()`): Roblox can't slow the world, so the
     things worth slowing multiply their dt by `TimeScale()`: enemy movement and reactions, the
     corpse timer, projectiles, death pops, flings, kill orbs and new particle bursts.
@@ -308,8 +319,9 @@ the shop and the admin panel.
     `JumpRange` for every further target.
   - `DamageMath.Compute` (and `Scaled`, for a blast's falloff or a bolt's jumps) is the only
     place damage is calculated, on both client and server.
-- **Contexts:** `ContextRouter` has a default context (`EncounterContext`, area fights) plus an
-  override that `Set` installs while it's active (`SharedContext`, the world boss). A context
+- **Contexts:** `ContextRouter` has a default context (`EncounterContext`: area fights and the world
+  boss's event fight) plus an override that `Set` installs while it's active (none uses it now;
+  the world boss's old `SharedContext` is gone). A context
   owns targets and hits, not geometry: `GetTargets`, `GetHittable`, `TargetOf(part)` and
   `ApplyHits(intent, contacts)` (its header documents them).
 
@@ -340,7 +352,8 @@ Buying better weapons is the main progression.
 - **Client:** `WeaponLadderClient` holds the owned list and buys (a successful buy plays the reveal).
   - `Main.Frames.WeaponShop` (`WeaponShopController`), the main way to buy: every weapon as a card
     in a sideways-scrolling strip (copied from Throw Food for Animals' Food Shop), in `Order`:
-    its name, its model spinning (`ViewportPreview`), its DPS, and a raised button with its price
+    its name, its artwork (a StringValue named by weapon id in `Assets.WeaponShopIcons`, Studio)
+    or else its model spinning (`ViewportPreview`), its DPS, and a raised button with its price
     (green when affordable, `RaisedButton`) or EQUIP, the one in hand outlined in gold. Opening it
     scrolls to the next one to buy (`GuiScrollUtils`); `ShowWeapon(id)` opens it on that one. It
     opens from the HUD Weapons icon (its `ToggleButton` ObjectValue), or by walking into the stand
@@ -353,7 +366,8 @@ Buying better weapons is the main progression.
   - The pads (`WeaponPadsController`): every weapon floats and spins over its anchor part in
     `Workspace.Functional.WeaponPads` (named by weapon id; the model is Persistent for streaming),
     with a sign and a prompt: Purchase (the price on the sign) on every weapon not owned, Equip on
-    owned ones, none on the one in hand. Nothing is locked or dimmed.
+    owned ones, none on the one in hand. Nothing is locked or dimmed. `PADS.ORIENTATION` lays
+    them across ("Horizontal") or stands them barrel up ("Vertical").
   - The reveal (`WeaponRevealController`, `WeaponShopConfig.REVEAL`), after a purchase. Movement
     is locked. The weapon shows on the player's +Z side, and the camera looks along world -Z at it
     without turning (only the weapon spins):
@@ -393,7 +407,12 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
   Railshot, ConeBurst (Dragon's Breath), Zone (Ring of Fire, Storm Field), Haul (Grand Haul),
   Sweep (Sweeping Beam), Singularity, Barrage (Armageddon). Look defaults are in
   `SpecialAttacksConfig.Kinds` (`SpecialAttacksConfig.Get`). Drawing helpers are in
-  `SpecialAttacks/Common/Fx`.
+  `SpecialAttacks/Common/Fx`. Over its rings and lines each Kind draws flourishes
+  (`Common/Flourish`: turning brush-stroke arcs, splinters, muzzle arcs; `Common/BladeFlourish`:
+  the Sword's tornado, `Assets.Effects.Whirlwind`, the Katana's phantom cuts and the
+  Greatsword's ground cracks), each a style table in the Kind's defaults that a weapon's special
+  overrides, or sets `false` to leave out (the Sword swaps the Nova's shards for the whirlwind).
+  Their shared look is `SpecialAttacksConfig.LOOK.FLOURISH`; style angles are degrees.
 - **Two new fire modes, for strikes only:**
   - `Burst`: a blast at a point with no shell. The server holds the point within `Offset` of the
     attacker through `ReadBlast`, as for a shell. Strikes sharing a `SamePoint` name (the
@@ -454,6 +473,44 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
 - **Adding one:** give the weapon a `SpecialAttacksConfig.Items` entry naming an existing Kind
   (its strikes named as the Kind's `Strikes` list), or write a new Kind module with `Strikes`,
   `Run` and optionally `Plan`/`Show`, plus its look defaults under `Kinds`.
+
+### Critical hits: `CritConfig`, `Combat/Crit`, `CritService`, `CritJuice`, `CritButtonController`
+
+Every hit a player lands may crit for `CritConfig.DAMAGE_MULTIPLIER` (2) times its damage
+(`DamageMath.Critical`, after a blast's falloff or a chain's jumps).
+
+- **The roll (`Combat/Crit`):** `Random.new(seed + Seq x 7919 + target x 104729)` below the chance,
+  the same on both sides. The seed is a random number the server gives each player on join (the
+  `CritSeed` Player attribute); the target is the enemy's id. Every
+  pellet of one attack on one target shares its roll.
+- **Client predicts, server decides:** `EncounterContext.ApplyHits` rolls at once and
+  sets `hit.Crit`. The server (`CritService.Decide`, from `EncounterService.onHits`) rolls the same
+  and keeps the answer on the shot (`shot.Crits`). Since
+  the client knows its rolls and Seqs may skip, a budget (`CritConfig.BUDGET`: each roll adds chance x
+  `SLACK`, each crit spends 1, capped at `CAP`) refuses crits beyond that rate; an honest player is
+  refused about once in 3,500 crits. `EnemyHealth` changes carry `Crit`, so teammates see crits and
+  the server's word settles the number.
+- **The chance:** `BASE_CHANCE` (15%), raised by `CritConfig.LADDER` (25%, then 30% to 100% in 5s),
+  each step its own pass in `MonetizationConfig.GamePasses.Crit` (a developer product granted by
+  `MonetizationService` like every pass here). A step counts only when every step before it is owned
+  (the unbroken run), so a prompt bought out of order adds nothing until the gap is filled.
+  `CritService` keeps the `CritChance` and `CritStep` Player attributes and refreshes them on a grant
+  and on every purchase request (a grant whose save timed out fires no handler);
+  `ShopService.SetPurchaseCheck` makes the shop refuse any step but the next. The 16 products were
+  created through Open Cloud on 2026-11-19 (8 to 2,500 Robux, thumbnails in
+  `Art/KillZombies/export/products/Crit*.png`).
+- **The look (`CritJuice`, on every weapon, attached after its own juice so its flash wins):** a
+  red-orange flash and a spark burst on the enemy; for your own crit, shake, a haptic and the crit
+  sting (`JUICE.SOUNDS`, `SFX.Crit`: a Pro Sound Effects Tonal Impact, two takes, under a sharp anvil ding), at most once per `JUICE.GAP`, and a
+  hit-stop at most once per `HIT_STOP_GAP` (a fast gun critting every shot would otherwise stall the
+  fight's render clock behind the server's). The
+  number is a clone of `Assets.BillBoards.CritDamageNumber` (Studio: `Holder{UIScale, Tag "CRIT!",
+  Number}`, yellow-to-red), merged per enemy apart from normal numbers, popping and rocking
+  (`CritConfig.NUMBER`). Teammates' crits flash and show the number, without the sting.
+- **HUD (`HUD.PlusCritical`, Studio):** `Main.TextLabel` reads the next step's chance, "25% Critical"
+  (`HUD.LABEL`), or "100% MAX", `FreePos.PriceLabel` the next step's price ("Only 49"), hidden at max; a click
+  asks the server for the next step through `Shop.RequestGamePassPurchase`. A step landing after a
+  click pops the label with a shimmer.
 
 ### Area fights (Type 1): `EncounterService`, `AreaPresence`, `EncounterContext`, `EncounterHudController`
 
@@ -550,7 +607,7 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
   sized from its bounding box with a square footprint (`CRYSTAL_PADDING`, `CRYSTAL_MIN_SIZE`),
   popping out and fading on the thaw, in `Workspace.EncounterIce` where no hit can find it. Its
   animations hold mid-pose and it takes no predicted knockback or hit lean. A frozen enemy that
-  dies shatters (a burst of `SHATTER_COLOR`). The world boss doesn't freeze.
+  dies shatters (a burst of `SHATTER_COLOR`). The world boss freezes like any boss.
   `EnemyFrozen` names the weapon, whose `Freeze.Sound` plays as the enemy freezes and `MeltSound`
   as its crystal melts (not on a shatter), for a local player within `SOUND_RANGE`.
 - **Only from inside:** a player can only hurt a fight's enemies while standing in its area, as
@@ -571,6 +628,8 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
       Flood's glow) and every reward cage samples its footprint and draws on the highest
       ground under it (at most `EnemyAttacksConfig.GROUND_LIFT.MAX_STEP` up), so the path down
       an area's middle, 0.6 studs above the grass, never covers one. New telegraphs use it.
+      Their layers sit clearly apart (`GROUND_LIFT.THICKNESS`, `OUTLINE_LIFT`, `FILL_LIFT`):
+      anything closer flickers against floor decals.
     - `GroundCircle` and `GroundSector`: ground telegraphs, a circle and a cone, each with a fill
       that grows by server time.
     - `Impact`: a landing burst, plus shake and sound scaled by distance.
@@ -675,15 +734,34 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
     (`plan.Lanes`). `SegmentStyle` "Rise" bursts `RootAsset` segments up (emitters on the asset
     run while they stand `RootHold`) with a `TipAsset` clump at the end; "Explode" sets off a
     fireball (`Effects.Fireball`) every `SegmentSpacing` studs and a bigger one at the end.
+    `TipAsset = false` leaves the clump out (a dust burst instead). `LavaBlast` puts each
+    explosion over a lava blast (`Common/LavaEffects.Blast`: fire jets, flame, ash, cinders, a
+    pressure ring), the fireball shrunk by `ExplodeCoreShare`/`ExplodeCoreTimeShare` (the
+    Colossus's Explosive Lanes). `SegmentStyle` "Rift" burns the lane open as a crack of lava
+    (`LavaEffects.Rift`), `SegmentSpacing`-stud stretches laid flush (its Magma Fissure).
+    Their look is `EnemyAttacksConfig.LAVA_EFFECTS`.
     Hazards: a Box per lane per wave that grows outward with the run, one hit per wave; with
     `BurnTime`, another per lane that keeps burning that long after the run (`BurnDamage` every
     `BurnRehit`, `Knock = false`), judged after the attack ends too. `StompAnimation`.
   - `Blast` (the Molten Colossus's Core Blast): plants itself facing a member between
     `MinDistance` and `MaxDistance`; its `CorePart` (the Motor6D moving it) swells and lights up
     while a strip `HitWidth` wide fills down the lane (`InnerRadius` to `Overshoot` past them, at
-    most `Length`, never past the edge). At `Windup` a neon beam tears from the core down the
+    most `Length`, never past the edge). At `Windup` a beam tears from the core down the
     lane at `BlastSpeed`; its hazard is a Box growing with the front, held `BlastHold`, throwing
-    players sideways out of the line. `BlastAnimation`.
+    players sideways out of the line. `BlastAnimation`. The beam is its `BeamTemplate` from
+    `Shared.Assets.Effects` (`CoreBeam` by default; `GoldBeam` and `LavaBeam` are spare).
+    `BeamStyle` "Laser" makes the template an animated laser model instead, drawn by
+    `Common/LaserModel` (its header lists what a template holds: an `Emitter` with a `Tip`,
+    `FlashBlade` sparks, `Filament` bolt chains, `Phase` wave nodes, `Pulse*` beams, a
+    `MuzzleBloom`, and a `TexturePlane` of scrolling tiles; tunables `LASER_BEAM`). The
+    Colossus's is `Effects.GoldenChestLaser`; its tile texture is the group Decal 91676239474969
+    (image `rbxassetid://113814952181346`, `Art/KillZombies/export/textures/GoldenChestLaser.png`).
+    A template beam has: Beams between its `Start` and `End` attachments (`WidthShare` attributes), emitters
+    with a `Loop` attribute running while it fires, the rest bursting (`VFXUtils`), `Tint`
+    "Beam"/"Core" taking `BeamColor`/`BeamCoreColor`, and copies of its `Ring` part sent down
+    the beam (`Ring*`). Without a template it draws two neon boxes.
+  - `SackBurst` (`Common/SackBurst`, `EnemyAttacksConfig.SackBurst`): a feed sack bursting where
+    it lands, from `BossAttacks.Cagebreaker.SackBurst`. The Cagebreaker's `SackThrow` plays it.
   - `Volcano` (the Molten Colossus's phase 2; Persistent): slams at `Windup` and a volcano rises
     in the middle of the area (moved off the boss if it stands there) over `RiseTime`, while
     party members standing in the area watch it from their side (`CombatCutscene`). Then,
@@ -1041,14 +1119,144 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
 - **Client sync:** `reconcile(player)` keeps each client in line with its party's fights. It sends
   every sync before any `EncounterEnded`, so enemies that move between fights keep their models.
 
-### World boss (Type 2): `WorldBossService`, `WorldBossController`, `WorldBossHudController`, `SharedContext`
+### World boss (Type 2): `WorldBossService`, `WorldBossController`, `WorldBossHudController`, `WorldBossConfig`
 
-- **Joining:** Join button only. Players are teleported into the sealed `Workspace.Functional.WorldBossArena`
-  and leave only through the Leave button or by dying.
+Rebuilt 2026-11-21 on the area-fight engine: the boss and its minions are enemies of an **event
+fight** in `EncounterService`, so every `EnemyAttacks` kind, hazard, freeze, crit and juice works
+on it unchanged.
+
+- **The pool:** `WorldBossConfig.Pool` lists `Bosses` keys; the next fight's boss is picked as the
+  wait starts (the countdown names it, `BossKey`/`BossName`). A boss entry names its `Enemy`
+  (EnemiesConfig), `Arena`, `HealthPerExtraMember`, `FightTime`, `EntranceAttack`, `Intro`
+  (cutscene shots and title), `Objective` and look. Only the Cagebreaker so far.
+- **Arenas (`ServerStorage.ServerAssets.BossArenas.<Arena>`, Studio):** cloned into Workspace,
+  where they were built, as `Workspace.WorldBossArena` when the join window opens, destroyed when
+  the fight ends. Each holds `Bounds` (the fight's box: invisible, its bottom is the floor;
+  enemies stay in it and players must stand in it to fight, so it must reach the walls),
+  `BossSpawn` (faces the players), `PlayerSpawn`, and what its objective needs (`CageSpots`). The
+  Cagebreaker's is the user's "Cagebreaker arena" (moved to 0, 2.14, 2500 on 2026-11-21, far
+  from the map; Persistent): players spawn by the gate, the boss mid-front, cages on the four
+  `SpawnPad`s and at the front middle, and an invisible `Colliders.Seal` closes the gap in the
+  front fence. A new arena goes away from the map too, so its fight never shows from the hub.
+- **Event fights (`EncounterService.StartEvent`, `SpawnIn`, `ForceAttack`, `SetHittable`,
+  `KillAll`, `EndEvent`, `RefreshEvent`, `GetEnemyHealth`):** an encounter owned by a member
+  list (`EventSpec.Members`) instead of a party, in its own box, with no waves. Hooks `OnHit`
+  (damage for the results) and `OnKilled(enemyId, killer?)` (kills for the results; the boss
+  dying ends the fight). `isMember`/`isInside`
+  replace the party checks everywhere; party changes never touch an event fight. `SetHittable`
+  shields an enemy (`HittableAt` 1e15, `Combat.EnemyHittable` tells viewers); attacks wait for
+  `RisenAt`, not `HittableAt`, so a shielded boss still fights.
 - **Phases:** `ReplicatedStorage.WorldBossState` attributes `Phase` (Idle, Warning, Intro, Fighting,
-  Defeated, Escaped) and `PhaseEndsAt`. `HUD.BossAriveTimer.TextLabel` uses `COUNTDOWN_TEXT`.
-- **Attacks:** telegraph parts are the damage area; the server tests the telegraph's geometry minus
-  `TELEGRAPH_EDGE_GRACE`.
+  Defeated, Escaped), `PhaseEndsAt`, `BossKey`, `BossName`, `BossHealth`/`BossMaxHealth` (copied
+  every `HEALTH_INTERVAL`), `Shielded`, `ObjectiveDone`/`ObjectiveTotal`, `EncounterId`,
+  `BossEnemyId`. Intro: the boss spawns at `BossSpawn` and plays its `EntranceAttack` (kind
+  `Entrance`: drops from the sky, shockwave, rubble, then its slam animation as a roar) while
+  each participant's client plays `WorldBoss/IntroCutscene` (shots in studs from BossSpawn, black
+  bars, HUD held, `Main.BossIntroTitle`). Defeated kills the minions (`KillAll`); Escaped ends the
+  event at once. After `END_TIME` everyone goes home and the arena is removed.
+- **Objectives (`server/Combat/WorldBossObjectives/<name>`, `Begin(fight)` returning a stop
+  function):** the boss is shielded until it completes. **Rescue** (the Cagebreaker's): a
+  `RescueCage` (BossAttacks.Cagebreaker, tag `LockedCage`) at every `CageSpots` part, facing the
+  middle, each holding a random `Rescue.Animals` animal at `Size` (Small), shrunk to `FitSize`.
+  Each is a `LockpickService` lock (kind `RescueCage`) only participants can pick; opening it
+  grants the animal quietly to the picker (their client flies it in once the door is open,
+  `WorldBoss/RescueFlights` after `TrapConfig.OPEN.FLY_DELAY`, and pops the claim card), toasts
+  everyone, and counts at once (`OnRescued`, `OnProgress`); the cage is removed after
+  `Rescue.CleanupTime`, once it has faded. Each shut cage's `DrainBeam` runs into
+  the boss's `PowerIn` attachment (on its chest cage) and the boss sits in a
+  `Assets.Effects.BossShield` bubble (`WorldBoss/BossShield`); all open, the shield shatters.
+  `HUD.WorldBoss.Objective` reads "Free the animals... 2/5", then "ATTACK!".
+- **Joining:** Join button only, and only in the join window: the Warning phase, `WARNING_TIME`
+  (10s) before the intro. Players are teleported into the sealed
+  `Workspace.WorldBossArena` at once (`CharacterMover.Move`), wait there, and leave only through the Leave
+  button or by giving up after dying. With nobody joined the window ends straight back in Idle (no fight), and a fight whose
+  participants have all left or given up ends at once.
+- **Dying in it (`RespawnService.RegisterDeathSite`):** a participant who dies stays in the fight
+  and gets the death popup with Revive only (back where they fell, while the fight is on). Give
+  Up, the timer, or nothing to buy respawns them on `Workspace.Functional.GoHomeSpot` (+
+  `HUB_LIFT`) and takes them out of the fight; a fight that ends sends anyone still on the popup
+  home the same way (`RespawnService.GiveUp`). Any feature can claim deaths like this: its finder
+  returns a `DeathSite` (`CanRevive`, `OnGaveUp`). A trip home must land before that player can
+  join again, and Join/Leave are rate limited (`REQUEST_COOLDOWN`).
+  Studio's B key opens the window (pressed again, skips it).
+- **Phases:** `ReplicatedStorage.WorldBossState` attributes `Phase` (Idle, Warning, Intro, Fighting,
+  Defeated, Escaped) and `PhaseEndsAt`.
+- **Top middle (`HUD.TopCenter`, Studio):** a full-screen transparent Frame with a UIListLayout
+  stacking `WorldBossTimer` (`WorldBossCountdownController`: a row, `Line{Countdown, Skip}` over
+  `BossName`; `COUNTDOWN_TEXT`: "Next BOSS FIGHT in: 4:35" counting to the window, "BOSS FIGHT in
+  progress!", the words in `BOSS_FIGHT_COLOR` as rich text), `Invite` (moved out of `HUD.WorldBoss`) and `Encounter`
+  (moved out of `HUD`), then `OfflineMoney`. A hidden piece takes no room, so the Invite showing during the window
+  pushes the area fight's HUD down under it, at any screen shape. The timer hides while the
+  player is in an area fight (Encounter visible), in the world boss fight, or during the window
+  (the Invite shows instead, whatever the player is doing). The old bottom-right
+  `HUD.BossAriveTimer` is backed up in `ServerStorage._OldUI_BossAriveTimer_2026-11-19`.
+- **Skip the wait (`WorldBossConfig.SKIP`):** the row's green Skip button (shown only in Idle, with
+  the product's Robux price) sends `WorldBoss.RequestSkip`; the server prompts the developer product
+  `MonetizationConfig.DevProducts.SkipBossWait` (24 Robux, free in Studio at 0), and its receipt opens
+  the join window for the whole server with a toast to everyone. Bought while a fight is already
+  coming or running, it skips a later wait instead, one per purchase in order (`queuedSkips`, with
+  the buyer's name for the toast; in memory only, so a server shutdown loses them).
+- **The Cagebreaker (`EnemiesConfig.Cagebreaker`, `Assets.Enemies.Cagebreaker`, converted from
+  `Workspace.Bosses.Cagebreaker`):** Cage Smash (a `Quake` with `SlamsByHealth`: 2 slams above
+  75% health, 3/4/5 below 75/50/25%, `SlamInterval` apart, each its own ring to jump with
+  `Rubble_A/B/C` debris; the plan's `ExtraTime` lengthens the attack, `EnemiesConfig.AttackEnd`),
+  Ground Smash (a `Roar` with the slam animation: throws and stuns up close, no ring), Feeding
+  Frenzy (`SackThrow`: the `FeedSack` appears in `Hand_R` at the animation's Grab, leaves at
+  Release, bursts (`Common/SackBurst`) and leaves a `TornSack`; the kind's `Summon` spawns
+  `SummonCount` `CagebreakerMinion`s round it, none while `MaxAlive` are up) and Cage Shower
+  (`DropRain` with `Trap`: `FallingCage`s rain in three waves; one landing on a player traps
+  them). Minions are `areaZombie` R6s (punch, pounce, the Zombie animations). The minion template
+  must sit at model scale 1 (`GetScale()`): a Model's scale also multiplies animation offsets, so
+  the first copy (at 6.02) flung its legs about. `Workspace.Enemies.CagebreakerMinion` is the
+  user's source rig, not used.
+- **Results and Boss Tokens (`WorldBossRewards`, `WorldBossResultsController`,
+  `WorldBossConfig.REWARDS`/`RESULTS`):** no damage board during the fight. The server counts each
+  participant's damage to the boss (`OnHit`), animals freed (`OnRescued`) and enemies killed
+  (`OnKilled`'s killer). When the fight ends, everyone who fought is paid Boss Tokens:
+  `PARTICIPATION + DAMAGE_SHARE x their share of the damage + PER_RESCUE x freed + PER_KILL x
+  kills` (kills capped at `MAX_KILL_TOKENS`), times `ESCAPED_SHARE` if the boss got away,
+  rounded. A fight everyone gave up on pays as Escaped; one whose boss never spawned pays
+  nothing; a player who left having done nothing isn't paid. `WorldBoss.Results(result, rows,
+  earned)` goes to each of them, and `RESULTS_DELAY` later `Main.Frames.BossResults` (Studio, a
+  clone of the Boss Shop's shell: `Columns`, `List.RowTemplate{PlayerName, Damage, Rescued,
+  Kills, Tokens}`, `Earned`, `Continue`) opens with a row per player (theirs highlighted) and
+  "You earned +N" counting up, after the death popup if one is open.
+- **Boss Tokens (`BossTokenService`, `BossShopConfig.DATA_KEY` "BossTokens" in the profile):**
+  `Get`, `Add`, `TrySpend`. `HUD.Stats.BossTokens` (a clone of the Cash row,
+  `BossTokensDisplayController`) shows them and pops when they rise.
+- **Boss Shop (`BossShopService`, `BossShopController`, `BossShopConfig`):** `Main.Frames.BossShop`
+  (from the hub stand `Workspace.Functional.OpenFrames.BossShop`) builds a section per
+  `BossShopConfig.Sections` entry and a card per item from the hidden `BossShopSection` and
+  `BossShopEntry` templates: name, the animal spinning (a `Pet` reward) or its `Image`, its info
+  line, and a raised Buy button with its price (green when affordable; `Featured` outlines it in
+  gold). Buying calls `BossShop.Buy` (Function): the server checks the item and `BUY_COOLDOWN`,
+  rolls a mystery animal first (`RewardsService.RollReward`, so a failed roll takes nothing),
+  takes the tokens and pays the `Reward` through `RewardsService.Grant` (items are checked with
+  `IsValid` at load): animals (`Pet` with a Size, or `AreaPet` from the best area), x2 boosts
+  (`MoneyBoost`) and cash (`CashMinutes`, 30 min to 24 h of income). A new item is one config
+  entry.
+- **Traps (`TrapService`, `Shared.Combat.Trap`, `TrapController`, `TrapConfig`):** a hazard with a
+  `Trap` (`{ AssetFolder, Asset, Lock }`) locks the hit player in that cage (`PlayerCage`), stood
+  on the ground, root anchored, Player attribute `Trapped`. Trapped: no moving or attacking, and no
+  throws, pulls or stuns (`Stun.Apply`, `LocalKnockback`, the server's knockback all skip them),
+  only damage. Its lock (kind `PlayerCage`) can be picked by anyone, the trapped player too;
+  opened, the player is free and immune (`TrapImmuneUntil`, the hazard's `Immune`) for
+  `IMMUNE_TIME`. Dying, leaving or the fight ending lets go.
+- **Lockpicking (`LockpickService`, `Shared.Combat.Lockpick`, `LockpickController`,
+  `LockpickConfig`, `StarterGui.Lockpick`):** a feature registers a lock on a ProximityPrompt
+  (`LockpickService.Register(prompt, { Kind, Anchor, CanPick, OnUnlocked })`, `Remove`). The
+  minigame: an arrow runs round a ring of segments (`SegmentTemplate`, cloned 64 times); Space,
+  click/tap or gamepad A stops it; yellow zone GOOD, green middle PERFECT, else MISS; the bar
+  moves by the kind's gains; each round runs the other way, faster with progress. Rounds follow
+  from a seed both sides share; the server judges each press from the client's reported server
+  time, clamped to the round's start and `MAX_LATENCY`. Progress stays on the lock. A session ends
+  on cancel (X, Backspace, B), straying `MAX_DISTANCE`, `IDLE_TIMEOUT`, death or the lock going.
+  Movement and attacks are held while picking.
+- **Opening cages (`LockedCageController`):** any `LockedCage`-tagged Model (rescue or trap) whose
+  `Opened` attribute is set plays, on every client (`TrapConfig.OPEN`): the lock snapping (`Lock`
+  hidden, `LockBroken` shown) with sparks, the `Door` swinging out on its hinge (its -X edge,
+  `DOOR_ANGLE` over `DOOR_TIME`, Back easing), then after `FADE_DELAY` every part but the
+  `Animal` fading out over `FADE_TIME`. The server removes the cage after `CLEANUP_TIME`.
 
 ### Animals and sizes (`AnimalsConfig`, `AnimalsService`, `InventoryService`)
 
@@ -1157,14 +1365,15 @@ Each came from Throw Food's newer copy of the shared template and was adapted to
   `StarterGui.ClaimShowcase.Row`, card templates `Assets.ClaimShowcase.Cash/Animal`): a card pops
   over the hotbar for every one-off Cash payout (`CurrencyService.Add`) and every animal gained
   (`InventoryService.GrantAnimal`, `GiveSavedAnimalTool`, a received gift), named with its size.
-  A cage the player opened passes `quiet` to `GrantAnimal`: its reveal already showed the animal.
+  A cage the player opened passes `quiet` to `GrantAnimal`: its reveal pops the card itself
+  the moment the animal lands on the player (`ClaimShowcaseController.Show`).
 - **Number badges** (`UI/NoticeCount`, template `Assets.NoticeCount`): `NoticeCount.Set(notice,
   count)` turns a tile's "!" into a count (Index rewards, playtime rewards, free gift spins).
 - **Offline earnings** (`OfflineEarningsService`, `OfflineEarningsController`,
   `OfflineMoneyHUDController`, `OfflineEarningsConfig`): base income paid for the time away (at
   most `MAX_OFFLINE_SECONDS`, measured from `LastOnlineAt`, stamped every `HEARTBEAT_SECONDS` and
   in the last save through `DataManager.OnBeforeRelease`), held in `PendingOfflineCash` until `Main.Frames.OfflineEarnings` is
-  closed; it waits for the intro and the tutorial. `HUD.OfflineMoney` shows a day's worth while
+  closed; it waits for the intro and the tutorial. `HUD.TopCenter.OfflineMoney` shows a day's worth while
   standing in your base (`PlotController.InBaseChanged`). The popup's `BoostButton` (x5 CLAIM,
   `OfflineEarningsConfig.BOOST`) is the developer product
   `MonetizationConfig.DevProducts.OfflineEarningsBoost`: its receipt pays the waiting cash x5;
@@ -1208,7 +1417,15 @@ Each came from Throw Food's newer copy of the shared template and was adapted to
   `HUD.RideButton` rides the animal in hand, a Ride prompt on your base animals, or each
   EquipAnimals card's Ride button. The animal (at its size) is welded under the rider, seated on
   its `MountPoint` attachment (every template has one). Stepping into a fight or the world boss
-  arena (`MountConfig.BLOCKING_ATTRIBUTES`) takes the player off.
+  arena (`MountConfig.BLOCKING_ATTRIBUTES`) takes the player off. The mount's Humanoid is
+  swapped for an AnimationController; its `<Animal>Walk` plays while the rider moves (the
+  client `AnimationController` finds an Animator under a Humanoid or an AnimationController).
+- **Sell booth** (`SellService`, `SellAnimalsController`, `SellConfig`, ported from Throw Food
+  2026-11-22): walking up to `Workspace.Functional.SellPets` opens `Main.Frames.SellAnimals`, a
+  grid of the backpack's animals (`Assets.SellAnimalSlot` cards, sorted by weight or value), tick
+  any and Sell. `Inventory.SellSelected` (Function) sends the ids; the server re-prices each from
+  the profile (`GetAnimalValue`, the `SellValue` attribute on each Tool). The old two-button
+  billboard is backed up in `ServerStorage._OldUI_SellAnimalsGui_2026-11-22`.
 - **Placement preview** (`PlacementPreviewController`): with an animal in hand and the mouse over
   your base, a see-through copy shows where it would land, green or red (base full: the
   `BaseAnimalCount` Player attribute `AnimalsService` keeps up to date).
@@ -1254,19 +1471,26 @@ Pieces:
   TextButton with `Main{ImageLabel, TextLabel, Notice}`. Weapons has a blank icon
   (placeholder). Playtime's and Spin's labels count down to their next reward. `HUD.Stats.Money.Amount` shows Cash.
 - `HUD.FriendBoost` (beside the party bar), `HUD.RideButton` (bottom middle, shown with an
-  animal in hand or while riding), `HUD.OfflineMoney` (top middle, in your base). The top right
-  belongs to `HUD.WorldBoss`, so nothing else goes there. `HUD.ActiveEvents` sits just above the
-  world boss timer.
+  animal in hand or while riding), `HUD.TopCenter.OfflineMoney` (top middle, last in the stack, in your base). The top
+  middle belongs to `HUD.TopCenter`'s stack, so a new piece there goes in it. `HUD.ActiveEvents`
+  sits at the bottom right.
+- `StarterGui.HideGui.Button` (`HideGuiButtonController`, `HideGuiConfig`): a slate-blue raised
+  "Hide GUI" button above `HUD.AutoShoot` (a clone of it), its eye `Icon` crossed by a red
+  `Slash`. It toggles the HUD like Tab (`HideHUDController.ToggleHUD`) and, being its own
+  ScreenGui, stays on screen reading "Show GUI"; it steps aside while a hold has the HUD away
+  (`HideHUDController.Changed`, `IsHeld`). The old unwired round `HUD.HideUI` is still there.
 - `HUD.PartyBar` (above LeftIcons): `Count` ("1/4") and a hidden round `SlotTemplate{Avatar, Plus}`
   that `PartyController` clones `MAX_SIZE` times: each member's headshot (you first), a + for a
   free place. Any slot toggles `Main.Frames.Party` (one shared signal, since PopupController
   takes one toggle per frame). The old Party tile is in `ServerStorage._OldUI_PartyIcon_2026-11-17`.
-- `HUD.Encounter`: AreaName, Status (has a UIScale), and BossBar with BossName and
+- `HUD.TopCenter.Encounter`: AreaName, Status (has a UIScale), and BossBar with BossName and
   Bar{Fill, HealthText}.
 - `Main.Frames.Party`: Header.Main{Title, Count, X}, Members.List.MemberTemplate,
   Players.List.PlayerTemplate, Players.Empty, LeaveFrame.Leave, DisbandFrame.Disband.
 - `Main.Frames.PartyInvite`: cloned from AcceptGift, with `NoBlur` and `KeepHUD` set.
-- `HUD.WorldBoss`: Invite (raised Join), BossBar, Leaderboard, Leave (raised), Result.
+- `HUD.WorldBoss` (a Folder): BossBar (at the very top), Objective under it, Leave (raised),
+  Result. Its Invite (raised
+  Join) and the `WorldBossTimer` label are in `HUD.TopCenter`.
 - `Main.Frames.WeaponShop`: Header.Main{Icon, Title, X}, List (a ScrollingFrame with a
   UIListLayout and UIPadding) holding the hidden `WeaponCard` template: Content{WeaponName,
   Preview, Icon, PowerPill.Power, Buy, EquippedLabel, Stroke, EquippedStroke}. ObjectValues
@@ -1285,7 +1509,7 @@ Pieces:
   under a green bar): hidden CanvasGroups with a UIScale, Title and Bar{Fill, TimeText}.
 - `Main.CageSkip`: hidden TextLabel at the bottom with a UIScale, cloned from
   `WeaponRevealContinue`. `HUD.AutoShoot`: a raised two-look TextButton (a clone of the Settings
-  toggle) with a UIAspectRatioConstraint, at the right above the world boss timer.
+  toggle) with a UIAspectRatioConstraint, at the bottom right.
 - `Main.Frames.Settings.Content`: a vertical ScrollingFrame (AutomaticCanvasSize Y), rows SFX
   (slider), HiderPlayerPets, HideOthersPets and CageCutscene (each `ToggleFrame.Toggle`), each
   held to its shape by a `RowAspect` UIAspectRatioConstraint (so the canvas can grow), 10 px apart.
@@ -1502,7 +1726,8 @@ new-item popup and reward auto-open gates read it, so they come in after the bos
   `Segments` above 1 or its end fades hide it all) and spotlights buttons (UIHighlight).
   `TutorialBanner` is `StarterGui.Tutorial.Banner` (its own ScreenGui at DisplayOrder 170, above the
   spotlight; a clone of `Main.RecommendedWeapon`), hidden while a `Main.Frames` popup or anything in
-  `BANNER.YIELD_TO` shows.
+  `BANNER.YIELD_TO` shows. Its `StepBadge.Counter` reads "STEP 2/5" (`BANNER.STEP_TEXT`) and
+  `StepIcon` shows the step's Kind (`BANNER.KIND_ICONS`).
 - **Analytics:** the Onboarding funnel (Creator Hub > Analytics > Funnels) logs reaching the
   tutorial, the cutscene's end and every step (`FunnelAnalytics`), so drop-off shows per step.
 - Gamepad players place a held animal with R2 (`PlotConfig.GAMEPAD_PLACE_*`), on the ground in
@@ -1514,8 +1739,8 @@ new-item popup and reward auto-open gates read it, so they come in after the bos
   (`AreaUnlockService.IsUnlocked` along `AreasConfig.Order`).
 - **More waves and spawning:** count could scale per wave by members inside when the wave spawns.
 - **Still out of scope:** ammo and reloading, boss health scaling.
-- **World boss attacks** (Swipe, Slam in `WorldBossService`) are their own system; the user chose to
-  leave them off `EnemyAttacks` for now.
+- **World boss rewards:** the rescued animals and Boss Tokens (see "Results and Boss Tokens");
+  the Boss Shop's items and prices are first picks.
 
 ## Known issues and gotchas
 
@@ -1533,9 +1758,8 @@ new-item popup and reward auto-open gates read it, so they come in after the bos
 - **`MoveTo` gets cancelled:** while a weapon faces a target, `WeaponController` sets the root
   CFrame every frame, which cancels `Humanoid:MoveTo`. Keyboard and gamepad input are fine;
   click-to-move would break.
-- **Balance is placeholder:** the boss takes about a minute solo. The world boss interval
-  (`MIN/MAX_INTERVAL` = 5–10s) is set for testing.
-- **Overlap:** the world boss leaderboard overlaps the right-side icons.
+- **Balance is placeholder:** the boss takes about a minute solo. The world boss comes every
+  `MIN/MAX_INTERVAL` (5-10 minutes).
 - **Bosses built so far:** Undead Scarecrow (Green Fields, GDD boss 1; Straw Spin up close,
   Pitchfork Fence further out, Straw Burst at any range), Swampjaw (Wet Lands; Swamp Quake up
   close, Gator Lunge mid range, Mud Bomb far out), Pharaoh Mummy (Sand Lands, GDD boss 3;
@@ -1557,7 +1781,7 @@ new-item popup and reward auto-open gates read it, so they come in after the bos
   (Spokes Targets with BurnTime), and below half health its Volcano phase. 
   `Assets.Enemies.MoltenColossus` was converted from `Workspace.Bosses.MoltenColossus` like the
   Thornstalker; its chest `Core` (a Neon part on a Motor6D) is what Core Blast charges. Its
-  `LavaFissureSegment`, `LavaSpikeCluster` and `EruptionRock` came from
+  `LavaFissureSegment` (now unused: the Magma Fissure draws its crack in code), `LavaSpikeCluster` and `EruptionRock` came from
   `Workspace.BossAttackAssets.MoltenColossus_Attacks` (the fissure segment got a `Flames`
   emitter, off on the template). The volcano, its lava, the lava blob and the splash are built by
   `RobloxDev/Art/KillZombies/kz_colossus_volcano.py` (`ColossusVolcano.blend`): in
@@ -1685,7 +1909,7 @@ new-item popup and reward auto-open gates read it, so they come in after the bos
   may not have streamed in yet: anchor the HumanoidRootPart, move it, wait a few seconds, then
   unanchor, or the character falls through and respawns home (which resets the run).
 - Studio test keys (`CombatDevController`; the server ignores them outside Studio): Q cycles
-  weapons, B spawns the world boss, U opens every boss fight on your run (every stage before
+  weapons, B opens the world boss join window (again: closes it early), U opens every boss fight on your run (every stage before
   each boss counts as cleared; press it away from the hub, where the run would reset at once)
   and H drops the bosses in your fights to 45% health, starting their phase 2. J throws you as
   if hit (Studio only, `CombatConfig.DEV_STUN`), to see the stun without a fight; pressed while
@@ -1734,7 +1958,14 @@ new-item popup and reward auto-open gates read it, so they come in after the bos
   have the user press Connect in the Rojo plugin; Studio keeps running the stale scripts until then.
 - A timed-out `start_stop_play` can leave the MCP plugin stuck ("Start play hasn't finished yet");
   have the user press Play themselves.
-- `ProximityPrompt:InputHoldBegin()` / `InputHoldEnd()` trigger a prompt from a client execute.
+- `ProximityPrompt:InputHoldBegin()` / `InputHoldEnd()` trigger a prompt from a client execute,
+  but only while it's shown. Never move a trapped (server-anchored) character from its client:
+  the server keeps it in the cage, and prompts and picks measure from there.
+- MCP key presses land too late to time a lockpick press. To test a lock, set
+  `LockpickConfig.DEFAULT.GoodWidth` to 359 for the test and put it back after. To see a cage
+  open without picking, set its `Opened` attribute from the Server window (no animal flight).
+- `screen_capture` with `camera_position` during a playtest can leave the camera Scriptable
+  afterwards; capture without it, or set `CameraType` back to Custom.
 - Studio API access is on (checked 2026-11-18): Studio tests load and save the Studio profile
   (`Studio_Store_49`, separate from live's), so what a test does to it sticks. Use
   `DataConfig.FRESH_PROFILE_IN_STUDIO` to test as a new player without touching it.

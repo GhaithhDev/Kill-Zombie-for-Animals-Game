@@ -45,6 +45,9 @@
 	  Immune       The name of a Player attribute holding a server time:
 	               until then that player can't be hit by it (a grab's
 	               catch on someone just let go). The server sets it.
+	  Trap         { AssetFolder, Asset, Lock }: a hit locks the player in
+	               that cage (TrapService) instead of throwing them; it's
+	               still hurt by its Damage.
 
 	  Circle   Center (a Vector3, or a function of time for one that moves,
 	           like a charging boss or the enemy itself) and Radius.
@@ -90,6 +93,7 @@ export type Hazard = {
 	Victims: number?,
 	Only: number?,
 	Immune: string?,
+	Trap: { AssetFolder: string, Asset: string, Lock: string }?,
 	ClaimOrder: ((Vector3) -> number)?,
 	Center: Vector3 | (number) -> Vector3,
 	Radius: number?,

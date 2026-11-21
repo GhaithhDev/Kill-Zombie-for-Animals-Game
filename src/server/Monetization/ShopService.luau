@@ -17,6 +17,16 @@ local MonetizationService = require(ServerScriptService.Server.Monetization.Mone
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local ShopService = {}
 
+-- Per category, whether a player may buy a pass of it right now (a ladder
+-- sold in order, like CritService's). Categories without one sell freely.
+local purchaseChecks: { [string]: (Player, string) -> boolean } = {}
+
+-- `check(player, passId)` must say yes before a pass of `category` is
+-- prompted. One per category; a later call replaces it.
+function ShopService.SetPurchaseCheck(category: string, check: (Player, string) -> boolean)
+	purchaseChecks[category] = check
+end
+
 -- Returns { [categoryName] = { [passId] = owned } } across every
 -- MonetizationConfig.GamePasses category, so a new category (e.g. Boosts) is
 -- readable client-side with no change here.
@@ -39,6 +49,13 @@ local function onRequestGamePassPurchase(player: Player, category: string, passI
 	local productId = categoryPasses and categoryPasses[passId]
 	if not productId or productId == 0 then
 		Notify.Send(player, "error", "That item isn't purchasable yet.")
+		return
+	end
+
+	-- Before the owned check, so a ladder's check sees (and can heal) a
+	-- request for a step the player's stale HUD still offers.
+	local check = purchaseChecks[category]
+	if check and not check(player, passId) then
 		return
 	end
 

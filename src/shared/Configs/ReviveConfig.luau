@@ -57,6 +57,10 @@ ReviveConfig.BUTTON_NAMES = {
 -- The countdown pops to this size on each beep, then settles back.
 ReviveConfig.TICK_POP_SCALE = 1.18
 ReviveConfig.TICK_POP_TIME = 0.25
+-- Share of the popup's width between the centres of the buttons on show;
+-- they're spread evenly round the middle, so a missing Revenge leaves no gap.
+ReviveConfig.BUTTON_SPACING = 0.33
+
 ReviveConfig.NAMES = {
 	Revive = "Revive",
 	Revenge = "Revenge",

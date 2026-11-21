@@ -66,6 +66,9 @@ WeaponShopConfig.PADS = {
 	SPIN_SPEED = 70,
 	-- The weapon's size on the pad: its longest side, in studs.
 	DISPLAY_SIZE = 6,
+	-- How the weapon floats over its pad while it spins: "Horizontal" lies it
+	-- across (barrel sideways, top up); "Vertical" stands it up, barrel to the sky.
+	ORIENTATION = "Vertical",
 	PROMPT_DISTANCE = 10,
 	PROMPT_HOLD = 0.3,
 	PURCHASE_ACTION = "Purchase",

@@ -29,10 +29,14 @@
 	                  out and a TipAsset clump bursts at its end; they stand
 	                  RootHold and sink away, outliving the attack, never
 	                  solid. Emitters on the asset (a fissure's flames) run
-	                  while it stands.
+	                  while it stands. TipAsset false: a burst of dust instead.
 	  Explode         a fireball (Juice/Effects.Fireball) every
 	                  SegmentSpacing studs, one after another outward, and a
-	                  bigger one at its end.
+	                  bigger one at its end; with LavaBlast each over a lava
+	                  blast (Common/LavaEffects, the Molten Colossus's lanes).
+	  Rift            the lane burns open as a crack of lava
+	                  (Common/LavaEffects), SegmentSpacing-stud stretches laid
+	                  flush, standing like roots (the Magma Fissure).
 
 	Its hazards (Shared.Combat.Hazards) are one Box per lane per wave that
 	grows outward with the run; a player is hit once per wave (its Group).
@@ -63,6 +67,7 @@ local GroundStrip = require(script.Parent.Common.GroundStrip)
 local HoldStill = require(script.Parent.Common.HoldStill)
 local Impact = require(script.Parent.Common.Impact)
 local JuiceDirector = require(script.Parent.Parent.Juice.JuiceDirector)
+local LavaEffects = require(script.Parent.Common.LavaEffects)
 local Stance = require(script.Parent.Common.Stance)
 local WindupGlow = require(script.Parent.Common.WindupGlow)
 local WorldFilter = require(script.Parent.Parent.WorldFilter)
@@ -91,8 +96,14 @@ local function layoutOf(config: Config): string
 	return "Wheel"
 end
 
+local SEGMENT_STYLES = { Rise = true, Explode = true, Rift = true }
+
 local function isExplode(config: Config): boolean
 	return get(config, "SegmentStyle") == "Explode"
+end
+
+local function isRift(config: Config): boolean
+	return get(config, "SegmentStyle") == "Rift"
 end
 
 local positive = Fields.Positive
@@ -167,11 +178,30 @@ function Spokes.Validate(config: Config, where: string)
 		error(`{where}: its Recovery must cover its waves, the last run or HoldTime, SettleTime and the drawing delay ({pose}s)`)
 	end
 	AttackAnimations.Check(config, { "StompAnimation" }, where)
-	if isExplode(config) then
-		positive(config, "SegmentSpacing", where)
+	if not SEGMENT_STYLES[get(config, "SegmentStyle")] then
+		error(`{where}: its SegmentStyle must be "Rise", "Explode" or "Rift"`)
+	end
+	if isExplode(config) or isRift(config) then
+		if typeof(get(config, "SegmentSpacing")) ~= "number" or get(config, "SegmentSpacing") <= 0 then
+			error(`{where}: its SegmentSpacing must be above 0`)
+		end
 	else
 		AttackAssets.Check(config.AssetFolder, get(config, "RootAsset"), where)
+	end
+	if not isExplode(config) and config.TipAsset ~= false then
 		AttackAssets.Check(config.AssetFolder, get(config, "TipAsset"), where)
+	end
+	local lavaBlast = get(config, "LavaBlast")
+	if typeof(lavaBlast) ~= "boolean" then
+		error(`{where}: its LavaBlast must be true or false`)
+	elseif lavaBlast and not isExplode(config) then
+		error(`{where}: LavaBlast only draws on an "Explode" SegmentStyle`)
+	end
+	for _, field in { "ExplodeCoreShare", "ExplodeCoreTimeShare" } do
+		local value = get(config, field)
+		if typeof(value) ~= "number" or value <= 0 then
+			error(`{where}: its {field} must be above 0`)
+		end
 	end
 end
 
@@ -366,9 +396,9 @@ end
 ------------------------------------------------------------------------
 
 -- Studs between segments along a lane: the asset's length (X) at its scale,
--- or SegmentSpacing for explosions.
+-- or SegmentSpacing for explosions and rifts.
 local function segmentSpacing(config: Config): number
-	if isExplode(config) then
+	if isExplode(config) or isRift(config) then
 		return get(config, "SegmentSpacing")
 	end
 	local template = AttackAssets.Find(config.AssetFolder, get(config, "RootAsset")) :: BasePart
@@ -419,11 +449,29 @@ local function groundOnLane(enemy, attack, wave: number, spoke: number, distance
 	return Vector3.new(spot.X, enemy:GroundAt(spot.X, spot.Z), spot.Z), direction
 end
 
--- One segment of lane `spoke` at `ground`: a root rising, or an explosion.
--- `hold` is how long a root stands (nil: RootHold).
-local function raiseOne(config: Config, ground: Vector3, direction: Vector3, hold: number?)
+-- An explosion of `radius` at `ground`: the fireball, over a lava blast
+-- with LavaBlast (the fireball shrunk to its core).
+local function explode(config: Config, ground: Vector3, radius: number, particles: number, atEnd: boolean)
+	local coreRadius, coreTime = radius, get(config, "ExplodeTime")
+	if get(config, "LavaBlast") then
+		LavaEffects.Blast(ground, radius, atEnd)
+		coreRadius *= get(config, "ExplodeCoreShare")
+		coreTime *= get(config, "ExplodeCoreTimeShare")
+	end
+	Effects.Fireball(ground + UP * get(config, "ExplodeLift"), coreRadius, get(config, "ExplodeColor"), coreTime, particles)
+end
+
+-- One segment of lane `spoke` at `ground`: a root rising, an explosion, or
+-- a stretch of rift `length` studs long. `hold` is how long a root or rift
+-- stands (nil: RootHold).
+local function raiseOne(config: Config, ground: Vector3, direction: Vector3, hold: number?, length: number)
 	if isExplode(config) then
-		Effects.Fireball(ground + UP * get(config, "ExplodeLift"), get(config, "ExplodeRadius"), get(config, "ExplodeColor"), get(config, "ExplodeTime"), get(config, "ExplodeParticles"))
+		explode(config, ground, get(config, "ExplodeRadius"), get(config, "ExplodeParticles"), false)
+		return
+	end
+	if isRift(config) then
+		LavaEffects.Rift(ground, direction, length, config.HitWidth, get(config, "RiseTime"), hold or get(config, "RootHold"), get(config, "SinkTime"))
+		Effects.Burst(ground + UP, get(config, "DustColor"), get(config, "RootDustParticles"))
 		return
 	end
 	local scale = get(config, "RootScale")
@@ -449,11 +497,18 @@ local function raiseSegment(enemy, attack, wave: number, index: number, clock: n
 			continue
 		end
 		local distance = math.max(math.min(config.InnerRadius + (index - 0.5) * spacing, laneLength(attack, spoke) - spacing / 2), config.InnerRadius)
+		local length = spacing
+		if isRift(config) then
+			-- Laid flush from InnerRadius, the last stretch cut to end with the lane.
+			local edge = config.InnerRadius + (index - 1) * spacing
+			length = math.min(spacing, laneLength(attack, spoke) - edge)
+			distance = edge + length / 2
+		end
 		local ground, direction = groundOnLane(enemy, attack, wave, spoke, distance)
 		local hold = if config.BurnTime
 			then math.max(get(config, "RootHold"), runEnd(attack, eruptsAt(attack, wave), spoke) + config.BurnTime - clock - get(config, "RiseTime"))
 			else nil
-		raiseOne(config, ground, direction, hold)
+		raiseOne(config, ground, direction, hold, length)
 		local away = Impact.DistanceTo(ground)
 		if away < nearestDistance then
 			nearest, nearestDistance = ground, away
@@ -473,10 +528,14 @@ local function raiseTip(enemy, attack, wave: number, spoke: number)
 	local config = attack.Config
 	local ground = groundOnLane(enemy, attack, wave, spoke, laneLength(attack, spoke))
 	if isExplode(config) then
-		Effects.Fireball(ground + UP * get(config, "ExplodeLift"), get(config, "TipExplodeRadius"), get(config, "ExplodeColor"), get(config, "ExplodeTime"), get(config, "TipLeafParticles"))
+		explode(config, ground, get(config, "TipExplodeRadius"), get(config, "TipLeafParticles"), true)
 		if Impact.DistanceTo(ground) < get(config, "ImpactRange") then
 			JuiceDirector.PlaySound(get(config, "TipSound"), 0.05)
 		end
+		return
+	end
+	if config.TipAsset == false then
+		Effects.Burst(ground + UP, get(config, "LeafColor"), get(config, "TipLeafParticles"))
 		return
 	end
 	local tip = AttackAssets.Clone(config.AssetFolder, get(config, "TipAsset"))

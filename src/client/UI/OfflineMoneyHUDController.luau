@@ -1,7 +1,7 @@
 --[[
 	OfflineMoneyHUDController
 
-	Fades HUD.OfflineMoney in while the player stands in their own base
+	Fades HUD.TopCenter.OfflineMoney in while the player stands in their own base
 	(PlotController.InBaseChanged) and out again once they leave. It shows what
 	a day offline would pay them: their base income at OFFLINE_RATE, for at most
 	MAX_OFFLINE_SECONDS, since that's all OfflineEarningsService pays per
@@ -67,7 +67,7 @@ local function UpdateAmount(incomePerSecond: number)
 end
 
 function OfflineMoneyHUDController.Start(Controllers)
-	label = UIRef.Await({ "HUD", "OfflineMoney" }) :: TextLabel
+	label = UIRef.Await({ "HUD", "TopCenter", "OfflineMoney" }) :: TextLabel
 	labelStroke = label:FindFirstChildWhichIsA("UIStroke")
 
 	textBefore, textAfter = string.match(label.Text, "^(.-<font[^>]*>).-(</font>.*)$")

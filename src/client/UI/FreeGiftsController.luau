@@ -31,6 +31,7 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
+local TimeFormat = require(ReplicatedStorage.Shared.Packages.TimeFormat)
 
 --//Modules
 local ConfettiController = require(script.Parent.Parent.Confetti.ConfettiController)
@@ -68,16 +69,7 @@ local wasReady: { [number]: boolean } = {}
 local statusLoaded = false
 local busy = false
 
-local function formatCountdown(totalSeconds: number): string
-	totalSeconds = math.max(0, math.ceil(totalSeconds))
-	local hours = totalSeconds // 3600
-	local minutes = (totalSeconds % 3600) // 60
-	local seconds = totalSeconds % 60
-	if hours > 0 then
-		return string.format("%d:%02d:%02d", hours, minutes, seconds)
-	end
-	return string.format("%d:%02d", minutes, seconds)
-end
+local formatCountdown = TimeFormat.FormatCountdown
 
 local function entryReward(tierIndex: number, entryIndex: number)
 	return (rolls[tierIndex] or {})[entryIndex] or FreeGiftsConfig.Tiers[tierIndex].Pool[entryIndex].Reward

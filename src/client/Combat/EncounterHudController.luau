@@ -1,12 +1,13 @@
 --[[
 	EncounterHudController
 
-	Drives HUD.Encounter, which is authored in Studio; this only fills in
+	Drives HUD.TopCenter.Encounter, which is authored in Studio; this only fills in
 	text, shows and hides things and moves the boss bar. It follows the fight
 	in the area the local player counts as inside (their CombatArea attribute,
 	set by the server's AreaPresence).
 
-	  HUD.Encounter
+	  HUD.TopCenter.Encounter  (a UIListLayout stack: the world boss Invite
+	                           sits above it during the join window)
 	    AreaName
 	    Status        the wave or boss line (HUD_TEXT), popped on change
 	    BossBar       while the wave's boss is up
@@ -65,7 +66,7 @@ end
 function EncounterHudController.Start()
 	local context = EncounterController.GetContext()
 
-	local root = UIRef.Await({ "HUD", "Encounter" }) :: Frame
+	local root = UIRef.Await({ "HUD", "TopCenter", "Encounter" }) :: Frame
 	local areaLabel = root:WaitForChild("AreaName") :: TextLabel
 	local status = root:WaitForChild("Status") :: TextLabel
 	local statusScale = status:FindFirstChildOfClass("UIScale")
@@ -130,7 +131,7 @@ function EncounterHudController.Start()
 		bossLabel.Text = boss.Config.Name
 		local health = math.max(0, boss:GetHealth())
 		local fraction = math.clamp(health / boss.MaxHealth, 0, 1)
-		healthText.Text = `{NumberFormat.WithCommas(math.ceil(health))} / {NumberFormat.WithCommas(math.ceil(boss.MaxHealth))}`
+		healthText.Text = `{NumberFormat.Format(math.ceil(health))} / {NumberFormat.Format(math.ceil(boss.MaxHealth))}`
 		if fraction ~= lastFraction then
 			local size = UDim2.fromScale(fraction, 1)
 			if lastFraction then

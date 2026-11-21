@@ -88,7 +88,7 @@ end
 ------------------------------------------------------------------------
 
 local function attackEnd(attack): number
-	return EnemiesConfig.AttackEnd(attack.Config, attack.LandsAt)
+	return EnemiesConfig.AttackEnd(attack.Config, attack.LandsAt, attack.Plan)
 end
 
 -- The red haze off its root, put back if the model was rebuilt.

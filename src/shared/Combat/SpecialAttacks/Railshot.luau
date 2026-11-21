@@ -11,6 +11,9 @@
 	ChargeBursts puffs of ChargeParticles at the muzzle; then Sound, a beam
 	of Color BeamWidth wide the strike's Length long fading over BeamTime,
 	SparkParticles at the muzzle, and Shake.
+
+	Flourishes (Common/Flourish; look values in SpecialAttacksConfig):
+	RailArcs round the rail.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,6 +22,7 @@ local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
 local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
 local Tint = require(ReplicatedStorage.Shared.Combat.Juice.Tint)
 local Fx = require(script.Parent.Common.Fx)
+local Flourish = require(script.Parent.Common.Flourish)
 
 local Railshot = {}
 
@@ -71,7 +75,13 @@ function Railshot.Show(view, show)
 	end
 
 	local from = view:Muzzle()
-	Fx.Line(from, from + direction * view:StrikeConfig("Rail").Length, view:Get("BeamWidth"), color, view:Get("BeamTime"))
+	local length = view:StrikeConfig("Rail").Length
+	local arcs = view:Get("RailArcs")
+	for i = 1, if arcs then arcs.Count else 0 do
+		local point = from + direction * (length * i / (arcs.Count + 1))
+		Flourish.Arc(Flourish.Across(point, direction), arcs.Radius + i * arcs.RadiusStep, color, arcs)
+	end
+	Fx.Line(from, from + direction * length, view:Get("BeamWidth"), color, view:Get("BeamTime"))
 	Effects.Burst(from, color, view:Get("SparkParticles"))
 	Fx.Sound(view, view:Get("Sound"))
 	Fx.Shake(view, view:Get("Shake"))

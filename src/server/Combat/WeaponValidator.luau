@@ -2,7 +2,7 @@
 	WeaponValidator
 
 	Decides whether an attack a client reports could really have happened.
-	Every fight type (EncounterService, WorldBossService) runs its records
+	Every fight (EncounterService: area fights and the world boss) runs its records
 	through here, so a player has one seq counter and one fire budget no matter
 	where they're fighting. An attack (a swing, or a gun's shot) counts when:
 
@@ -68,6 +68,8 @@ local WeaponValidator = {}
 
 export type Shot = {
 	Player: Player,
+	-- The attack's Seq, as the client numbered it.
+	Seq: number,
 	WeaponId: string,
 	Config: any,
 	Step: number,
@@ -87,6 +89,9 @@ export type Shot = {
 	Strike: string?,
 	-- An Area strike's shape, once a hit has named it (FireModes/Area).
 	Shape: any?,
+	-- Whether each target's hit crits, once decided (CritService.Decide), so
+	-- every pellet on it agrees.
+	Crits: { [any]: boolean },
 }
 
 -- A special attack in use: its strikes count until ExpiresAt (os.clock).
@@ -190,7 +195,7 @@ end
 
 -- A shot of `weaponConfig` (a weapon's, or a special's strike's) at `step`,
 -- from where `root` stands.
-local function newShot(player: Player, weaponId: string, weaponConfig, step: number, root: BasePart): Shot
+local function newShot(player: Player, seq: number, weaponId: string, weaponConfig, step: number, root: BasePart): Shot
 	local pellets = weaponConfig.Pellets or 1
 	local fireMode = FireModes[weaponConfig.FireMode]
 	local lifetime = if fireMode.FlightTime then fireMode.FlightTime(weaponConfig, step) else 0
@@ -198,6 +203,7 @@ local function newShot(player: Player, weaponId: string, weaponConfig, step: num
 	local passes = if fireMode.Passes then fireMode.Passes(weaponConfig) else 1
 	return {
 		Player = player,
+		Seq = seq,
 		WeaponId = weaponId,
 		Config = weaponConfig,
 		Step = step,
@@ -212,6 +218,7 @@ local function newShot(player: Player, weaponId: string, weaponConfig, step: num
 		BlastAt = nil,
 		PinBlast = pinBlast,
 		Strike = weaponConfig.Strike,
+		Crits = {},
 	}
 end
 
@@ -242,7 +249,7 @@ local function open(player: Player, record: any): Shot?
 	if not step or not spendBudget(player, WeaponStats.Get(weaponConfig, "Cooldown", step)) then
 		return nil
 	end
-	return newShot(player, weaponId, weaponConfig, step, root)
+	return newShot(player, record.Seq, weaponId, weaponConfig, step, root)
 end
 
 local function pruneShots(player: Player)
@@ -310,7 +317,7 @@ local function openStrike(player: Player, record: any): Shot?
 	window.Opened[record.Strike] = opened + 1
 	window.Seqs[record.Seq] = true
 
-	local shot = newShot(player, weaponId, config, 1, root)
+	local shot = newShot(player, record.Seq, weaponId, config, 1, root)
 	-- Measured from where the special was used too (DistanceTo takes the
 	-- nearer of this and where they stand now).
 	shot.Origin = window.Origin

@@ -36,8 +36,16 @@ local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirecto
 local WeaponLadderClient = require(script.Parent.WeaponLadderClient)
 
 local PADS = WeaponShopConfig.PADS
--- A weapon lies with its barrel (Handle +Y) across, its top up.
-local DISPLAY_ROTATION = CFrame.fromMatrix(Vector3.zero, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis)
+-- How a weapon is turned over its pad, by PADS.ORIENTATION. Models are built
+-- along the Handle's +Y (the barrel) with their top toward +Z.
+local DISPLAY_ROTATIONS = {
+	-- Barrel across, top up.
+	Horizontal = CFrame.fromMatrix(Vector3.zero, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis),
+	-- Barrel up, as built.
+	Vertical = CFrame.identity,
+}
+local DISPLAY_ROTATION = DISPLAY_ROTATIONS[PADS.ORIENTATION]
+assert(DISPLAY_ROTATION, `WeaponShopConfig.PADS.ORIENTATION must be Horizontal or Vertical, not {PADS.ORIENTATION}`)
 
 type Pad = {
 	WeaponId: string,

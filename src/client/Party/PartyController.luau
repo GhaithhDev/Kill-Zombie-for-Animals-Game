@@ -24,6 +24,7 @@
 	Invites that arrive while one is on screen wait their turn.
 ]]
 
+--// Need to review to make sure it uses best practices and works as intended
 --//Services
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -197,6 +198,14 @@ function PartyController.Start(Controllers)
 			end)
 			row.Parent = memberList
 			table.insert(rows, row)
+		end
+
+		for order = #party + 1, PartyConfig.MAX_SIZE do
+			local slot = memberList.OpenSlotTemplate:Clone()
+			slot.LayoutOrder = order
+			slot.Visible = true
+			slot.Parent = memberList
+			table.insert(rows, slot)
 		end
 
 		local others = 0
