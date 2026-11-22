@@ -39,18 +39,8 @@ StageWarpConfig.TEXT = {
 	DONE = "Warped to {stage}. Your party's run starts here.",
 }
 
--- Where the player lands in the stage's box: studs in from its front (+Z,
--- entrance) face, on its middle line, facing into the stage (-Z). Far enough
--- in that a boss's knockback doesn't throw them back over the entrance into
--- the stage before (and onto its Go Home pad).
-StageWarpConfig.ENTRY_INSET = 35
-
--- Studs above the box's bottom (ground level) the character's pivot lands.
-StageWarpConfig.ARRIVE_HEIGHT = 4
-
--- Seconds the character's root stays anchored after landing, so the client
--- has the floor before it can fall.
-StageWarpConfig.ANCHOR_TIME = 1.5
+-- Where the player lands, and for how long they're held anchored, is
+-- AreasConfig.STAGE_ENTRY, shared with the Battle button.
 
 -- Seconds between two warps by the same player.
 StageWarpConfig.COOLDOWN = 2

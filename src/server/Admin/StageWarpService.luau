@@ -15,7 +15,8 @@
 	     before it are open and it is not cleared itself. Teammates out in a
 	     later stage find it locked again;
 	  3. moves the character into the box near its entrance, root anchored for
-	     ANCHOR_TIME so it can't fall through floor the client hasn't drawn yet.
+	     AreasConfig.STAGE_ENTRY.ANCHOR_TIME so it can't fall through floor the
+	     client hasn't drawn yet (StageEntry, shared with the Battle button).
 	     The server's PivotTo moves the root at once, so the run never sees
 	     the player home in the hub meanwhile.
 	AreaPresence then sees them inside and the fight starts as if they walked in.
@@ -45,6 +46,7 @@ local AreaPresence = require(ServerScriptService.Server.Combat.AreaPresence)
 local AreaRunService = require(ServerScriptService.Server.Combat.AreaRunService)
 local PartyService = require(ServerScriptService.Server.Party.PartyService)
 local CharacterMover = require(ServerScriptService.Server.World.CharacterMover)
+local StageEntry = require(ServerScriptService.Server.Combat.StageEntry)
 
 local TEXT = StageWarpConfig.TEXT
 -- Set by WorldBossService while a player is in the sealed arena.
@@ -67,38 +69,10 @@ local function livingRoot(player: Player): BasePart?
 	return nil
 end
 
--- Every stage before `areaName` in AreasConfig.Order.
-local function stagesBefore(areaName: string): { [string]: true }
-	local cleared = {}
-	for _, stage in AreasConfig.Order do
-		if stage == areaName then
-			break
-		end
-		cleared[stage] = true
-	end
-	return cleared
-end
-
--- Where the character lands: ENTRY_INSET in from the box's front (+Z) face,
--- ARRIVE_HEIGHT over its bottom, facing into the stage.
-local function arrivalOf(boxCFrame: CFrame, boxSize: Vector3): CFrame
-	local offset = Vector3.new(
-		0,
-		-boxSize.Y / 2 + StageWarpConfig.ARRIVE_HEIGHT,
-		boxSize.Z / 2 - math.min(StageWarpConfig.ENTRY_INSET, boxSize.Z / 2)
-	)
-	local position = boxCFrame:PointToWorldSpace(offset)
-	-- A box's LookVector is its -Z: from the entrance into the stage.
-	local inward = boxCFrame.LookVector * Vector3.new(1, 0, 1)
-	return CFrame.lookAt(position, position + inward)
-end
-
--- Where a stage's arrival is (its entrance, facing in), for anything else
--- that drops a player into a stage (the admin panel's Teleport). Nil for a
--- stage with no box.
+-- Where a stage's arrival is (its entrance, facing in), for the admin
+-- panel's Teleport. Nil for a stage with no box.
 function StageWarpService.ArrivalOf(areaName: string): CFrame?
-	local area = AreaPresence.GetArea(areaName)
-	return area and arrivalOf(area.CFrame, area.Size)
+	return StageEntry.ArrivalOf(areaName)
 end
 
 -- The reason `player` can't warp to `areaName` now, or nil.
@@ -120,8 +94,8 @@ end
 
 -- Moves the living character to `destination`, anchored for ANCHOR_TIME.
 local function land(player: Player, character: Model, destination: CFrame)
-	CharacterMover.Land(player, character, destination, StageWarpConfig.ANCHOR_TIME)
-	task.delay(StageWarpConfig.ANCHOR_TIME, function()
+	CharacterMover.Land(player, character, destination, AreasConfig.STAGE_ENTRY.ANCHOR_TIME)
+	task.delay(AreasConfig.STAGE_ENTRY.ANCHOR_TIME, function()
 		warping[player] = nil
 	end)
 end
@@ -135,15 +109,14 @@ local function onWarp(player: Player, areaName: any)
 		Notify.Send(player, "error", reason)
 		return
 	end
-	local area = AreaPresence.GetArea(areaName)
+	local destination = StageEntry.ArrivalOf(areaName)
 	local character = player.Character
-	if not area or not character or not livingRoot(player) then
+	if not destination or not character or not livingRoot(player) then
 		return
 	end
 	lastWarpAt[player] = os.clock()
 	warping[player] = true
 
-	local destination = arrivalOf(area.CFrame, area.Size)
 	CharacterMover.StreamTo(player, destination.Position)
 
 	-- Streaming yields: the player may have left, died, joined another party
@@ -156,7 +129,7 @@ local function onWarp(player: Player, areaName: any)
 		warping[player] = nil
 		return
 	end
-	AreaRunService.SetClearedQuietly(party.Id, stagesBefore(areaName), true)
+	AreaRunService.SetClearedQuietly(party.Id, StageEntry.StagesBefore(areaName), true)
 	land(player, character, destination)
 	Notify.Send(player, "success", (TEXT.DONE:gsub("{stage}", AreasConfig.Items[areaName].DisplayName)))
 end

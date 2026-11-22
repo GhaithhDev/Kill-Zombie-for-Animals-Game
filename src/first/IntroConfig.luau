@@ -79,7 +79,12 @@ IntroConfig.Skip = {
 -- "Presents" screen
 ------------------------------------------------------------------------
 IntroConfig.Presents = {
-	FadeTime = 0.4, -- each fade through black
+	-- Off: the loading screen fades straight into the game once the essential
+	-- stages are done, with no logo and no Press to Start. Every second between
+	-- joining and playing costs players, so this stays off until there is a real
+	-- studio logo worth the wait.
+	Enabled = false,
+	FadeTime = 0.4, -- each fade through black (also the fade into the game)
 	TextDelay = 0.45, -- after the logo starts popping in
 	TextFadeTime = 0.4,
 	PromptDelay = 0.5, -- after the "Presents" text, before input counts

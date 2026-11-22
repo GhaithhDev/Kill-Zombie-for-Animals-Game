@@ -98,6 +98,10 @@ return {
 	},
 
 	Combat = {
+		-- Server to each paid player (position: Vector3, amount: number,
+		-- isBoss: boolean): a kill paid them Cash (KillCash); their client
+		-- flies coins from the kill to them and counts it up as they land.
+		KillCash = { Name = "CombatKillCash", Type = "Event" },
 		-- Client to server (records): batched hits on encounter enemies, each
 		-- record { Seq, WeaponId, ChainStep, Targets = { enemyId } }. A gun's
 		-- record may list an enemy more than once (pellets), and a shot's hits
@@ -294,6 +298,20 @@ return {
 		-- Client to server, no args, Studio only (CombatDevController's U):
 		-- every stage before each boss counts as cleared on the player's run.
 		DevOpenBossFights = { Name = "AreasDevOpenBossFights", Type = "Event" },
+	},
+
+	Offers = {
+		-- Client to server, no args: the starter pack's or the daily deal's
+		-- Buy button. The server checks the offer and prompts its product.
+		BuyStarterPack = { Name = "OffersBuyStarterPack", Type = "Event" },
+		BuyDailyDeal = { Name = "OffersBuyDailyDeal", Type = "Event" },
+	},
+
+	Battle = {
+		-- Client to server (biomeName): the party leader picked a biome in the
+		-- Battle panel; BattleService starts the party's run at its first
+		-- stage if every member has reached it and is home.
+		Start = { Name = "BattleStart", Type = "Event" },
 	},
 
 	WorldBoss = {

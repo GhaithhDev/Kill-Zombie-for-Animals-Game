@@ -12,6 +12,11 @@
 
 	Every pellet of one attack that strikes the same target shares its roll.
 	The damage itself is DamageMath.Critical.
+
+	A player with guaranteed crits left (the CritGuaranteed attribute, set by
+	CritService.Guarantee) crits on every hit until they're spent, whatever the
+	roll. The server spends them as it decides; the client counts the ones it
+	has shown but the server hasn't spent yet, so it shows the same crits.
 ]]
 
 --//Services
@@ -22,6 +27,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CritConfig = require(ReplicatedStorage.Shared.Configs.CritConfig)
 
 local Crit = {}
+
+-- Client: the guaranteed crits shown but not yet spent by the server, by
+-- "seq:target", and the attribute's value when last read.
+local shownGuaranteed: { [string]: boolean } = {}
+local unspentShown = 0
+local lastGuaranteed = 0
 
 -- Spreads Seq and target apart in the seed. Kept small enough that the sum
 -- stays an exact integer (seed < 2^31, Seq < 2^31).
@@ -47,6 +58,27 @@ function Crit.ChanceOf(player: Player): number
 	return if typeof(chance) == "number" then chance else CritConfig.BASE_CHANCE
 end
 
+-- `player`'s guaranteed crits left, from the attribute the server keeps.
+function Crit.GuaranteedOf(player: Player): number
+	local left = player:GetAttribute(CritConfig.ATTRIBUTES.GUARANTEED)
+	return if typeof(left) == "number" then left else 0
+end
+
+-- Client: guaranteed crits the local player can still show, after the ones
+-- shown that the server hasn't spent yet.
+local function guaranteedToShow(player: Player): number
+	local left = Crit.GuaranteedOf(player)
+	if left < lastGuaranteed then
+		unspentShown = math.max(0, unspentShown - (lastGuaranteed - left))
+	elseif left > lastGuaranteed then
+		-- A fresh grant.
+		unspentShown = 0
+		table.clear(shownGuaranteed)
+	end
+	lastGuaranteed = left
+	return left - unspentShown
+end
+
 -- Client: whether the local player's attack `seq` crits `targetKey`, as the
 -- server will roll it. False until the server has sent the seed.
 function Crit.ForLocal(seq: number?, targetKey: number): boolean
@@ -54,6 +86,15 @@ function Crit.ForLocal(seq: number?, targetKey: number): boolean
 	local seed = player and player:GetAttribute(CritConfig.ATTRIBUTES.SEED)
 	if typeof(seed) ~= "number" or typeof(seq) ~= "number" then
 		return false
+	end
+	local key = `{seq}:{targetKey}`
+	if shownGuaranteed[key] then
+		return true
+	end
+	if guaranteedToShow(player) > 0 then
+		shownGuaranteed[key] = true
+		unspentShown += 1
+		return true
 	end
 	return Crit.Roll(seed, seq, targetKey, Crit.ChanceOf(player))
 end

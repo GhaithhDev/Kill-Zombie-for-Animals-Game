@@ -57,6 +57,7 @@ local WorldBossConfig = require(ReplicatedStorage.Shared.Configs.WorldBossConfig
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Modules
@@ -106,6 +107,10 @@ type Fight = {
 }
 
 local WorldBossService = {}
+
+-- Fires (players) when a world boss is defeated, with everyone still in the
+-- fight (BadgesService awards its badge).
+WorldBossService.Defeated = Signal.new()
 
 local state: Folder
 local phase = "Idle"
@@ -365,6 +370,13 @@ local function endFight(result: "Defeated" | "Escaped")
 	end
 	setPhase(result, WorldBossConfig.END_TIME)
 	sendResults(result)
+	if result == "Defeated" then
+		local fighters = {}
+		for player in participants do
+			table.insert(fighters, player)
+		end
+		WorldBossService.Defeated:Fire(fighters)
+	end
 end
 
 local function onHit(player: Player, enemyId: number, damage: number)

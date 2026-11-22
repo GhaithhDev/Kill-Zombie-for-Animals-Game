@@ -115,6 +115,7 @@ local Hazards = require(ReplicatedStorage.Shared.Combat.Hazards)
 local AreaPresence = require(ServerScriptService.Server.Combat.AreaPresence)
 local AreaRunService = require(ServerScriptService.Server.Combat.AreaRunService)
 local CritService = require(ServerScriptService.Server.Combat.CritService)
+local KillCash = require(ServerScriptService.Server.Combat.KillCash)
 local KnockbackService = require(ServerScriptService.Server.Combat.KnockbackService)
 local PartyService = require(ServerScriptService.Server.Party.PartyService)
 local TrapService = require(ServerScriptService.Server.Combat.TrapService)
@@ -706,6 +707,16 @@ local function kill(enemy: Enemy, goesOff: boolean?, fuse: number?, killer: Play
 	local event = encounter.Event
 	if event and event.OnKilled then
 		task.spawn(event.OnKilled, enemy.Id, killer)
+	end
+	-- A kill by a hit pays everyone standing in the fight (KillCash). An event
+	-- fight's boss pays its own way (Boss Tokens).
+	if killer then
+		local receivers = membersInside(encounter)
+		if not event then
+			KillCash.PayStage(encounter.Area.Name, enemy.IsBoss, enemy.Position, receivers)
+		elseif not enemy.IsBoss then
+			KillCash.PayEvent(enemy.Position, receivers)
+		end
 	end
 end
 

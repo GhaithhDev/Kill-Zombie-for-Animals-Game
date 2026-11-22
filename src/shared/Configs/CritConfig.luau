@@ -17,6 +17,11 @@ local CritConfig = {}
 -- Chance (0-1) every player crits with before buying anything.
 CritConfig.BASE_CHANCE = 0.15
 
+-- Hits that always crit in a new player's first fight (the tutorial's first
+-- step, TutorialConfig GuaranteedCrits), so their first kill lands big and
+-- loud. Counted per target an attack hits; they don't spend the crit budget.
+CritConfig.FIRST_FIGHT_CRITS = 5
+
 -- A crit deals this many times the hit's damage (after a blast's falloff or a
 -- chain's jumps), rounded to a whole number.
 CritConfig.DAMAGE_MULTIPLIER = 2
@@ -57,6 +62,8 @@ CritConfig.ATTRIBUTES = {
 	-- The seed the crit roll mixes with each shot's Seq, so the client can show
 	-- a crit the moment it hits and the server reaches the same answer.
 	SEED = "CritSeed",
+	-- Hits left that crit whatever the roll (CritService.Guarantee).
+	GUARANTEED = "CritGuaranteed",
 }
 
 -- The server's check that a client isn't skipping shot Seqs to land only

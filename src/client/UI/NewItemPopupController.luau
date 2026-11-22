@@ -49,14 +49,12 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
-local ScriptedCamera = require(ReplicatedStorage.Shared.Packages.ScriptedCamera)
 local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local ViewportPreview = require(ReplicatedStorage.Shared.Packages.ViewportPreview)
 
 --//Controllers
-local HideHUDController = require(script.Parent.HideHUDController)
-local IntroGate = require(script.Parent.IntroGate)
+local ScreenGate = require(script.Parent.ScreenGate)
 local NewItemPopupItems = require(script.Parent.NewItemPopupItems)
 local RaisedButton = require(script.Parent.RaisedButton)
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
@@ -85,9 +83,7 @@ end
 
 -- Anything holding the screen: a panel (the HUD hidden), the intro, or a
 -- cutscene's camera (the cage drop, the weapon reveal, a boss phase).
-local function IsBlocked(): boolean
-	return HideHUDController.IsHidden() or IntroGate.IsActive() or ScriptedCamera.IsHeld()
-end
+local IsBlocked = ScreenGate.IsBusy
 
 -- Yields until the HUD has been up for HUD_SETTLE_TIME - always at least that
 -- long, which also lets every popup one Cash change fires arrive (and sort

@@ -32,6 +32,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
 local AreasConfig = require(ReplicatedStorage.Shared.Configs.AreasConfig)
 local CagesConfig = require(ReplicatedStorage.Shared.Configs.CagesConfig)
+local PartyConfig = require(ReplicatedStorage.Shared.Configs.PartyConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
@@ -102,7 +103,7 @@ local function openForThem(player: Player)
 	end
 end
 
-local function drop(player: Player, areaName: string)
+local function drop(player: Player, areaName: string, membersInside: number)
 	if player.Parent ~= Players or not DataManager.GetData(player) then
 		return
 	end
@@ -111,7 +112,9 @@ local function drop(player: Player, areaName: string)
 	-- Stages roll from their biome's animals; the last stage's cages are luckier.
 	local stage = AreasConfig.Items[areaName]
 	local biome = AreasConfig.BiomeOf(areaName)
-	local rareOdds = stage and stage.CageRareOdds
+	-- Every party member who fought it with them adds party luck.
+	local partyLuck = PartyConfig.LuckMultiplier(membersInside)
+	local rareOdds = (stage and stage.CageRareOdds or 1) * partyLuck
 	-- A new player's first cages are luckier (TutorialConfig's Cage step).
 	local luck = TutorialService.CageLuck(player)
 	local cages = {}
@@ -143,6 +146,9 @@ local function drop(player: Player, areaName: string)
 	local area = AreaPresence.GetArea(areaName)
 	local spot = area and area.CFrame.Position - Vector3.new(0, area.Size.Y / 2, 0)
 	Net:RemoteEvent(RemoteConfig.Cages.Dropped.Name):FireClient(player, pending.Id, shown, spot)
+	if partyLuck > 1 then
+		Notify.Send(player, PartyConfig.DROP_LUCK_KIND, fill(PartyConfig.DROP_LUCK_TEXT, { percent = PartyConfig.LuckPercent(membersInside) }))
+	end
 end
 
 -- The run is over: whatever a member left unopened is opened for them, and
@@ -181,7 +187,7 @@ function CageService.Start(Services)
 
 	Services.EncounterService.Cleared:Connect(function(areaName: string, players: { Player })
 		for _, player in players do
-			task.spawn(drop, player, areaName)
+			task.spawn(drop, player, areaName, #players)
 		end
 	end)
 

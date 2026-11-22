@@ -292,6 +292,99 @@ Each new fire mode also needs its WeaponValidator rules (reach, hit caps).
 - **Harpoon Gun:** the model is three parts: Body, Harpoon and Reel. Each shot flies the Harpoon part out as the projectile, tied to the gun by a rope from the reel that sags as it pays out. Where it stops, the rope pulls taut and reels it back, hitting enemies again on the way, until it docks back on the gun; the gun's harpoon is hidden until then. The Reel (the spool and its crank) turns with the rope, out and back. Done in code: the gun's `Projectile = { Part = "Harpoon", ReturnSpeed = 140 }` and the `HarpoonReel` Juice component. Its hold and shoot animations are the Rifle's for now.
 - **Harpoon Gun balance:** hitting on the way back roughly doubles its damage on a line (each enemy can be hit out and back), so its 120 damage may want lowering in the balance pass.
 
+## Growth plan: home recommendation signals
+
+Agreed 2026-11-22. Roblox's home recommendations rank a game by 8 signals. The most important are play-through rate, first-play bounce (under 60 s and 61–180 s), play days and playtime; after them come co-play days, qualified sessions, spend days and Robux per user. Our estimate from the code: playtime is strong, and first-play bounce, play days and co-play days are weak. Everything under "Agreed" will be built, in the order under "Implementation order".
+
+### Agreed: first-play bounce
+
+The aim is a new player landing a kill within 10 seconds of getting control.
+
+- **No logo screen and no Press to Start.** The loading screen fades straight into the game once the Essential load stages are done (game, data, controllers, UI). The "Presents" screen goes; it still shows the placeholder logo. Skip still works: it jumps ahead as soon as the Essential stages finish. This applies to every player, not only new ones.
+- **First-timers spawn at Green Fields I.** A tutorial session (`TutorialCompleted` false) spawns at a spot built in Studio just outside Green Fields I's entrance, facing into it, instead of the hub. The tutorial beam points at the middle of the stage's box from the first frame. Rejoining during step 1 spawns there too. Afterwards players spawn at home as before.
+- **Guaranteed crits on the first hits.** In a tutorial session's first fight, the player's first few hits always crit (a count in `CritConfig`, about 5). The server decides as with every crit: `CritService` knows the tutorial step, and the client predicts from a Player attribute counting down the crits left. These crits don't spend the crit budget. The aim is a big, loud first kill with the crit sting, crit numbers and a hit-stop.
+
+### Agreed: play-through rate
+
+- **Icon and thumbnail test.** Make 2–3 icons and 2–3 thumbnails, each showing the whole hook in one picture: a cute animal in a cage, zombies and a weapon. Test them with Creator Hub's thumbnail and icon experiments and keep the winner. This is art work, not code.
+- **One name everywhere.** The store page, the intro title (`IntroConfig.Text.GameTitle`, today "Save Animals from Zombies") and the banner use the same name. The name is still to be chosen (see open questions).
+
+### Agreed: co-play days
+
+- **The Party panel's open slots invite friends.** Every slot on the HUD party bar, "+" included, opens the Party panel. In the panel, clicking an "Open slot" row opens Roblox's friend invite (`SocialService:PromptGameInvite`, after `CanSendGameInviteAsync`). It only invites them to the game: a friend who joins starts in a party of their own, and the player invites them to the party as usual. Where an invite can't be sent, a toast says so.
+- **Party luck bonus.** Each extra party member standing in a fight adds cage luck to its clear: the stage's rare odds × (1 + `LUCK_PER_MEMBER` × (members inside − 1)), about +15% per member. It's luck, not Cash, because the friend boost already adds Cash for friends in the server. It counts party members whether they're friends or not, since playing together is what we're rewarding. The party bar shows it next to the count ("+30% Luck"), and the cage drop says so ("Party luck +30%"). `CageService` applies it when it rolls the cages.
+
+### Agreed: spend days and Robux per user
+
+- **Starter pack.** A one-time developer product, about 49–99 Robux, worth roughly 5 times its price. It's offered once, as a popup right after the tutorial's confetti, and then sits in the shop as a tile with a 48-hour countdown. It holds:
+  - a Big animal (rolled from the best area with boosted rare odds)
+  - a 30-minute x2 boost
+  - 30 minutes of income in Cash
+
+  Everything pays through `RewardsService.Grant`, and ownership is saved by item name, like the other one-time unlocks.
+- **Badges.** One for beating each biome's boss (12; the first is the Undead Scarecrow, the tutorial's last step) and one for defeating a world boss. The server awards them through `BadgeService:AwardBadge` on `EncounterService.Cleared` for a biome's stage III and on the world boss's Defeated phase. Their ids go in a `BadgesConfig`. They're created in Creator Hub, where Roblox gives a few free badge creations a day.
+- **Daily deal: one product, a new reward each day.**
+  - **One developer product, "Daily Deal",** at a fixed price (about 49 Robux), with a generic "mystery deal" icon. Roblox's purchase prompt only shows the product's name, icon and price, so that is what never changes.
+  - **The reward changes; the product doesn't.** `DailyDealConfig.Pool` lists about 14 deals, so a two-week cycle doesn't repeat. Today's deal is picked from the UTC date (the same for everyone in every server, so players can talk about it), and the shop tile shows it with a countdown to midnight UTC.
+  - **The hook is the deal-only animals:** about half the pool are animals sold nowhere else, always Big or Huge, each with its own Index entry, so missing a day misses a collectable. The rest are boost and Cash bundles worth well over the price.
+  - **Keeping it running is editing config:** add an entry to the pool. No new product each day.
+  - **Getting the receipt right:** when the purchase starts, the deal's day is saved on the profile (as `PendingShopGift` does for gifts), and the receipt pays that day's deal even if it arrives after midnight. One per player per day: `ShopService.SetPurchaseCheck` refuses a second prompt the same day.
+  - **Later, if it sells:** a second and third product at higher prices (a small, medium and big deal), using the same pool system.
+
+### Agreed: kills pay Cash
+
+Today every coin comes from base income, so combat, the best part of the game, never speeds up the next weapon. From now on every kill pays Cash, carried by the kill orbs that already fly to the killer.
+
+- **How much, set per stage:** each stage in `AreasConfig` has a `KillCash`, what one ordinary zombie pays there. Its boss pays `BOSS_KILL_MULTIPLIER` (20) times that, and a small zombie or an exploder pays the same as an ordinary one. Stage II and III pay more than stage I of the same biome, and each biome more than the last. The amount is fixed by the stage, never by the player's own income, so farming an old stage pays what that stage is worth, and a new player with an empty base earns the full amount from their first kill.
+- **Default sizing:** each stage's `KillCash` is set so a whole clear (its zombies plus 20 for the boss) pays about one minute of the income a player typically has when they reach it (a full base of the previous biome's animals). An early-stage player earns about a minute of income per clear, and a late player farming an old stage earns far less than a minute of theirs. The numbers are filled in at the balance pass and tuned per stage from there.
+- **Who gets it:** every party member standing in the area, not only the killer, so nobody steals kills and playing together pays everyone.
+- **Server decides, orbs show it:** the server pays on the kill (`EncounterService`'s kill handling), sending the amount to each member. Their orbs carry it: the Cash counter ticks up as each orb lands, with the orb chime. The world boss's minions pay too: what an ordinary zombie pays on each receiver's own best stage, since that fight has no stage of its own.
+- **Size:** a clear pays about a minute of income at that point in the game, so a fight is clearly worth more than standing at home, but the base stays the main income.
+
+### Agreed: biome checkpoints
+
+Every trip home resets the run, and a solo death sends the player home, so without this every trip would start at Green Fields I again. Those early stages give a strong player nothing: animals they'll sell, and Cash capped low. By Lava Lands that would be 15 stages and about 8–11 minutes before any new content, every trip. Going home to place animals is part of the loop, so the game would be punishing its own loop. Checkpoints stop sending the player back to the start.
+
+- **Unlocking:** beating a biome's boss (its stage III) once unlocks the next biome's start for good. It's saved in the profile; `UnlockedAreas` already keeps the furthest area ever reached.
+- **The Battle button** (in "Hooks waiting") opens a list of the unlocked biomes. Picking one starts a new run there for the party: every stage before it counts as cleared, and everyone moves to its entrance. `StageWarpService` already does this for admins (`AreaRunService.SetClearedQuietly` with replace, then `CharacterMover`), so this opens it to every player, checked against their saved unlocks.
+- **Parties:** a party can start in a biome that every member has unlocked (the existing carrying rule). Only the leader picks.
+- **What stays:** runs, the walls, Go Home pads and resets work as now. Walking out from Green Fields I is still a normal run. A reset now costs at most the current biome's stages, so going home to place animals, dying or starting a new session puts the player straight back where their content is.
+- **Old biomes become optional:** players go back to complete their Index (which pays), hunt Huge or Eternal animals to fuse, or carry a friend.
+- **Not chosen:** dropping runs altogether (a bigger rewrite for the same result) and sending animals home from the backpack (it only fixes placing, and it takes away the base visits).
+
+### Agreed: play days and qualified sessions
+- **Experience Notifications.** Real: Roblox sends them to the player's Roblox notification feed on the app and the website. A game can only send them to a player who has said yes once (the opt-in). The game asks through `ExperienceNotificationService:PromptOptIn`, a standard Roblox prompt ("Get notifications from this experience?"), only for players aged 13+. The 30-day limit is on asking: a player who closes the prompt can't be asked again for 30 days. A player who says yes stays subscribed, and can then get about 1 notification a day from the game. The server sends them through the Open Cloud user notifications API, from templates written in Creator Hub. The plan:
+  - Ask for the opt-in right after the tutorial's confetti, when the player has just won and is most likely to say yes (we only get one try every 30 days).
+  - Send one notification a day: "Your daily reward is ready" once it can be claimed, saying how much offline Cash is waiting.
+  - The player is offline then, so a running server must send it: each player's send time is kept in a MemoryStore sorted set, and every server sends the ones that are due.
+  - "World boss in 5 minutes" doesn't fit: it's per server, and the one notification a day is better spent on the daily reward.
+- **"Come back tomorrow" reward.**
+  - **Agreed:** day 2 of the daily reward becomes a guaranteed Huge animal from the best area (today it's a boost). The daily reward tile, which already shows the day, also counts down to the next claim between claims.
+  - **The "Tomorrow" card at the leave moment.** Roblox's escape menu is the only warning a player may be leaving (`GuiService.MenuOpened`). The game can't draw over the menu or close it, and the menu covers about the middle 80% of the screen. The leave reward already uses this moment: its popup goes up underneath the menu, and a glowing ring round the menu's edge (`Main.LeaveRewardAttention`) plus a sound are what the player sees and hears. The Tomorrow message rides the same moment. A line in the ring's visible top edge reads "Come back tomorrow: a FREE Huge {animal}!", and the popup they find on closing the menu shows the animal, locked, with a countdown. It shows whenever the next daily reward is the Huge one, alongside or without the leave gift. A player who leaves straight away still sees the line in the ring.
+  - **The reminder** is the daily-reward Experience Notification above, for players who opted in.
+### Implementation order
+
+Ordered by what moves the most important signals first, then by size of the win for the work. The first three fix the first minute, which every new player goes through.
+
+1. **No logo screen and no Press to Start.** First-play bounce under 60 s; the smallest change with the biggest effect.
+2. **First-timers spawn at Green Fields I,** beam on the stage from the first frame. First-play bounce.
+3. **Guaranteed crits on the first hits.** First-play bounce 61–180 s: the first kill lands hard.
+4. **Biome checkpoints and the Battle button.** Play days, playtime and sessions: a returning player is back at their content in seconds. The root fix of the core loop.
+5. **Kills pay Cash.** Playtime and sessions: fighting now speeds up the next weapon. Best built after checkpoints, so the per-stage amounts are tested on real runs.
+6. **Day 2 Huge animal, the daily tile countdown and the Tomorrow message** at the escape menu. Play days.
+7. **Experience Notifications:** the opt-in after the tutorial and the daily-reward notification. Play days. Needs an Open Cloud API key stored as a game secret, and the Creator Hub template.
+8. **The Party panel's open slots invite friends.** Co-play days; small.
+9. **Party luck bonus.** Co-play days.
+10. **Starter pack.** Spend days and Robux; needs the tutorial ending (step 2 and 3 work) settled first.
+11. **Daily deal.** Spend days; needs its pool of deal-only animals.
+12. **Badges.** Retention; small, created in Creator Hub a few a day.
+
+**In parallel, not code:** the name and the icon and thumbnail test (play-through rate, the most important signal). They need the user's decision and art, so they run alongside steps 1–12. The intro title changes as soon as the name is chosen.
+
+### Dropped
+
+- **World boss bonus for friends.** The world boss is fought with strangers from the same server. Friends in a party there already get the party luck bonus on cages, and a second, token-only bonus would need its own place on screen and its own explanation for the same behaviour.
+
 ## Balance placeholders and open questions
 
 Every number in this GDD is a placeholder. A balance pass should set prices and boss health against animal income in each area.
@@ -307,3 +400,6 @@ Every number in this GDD is a placeholder. A balance pass should set prices and 
 - [ ] Should bosses enrage below 50% health?
 - [ ] Which weapons need real models and animations first (Sniper, War Hammer and Scythe are the cheapest wins)?
 - [ ] Regular zombies for each area (left out of this pass).
+- [ ] Growth plan: which name goes everywhere ("Kill Zombies for Animals" or "Save Animals from Zombies")?
+- [ ] Growth plan: starter pack and daily deal prices, and the first deal pool (which deal-only animals?).
+- [ ] Growth plan: party luck per member (+15% to start).

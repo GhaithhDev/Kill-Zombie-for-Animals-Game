@@ -4,6 +4,11 @@
 	Opens and closes Main.Frames.<Name> panels: the bounce tween, the blur, the
 	HUD hiding, and the Workspace.Functional.OpenFrames proximity triggers.
 
+	A panel slides up from below by default. One with the attribute
+	OpenStyle = "Grow" stays where it was placed instead and bounces its size
+	from nothing to full on open, and back to nothing on close (its UIScale),
+	for a panel tied to the button that opens it (the Battle list on its gear).
+
 	Most panels are wired from the frame itself, through two ObjectValues the
 	frame carries - CloseButton (its own Header X) and ToggleButton (the HUD icon
 	that opens it). A few register themselves in their own Start instead, through
@@ -133,6 +138,20 @@ local function cancelTweens(frame: Frame)
 	activeTweens[frame] = nil
 end
 
+local function ensureUIScale(gui: GuiObject): UIScale
+	local uiScale = gui:FindFirstChildOfClass("UIScale")
+	if not uiScale then
+		uiScale = Instance.new("UIScale")
+		uiScale.Scale = 1
+		uiScale.Parent = gui
+	end
+	return uiScale
+end
+
+local function grows(frame: Frame): boolean
+	return frame:GetAttribute("OpenStyle") == "Grow"
+end
+
 -- Where the frame was authored, captured the first time we see it. The fallback
 -- covers a frame opened before its registration landed: wherever it sits now is
 -- its authored spot anyway (nothing has moved it yet), and it's what the bounce
@@ -160,8 +179,14 @@ function PopupController.Open(frame: Frame)
 	cancelTweens(frame)
 
 	local restingPosition = restingOf(frame)
-	local startPositionOverwrite = frame:GetAttribute("ClosePosition")
-	frame.Position = startPositionOverwrite and startPositionOverwrite or restingPosition - BOUNCE_OFFSET
+	local growScale = if grows(frame) then ensureUIScale(frame) else nil
+	if growScale then
+		frame.Position = restingPosition
+		growScale.Scale = 0
+	else
+		local startPositionOverwrite = frame:GetAttribute("ClosePosition")
+		frame.Position = startPositionOverwrite and startPositionOverwrite or restingPosition - BOUNCE_OFFSET
+	end
 	frame.Visible = true
 	-- "NoSound" is for a panel that wants its own arrival sound instead of the
 	-- generic one every other panel shares (LeaveReward plays a reward fanfare).
@@ -170,12 +195,18 @@ function PopupController.Open(frame: Frame)
 		SoundController.PlayLocalSound(SoundService.SFX.PopupOpen)
 	end
 
-	local overwriteOpenPosition = frame:GetAttribute("OpenPosition")
-	local bounceTween = TweenService:Create(
-		frame,
-		TweenInfo.new(BOUNCE_IN_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-		{ Position = overwriteOpenPosition and overwriteOpenPosition or restingPosition }
-	)
+	local bounceInfo = TweenInfo.new(BOUNCE_IN_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	local bounceTween
+	if growScale then
+		bounceTween = TweenService:Create(growScale, bounceInfo, { Scale = 1 })
+	else
+		local overwriteOpenPosition = frame:GetAttribute("OpenPosition")
+		bounceTween = TweenService:Create(
+			frame,
+			bounceInfo,
+			{ Position = overwriteOpenPosition and overwriteOpenPosition or restingPosition }
+		)
+	end
 	bounceTween:Play()
 
 	local blurTween = TweenService:Create(
@@ -207,14 +238,28 @@ function PopupController.Close(frame: Frame)
 		SoundController.PlayLocalSound(SoundService.SFX.PopupClose)
 	end
 
-	local overWriteSpawnPosition = frame:GetAttribute("ClosePosition")
-	local bounceTween = TweenService:Create(
-		frame,
-		TweenInfo.new(BOUNCE_OUT_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.In),
-		{ Position = overWriteSpawnPosition and overWriteSpawnPosition or restingPosition - BOUNCE_OFFSET }
-	)
-	bounceTween.Completed:Once(function()
+	local bounceInfo = TweenInfo.new(BOUNCE_OUT_TIME, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	local growScale = if grows(frame) then ensureUIScale(frame) else nil
+	local bounceTween
+	if growScale then
+		bounceTween = TweenService:Create(growScale, bounceInfo, { Scale = 0 })
+	else
+		local overWriteSpawnPosition = frame:GetAttribute("ClosePosition")
+		bounceTween = TweenService:Create(
+			frame,
+			bounceInfo,
+			{ Position = overWriteSpawnPosition and overWriteSpawnPosition or restingPosition - BOUNCE_OFFSET }
+		)
+	end
+	bounceTween.Completed:Once(function(state)
+		if state ~= Enum.PlaybackState.Completed then
+			return -- cancelled by a reopen, which owns the frame now
+		end
 		frame.Visible = false
+		if growScale then
+			-- Full size again for anything that shows the frame without Open.
+			growScale.Scale = 1
+		end
 	end)
 	bounceTween:Play()
 
@@ -234,16 +279,6 @@ function PopupController.Close(frame: Frame)
 	-- Released as the close tween starts rather than on its Completed, so the HUD
 	-- is back while the panel is still sliding away.
 	refreshHudHold()
-end
-
-local function ensureUIScale(icon: GuiButton): UIScale
-	local uiScale = icon:FindFirstChildOfClass("UIScale")
-	if not uiScale then
-		uiScale = Instance.new("UIScale")
-		uiScale.Scale = 1
-		uiScale.Parent = icon
-	end
-	return uiScale
 end
 
 local function wireHover(icon: GuiButton)

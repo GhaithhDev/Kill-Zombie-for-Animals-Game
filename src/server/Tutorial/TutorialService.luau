@@ -23,6 +23,11 @@
 	Each step is logged to the Onboarding funnel (Creator Hub > Analytics >
 	Funnels): reaching the tutorial, the cutscene's end, then every step.
 
+	A step with SpawnAt moves every character the player spawns at home (not
+	one a paid revive puts back where it fell) to that part while it's their
+	current step, so a new player starts at the first fight
+	instead of the hub (through CharacterMover, which streams the spot in).
+
 	Kinds take other services from Start's Services, since most of them require
 	this module's caller (CageService reads CageLuck).
 ]]
@@ -31,6 +36,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
 
 --//Configs
 local CutsceneConfig = require(ReplicatedStorage.Shared.Configs.CutsceneConfig)
@@ -39,6 +45,7 @@ local TutorialConfig = require(ReplicatedStorage.Shared.Configs.TutorialConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 
 --//Modules
 local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
@@ -46,6 +53,7 @@ local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 --//Services
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 local FunnelAnalytics = require(ServerScriptService.Server.Analytics.FunnelAnalytics)
+local CharacterMover = require(ServerScriptService.Server.World.CharacterMover)
 
 local Kinds = script.Parent.Kinds
 local Kind = require(Kinds.Kind)
@@ -59,6 +67,10 @@ local FUNNEL_FIRST_STEP = 3
 export type Progress = { Completed: boolean, Done: { [string]: boolean } }
 
 local TutorialService = {}
+
+-- Fires (player) when a player finishes the guided first run (the starter
+-- pack's offer starts then).
+TutorialService.Completed = Signal.new()
 
 local kinds: { [string]: any } = {}
 local context: Kind.Context
@@ -101,6 +113,7 @@ local function finish(player: Player)
 	current[player] = false
 	Net:RemoteEvent(RemoteConfig.Notifications.Confetti.Name):FireClient(player)
 	Notify.Send(player, TutorialConfig.COMPLETE_KIND, TutorialConfig.COMPLETE_TEXT)
+	TutorialService.Completed:Fire(player)
 end
 
 -- Moves the player on to the first step not done, skipping any that are
@@ -121,6 +134,9 @@ local function advance(player: Player)
 		end
 		if current[player] ~= step.Id then
 			current[player] = step.Id
+			if step.GuaranteedCrits then
+				context.Services.CritService.Guarantee(player, step.GuaranteedCrits)
+			end
 			if kind.Activate then
 				kind.Activate(player, step, context)
 			end
@@ -191,6 +207,59 @@ local function onCutsceneFinished(player: Player)
 	end
 end
 
+-- The first step the player hasn't done and that isn't already satisfied,
+-- straight from their data (it doesn't wait for the client to ask).
+local function openStep(player: Player): TutorialConfig.Step?
+	for _, step in TutorialConfig.Steps do
+		if not isDone(player, step.Id) and not kinds[step.Kind].IsDone(player, step, context) then
+			return step
+		end
+	end
+	return nil
+end
+
+local warnedSpawns: { [string]: boolean } = {}
+
+-- Where a SpawnAt part puts a character: LIFT over its top, facing the way
+-- its front face points (flattened, so a tilted part doesn't tip anyone).
+local function spawnCFrame(partName: string): CFrame?
+	local functional = Workspace:FindFirstChild("Functional")
+	local part = functional and functional:FindFirstChild(partName)
+	if not part or not part:IsA("BasePart") then
+		if not warnedSpawns[partName] then
+			warnedSpawns[partName] = true
+			warn(`TutorialService: no part Workspace.Functional.{partName}, so new players spawn in the hub`)
+		end
+		return nil
+	end
+	local position = part.Position + Vector3.new(0, part.Size.Y / 2 + TutorialConfig.SPAWN.LIFT, 0)
+	local look = part.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if look.Magnitude < 1e-3 then
+		return CFrame.new(position)
+	end
+	return CFrame.lookAt(position, position + look)
+end
+
+-- Moves a newly spawned character to its current step's SpawnAt part, if any.
+local function onCharacterAdded(player: Player, character: Model)
+	DataManager.YieldUntilLoadedOrReleased(player)
+	if player.Parent ~= Players or player.Character ~= character or not DataManager.GetData(player) or isCompleted(player) then
+		return
+	end
+	local step = openStep(player)
+	local destination = step and step.SpawnAt and spawnCFrame(step.SpawnAt)
+	if not destination or not character:WaitForChild("HumanoidRootPart", 10) then
+		return
+	end
+	-- Only a character that spawned at home: a paid revive spawns one that
+	-- RespawnService moves back where it fell, held away from home
+	-- (AreaRunService.HoldAway), and that's where it must stay.
+	if not context.Services.AreaRunService.IsHome(player) then
+		return
+	end
+	CharacterMover.Move(player, destination, TutorialConfig.SPAWN.ANCHOR_TIME)
+end
+
 -- The luck for the cages a player's next drop rolls: the first Cage step they
 -- haven't done, while the tutorial runs. Read as the cages are rolled, which is
 -- the same moment the clear before it finishes, so it doesn't wait for that
@@ -225,6 +294,19 @@ function TutorialService.Start(Services)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		current[player] = nil
 	end)
+
+	local function watch(player: Player)
+		player.CharacterAdded:Connect(function(character)
+			onCharacterAdded(player, character)
+		end)
+		if player.Character then
+			task.spawn(onCharacterAdded, player, player.Character)
+		end
+	end
+	Players.PlayerAdded:Connect(watch)
+	for _, player in Players:GetPlayers() do
+		watch(player)
+	end
 end
 
 return TutorialService

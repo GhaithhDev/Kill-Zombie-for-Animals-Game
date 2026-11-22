@@ -1,0 +1,38 @@
+--[[
+	BattleConfig
+
+	Tunables for biome checkpoints and the Battle button (BattleService,
+	BattleController). In the hub, HUD.BattleBar.Battle starts a run at the player's
+	best biome in one press, and the gear beside it (HUD.BattleBar.BattleBiomes) opens
+	Main.Frames.Battle, a side bar with a row per biome.
+	A biome is open once the player has ever reached its first stage (by
+	beating the boss before it; AreasConfig.IsCheckpointOpen). The party
+	leader picks one, and with every member home in the safe zone the party's
+	run starts at that biome's first stage, every stage before it counted as
+	cleared, everyone moved to its entrance.
+
+	Where they land is AreasConfig.STAGE_ENTRY.
+]]
+
+local BattleConfig = {}
+
+-- Seconds between two Battle starts by the same party leader.
+BattleConfig.COOLDOWN = 3
+
+-- Text on the panel and in toasts. {biome} is a biome's display name, {boss}
+-- a boss's name, {name} a player's display name.
+BattleConfig.TEXT = {
+	BUTTON = "GO",
+	LOCKED_BUTTON = "LOCKED",
+	BOSS_HINT = "Boss: {boss}",
+	LOCKED_HINT = "Beat {boss} to unlock",
+	NOT_LEADER = "Only your party leader can pick where to battle.",
+	NOT_HOME = "Everyone in your party must be home first.",
+	MEMBER_LOCKED = "{name} hasn't reached {biome} yet.",
+	LOCKED = "You haven't reached {biome} yet.",
+	BUSY = "Wait a moment before starting another battle.",
+	IN_WORLD_BOSS = "Leave the world boss first.",
+	DONE = "To battle: {biome}!",
+}
+
+return BattleConfig

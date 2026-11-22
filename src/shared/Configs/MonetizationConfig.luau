@@ -65,6 +65,10 @@ return {
 		-- whole server at once (WorldBossService; the Skip button on
 		-- HUD.TopCenter.WorldBossTimer). A 0 is free in Studio.
 		SkipBossWait = 3733589113,
+		-- The one-time starter pack and the daily deal (OffersConfig). A 0 is
+		-- free in Studio and hidden live.
+		StarterPack = 0,
+		DailyDeal = 0,
 		-- Claims the offline earnings popup's cash times
 		-- OfflineEarningsConfig.BOOST.MULTIPLIER (OfflineEarningsService).
 		OfflineEarningsBoost = 3733506963,

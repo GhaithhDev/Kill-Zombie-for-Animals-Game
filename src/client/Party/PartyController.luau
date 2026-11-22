@@ -3,16 +3,24 @@
 
 	Drives the party UI, which is authored in Studio:
 
-	  HUD.PartyBar { Count, SlotTemplate { Avatar, Plus } }
-	                                  "1/4" and one round slot per place in the
-	                                  party: a member's headshot (you first), or a
-	                                  + for a free place. Any slot opens and
-	                                  closes the panel.
+	  HUD.PartyBar { Count, Luck, SlotTemplate { Avatar, Plus } }
+	                                  "1/4", the party's cage luck ("+30% Luck",
+	                                  hidden alone) and one round slot per place
+	                                  in the party: a member's headshot (you
+	                                  first), or a + for a free place. Every slot
+	                                  opens and closes the panel.
 	  Main.Frames.Party
 	    Header.Main { Count, X }
 	    Members.List.MemberTemplate   { Avatar, PlayerName, Leader, KickFrame.Kick }
+	    Members.List.OpenSlotTemplate { Invite, Hovered }  a free place (tagged
+	                                  HoverButton): its see-through Invite button
+	                                  opens Roblox's invite-friends prompt
+	                                  (GameInvite; only to the game, not the
+	                                  party), or says why it can't
 	    Players.List.PlayerTemplate   { Avatar, PlayerName, InviteFrame.Invite }
 	    Players.Empty                 when nobody else is in the server
+	    Players.InviteFriendsFrame.InviteFriends  "Invite your friends", the same
+	                                  prompt as an open slot
 	    LeaveFrame.Leave, DisbandFrame.Disband
 	  Main.Frames.PartyInvite         an invite to answer
 	    Header.Main.SecondsLeft, TextLabel, YesFrame.Yes, NOFrame.No
@@ -43,18 +51,28 @@ local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Controllers
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
+local GameInvite = require(script.Parent.Parent.UI.GameInvite)
+local NotificationController = require(script.Parent.Parent.UI.NotificationController)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local localPlayer = Players.LocalPlayer
 
 local PARTY_ID_ATTRIBUTE = "PartyId"
 local LEADER_ATTRIBUTE = "PartyLeader"
-local REFRESH_INTERVAL = 1
 
 local PartyController = {}
 
 local function playSound(name: string)
 	SoundController.PlayLocalSound(SoundService.SFX:FindFirstChild(name) :: Sound?)
+end
+
+-- Roblox's invite-friends prompt (only to the game, not the party), or a
+-- toast saying why it can't open.
+local function inviteFriends()
+	playSound(PartyConfig.BUTTON_SOUND)
+	if not GameInvite.Prompt() then
+		NotificationController.Show("error", PartyConfig.CANT_INVITE_TEXT)
+	end
 end
 
 local fill = TextTemplate.Fill
@@ -80,6 +98,7 @@ function PartyController.Start(Controllers)
 	local bar = UIRef.Await({ "HUD", "PartyBar" }) :: Frame
 	local barCount = bar:WaitForChild("Count") :: TextLabel
 	local slotTemplate = bar:WaitForChild("SlotTemplate") :: GuiButton
+	local luckLabel = bar:FindFirstChild("Luck") :: TextLabel?
 
 	-- The raised headers and buttons keep their labels inside a Main frame.
 	local header = panel:WaitForChild("Header"):WaitForChild("Main")
@@ -91,6 +110,8 @@ function PartyController.Start(Controllers)
 	local playerList = playersColumn:WaitForChild("List")
 	local playerTemplate = playerList:WaitForChild("PlayerTemplate") :: Frame
 	local emptyLabel = playersColumn:WaitForChild("Empty") :: TextLabel
+	local inviteFriendsButton = playersColumn:WaitForChild("InviteFriendsFrame"):WaitForChild("InviteFriends") :: GuiButton
+	inviteFriendsButton.Activated:Connect(inviteFriends)
 	local leaveFrame = panel:WaitForChild("LeaveFrame") :: GuiObject
 	local disbandFrame = panel:WaitForChild("DisbandFrame") :: GuiObject
 
@@ -125,6 +146,9 @@ function PartyController.Start(Controllers)
 
 	local rows: { Instance } = {}
 	local outgoing: { [string]: number } = {} -- [tostring(userId)] = expiresAt
+	-- When the soonest outgoing invite runs out (server time), so its Invited
+	-- button turns back into Invite then; math.huge with none out.
+	local nextExpiry = math.huge
 
 	local function clearRows()
 		for _, row in rows do
@@ -167,6 +191,11 @@ function PartyController.Start(Controllers)
 			avatar.Visible = member ~= nil
 			plus.Visible = member == nil
 		end
+		if luckLabel then
+			local percent = PartyConfig.LuckPercent(#ordered)
+			luckLabel.Visible = percent > 0
+			luckLabel.Text = fill(PartyConfig.LUCK_TEXT, { percent = percent })
+		end
 	end
 
 	local function refresh()
@@ -175,6 +204,13 @@ function PartyController.Start(Controllers)
 		local leading = isLeader(localPlayer)
 		local full = #party >= PartyConfig.MAX_SIZE
 		local now = Workspace:GetServerTimeNow()
+
+		nextExpiry = math.huge
+		for _, expiresAt in outgoing do
+			if expiresAt > now then
+				nextExpiry = math.min(nextExpiry, expiresAt)
+			end
+		end
 
 		local countText = fill(PartyConfig.COUNT_TEXT, { count = #party, max = PartyConfig.MAX_SIZE })
 		countLabel.Text = countText
@@ -204,6 +240,7 @@ function PartyController.Start(Controllers)
 			local slot = memberList.OpenSlotTemplate:Clone()
 			slot.LayoutOrder = order
 			slot.Visible = true
+			slot.Invite.Activated:Connect(inviteFriends)
 			slot.Parent = memberList
 			table.insert(rows, slot)
 		end
@@ -267,12 +304,10 @@ function PartyController.Start(Controllers)
 		Net:RemoteEvent(RemoteConfig.Party.Disband.Name):FireServer()
 	end)
 
-	-- Invited buttons turn back into Invite when the invite runs out.
-	local sinceRefresh = 0
-	RunService.Heartbeat:Connect(function(dt)
-		sinceRefresh += dt
-		if sinceRefresh >= REFRESH_INTERVAL and panel.Visible then
-			sinceRefresh = 0
+	-- Invited buttons turn back into Invite when the invite runs out. Only
+	-- then: rebuilding the rows on a timer reset every row's hover.
+	RunService.Heartbeat:Connect(function()
+		if panel.Visible and Workspace:GetServerTimeNow() >= nextExpiry then
 			refresh()
 		end
 	end)

@@ -40,6 +40,9 @@ export type DailyReward = {
 	Name: string?, -- Pet: key of AnimalsConfig.Pets
 	Size: string?, -- Pet; nil rolls one via AnimalsConfig.RollSize
 	Image: string?, -- Cash kinds and MoneyBoost; pets use their config Image
+	-- Shown as tomorrow's reward when the player opens the Roblox menu while it's
+	-- the next day to claim (TomorrowRewardController): the reason to come back.
+	Tease: boolean?,
 }
 
 local DailyRewardsConfig = {}
@@ -54,7 +57,9 @@ DailyRewardsConfig.AutoOpenDelaySeconds = 3
 
 DailyRewardsConfig.Rewards = {
 	[1] = { Type = "CashMinutes", Minutes = 5, Amount = 3_000, Image = "rbxassetid://108701568917800" },
-	[2] = { Type = "MoneyBoost", DurationMinutes = 10, Multiplier = 2, Image = "rbxassetid://72395019481669" },
+	-- Day 2 is the big reason to come back the next day: a Huge animal from the
+	-- best area, teased the moment the player opens the Roblox menu.
+	[2] = { Type = "AreaPet", RareOdds = 2, Size = "Huge", Tease = true },
 	[3] = { Type = "AreaPet", RareOdds = 2 },
 	[4] = { Type = "CashMinutes", Minutes = 10, Amount = 10_000, Image = "rbxassetid://79110240248425" },
 	[5] = { Type = "MoneyBoost", DurationMinutes = 20, Multiplier = 2, Image = "rbxassetid://72395019481669" },
@@ -63,6 +68,36 @@ DailyRewardsConfig.Rewards = {
 } :: { DailyReward }
 
 DailyRewardsConfig.DayCount = #DailyRewardsConfig.Rewards
+
+-- Tomorrow's reward, teased when the player opens the Roblox menu while a
+-- day with Tease is next (TomorrowRewardController). {reward} is its name
+-- ("Huge Panda"), {time} the time until it can be claimed.
+DailyRewardsConfig.TOMORROW = {
+	-- Seconds after the menu opens before it shows: after the leave reward has
+	-- had its turn, so the two never open together.
+	SHOW_DELAY = 0.6,
+	-- The line along the top of the screen, around the menu.
+	BANNER = "Come back tomorrow: a FREE {reward}!",
+	BANNER_POP_FROM = 0.6, -- UIScale it pops in from
+	BANNER_POP_TIME = 0.35, -- seconds
+	BANNER_PULSE_SCALE = 1.06, -- UIScale it breathes up to while the menu is open
+	BANNER_PULSE_TIME = 0.6, -- seconds per breath
+	BANNER_FADE_TIME = 0.4, -- seconds it fades over once the menu closes
+	-- The popup found on closing the menu.
+	MESSAGE = "Come back tomorrow!",
+	REWARD_LINE = "FREE {reward}",
+	COUNTDOWN = "Ready in {time}",
+	OK = "OK",
+	-- The animal's picture is tinted this dark: it's still locked.
+	LOCKED_TINT = Color3.fromRGB(70, 70, 90),
+}
+
+-- The HUD's Daily tile label (HUD.DailyRewards.text): READY while a day can be
+-- claimed ({day} is its number), else the time to the next one ({time}).
+DailyRewardsConfig.TILE_TEXT = {
+	READY = "Day {day}!",
+	WAITING = "{time}",
+}
 
 -- What a reward pays this player right now: CashMinutes becomes a plain Cash
 -- Amount and AreaPet learns its Area. Fixed rewards come back unchanged. Both the card labels and the claim go through
@@ -81,6 +116,16 @@ function DailyRewardsConfig.Resolve(reward: DailyReward, progress: PlayerProgres
 		return resolved
 	end
 	return reward
+end
+
+-- How an animal that's rolled only when it's paid reads before then: "Huge
+-- Mystery Animal" ({size}), or MYSTERY_ANIMAL_ANY without a size. Used where
+-- the animal can't be promised yet (tomorrow's reward, its reminder, an offer).
+DailyRewardsConfig.MYSTERY_ANIMAL = "{size} Mystery Animal"
+DailyRewardsConfig.MYSTERY_ANIMAL_ANY = "Mystery Animal"
+
+function DailyRewardsConfig.MysteryLabel(size: string?): string
+	return if size then (DailyRewardsConfig.MYSTERY_ANIMAL:gsub("{size}", size)) else DailyRewardsConfig.MYSTERY_ANIMAL_ANY
 end
 
 -- Image and label for a reward, shared by the client cards and the server's

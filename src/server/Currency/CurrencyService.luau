@@ -100,11 +100,17 @@ end
 -- call is a one-off payout, so it's shown in the claim showcase; passive
 -- income goes through Tick instead and isn't.
 function CurrencyService.Add(player: Player, amount: number)
+	CurrencyService.AddQuietly(player, amount)
+	ClaimShowcase.Cash(player, amount)
+end
+
+-- Add without the claim showcase card, for a payout that shows itself some
+-- other way and comes too often for a card each (a kill's coins).
+function CurrencyService.AddQuietly(player: Player, amount: number)
 	local currentCash = BigNumber.FromAny(DataManager.Get(player, "Cash"))
 	local newCash = BigNumber.Add(currentCash, BigNumber.New(amount))
 	DataManager.Set(player, "Cash", newCash)
 	SyncCash(player, newCash)
-	ClaimShowcase.Cash(player, amount)
 end
 
 -- Overwrites the balance outright. The third of the three primitives (with

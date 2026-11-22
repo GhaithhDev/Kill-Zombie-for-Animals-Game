@@ -19,6 +19,10 @@
 	with auto-shoot on). Label: the text by the arrow.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local CritConfig = require(ReplicatedStorage.Shared.Configs.CritConfig)
+
 local TutorialConfig = {}
 
 export type Hints = { Keyboard: string?, Touch: string?, Gamepad: string?, AutoShoot: string?, Any: string? }
@@ -31,6 +35,18 @@ export type Step = {
 	Label: string?,
 	-- Stage: the stage whose clear (on the player's run) finishes it.
 	Stage: string?,
+	-- Stage: where the arrow and beam point when the player isn't fighting:
+	-- "Entrance" (default, the middle of the stage box's front side) or
+	-- "Center" (the middle of the box, for a player who starts right outside it).
+	PointAt: ("Entrance" | "Center")?,
+	-- Any step: while this is the player's current step, every character they
+	-- spawn is moved to this part under Workspace.Functional (Studio: an
+	-- invisible anchored part, its front face pointing the way to face). The
+	-- first step uses it so a new player starts at the first fight, not the hub.
+	SpawnAt: string?,
+	-- Any step: as it starts, the player's next this-many hits crit whatever
+	-- the roll (CritService.Guarantee), so the first fight's first kill lands.
+	GuaranteedCrits: number?,
 	-- Stage: shown instead of Hints while the player fights in the step's Stage.
 	-- Place: shown at the base.
 	InAreaHints: Hints?,
@@ -60,6 +76,9 @@ TutorialConfig.Steps = {
 		Stage = "GreenFields_1",
 		Text = "Walk into Green Fields and defeat the zombies!",
 		Label = "Fight here",
+		PointAt = "Center",
+		SpawnAt = "TutorialSpawn",
+		GuaranteedCrits = CritConfig.FIRST_FIGHT_CRITS,
 		InAreaHints = {
 			Keyboard = "Click to attack! (or press T for Auto Shoot)",
 			AutoShoot = "Your weapon attacks on its own!",
@@ -163,6 +182,15 @@ TutorialConfig.POINTER = {
 	ENTRANCE_HEIGHT = 3,
 }
 
+-- Where a step's SpawnAt moves the player's character to.
+TutorialConfig.SPAWN = {
+	-- Studs above the spawn part's top the character's pivot lands at.
+	LIFT = 3,
+	-- Seconds the root stays anchored after the move, so the character can't
+	-- fall through ground the client hasn't drawn yet.
+	ANCHOR_TIME = 1,
+}
+
 -- Place step: how the player is led home and helped to place the animal.
 TutorialConfig.PLACE = {
 	-- The arrow leads to the Go Home pad instead of the base while the nearest
@@ -190,6 +218,7 @@ for index, step in TutorialConfig.Steps do
 	assert(type(step.Text) == "string", `TutorialConfig: step {step.Id} needs Text`)
 	assert(step.Kind ~= "Stage" or type(step.Stage) == "string", `TutorialConfig: Stage step {step.Id} needs Stage`)
 	assert(step.Kind ~= "Buy" or type(step.Weapon) == "string", `TutorialConfig: Buy step {step.Id} needs Weapon`)
+	assert(step.PointAt == nil or step.PointAt == "Entrance" or step.PointAt == "Center", `TutorialConfig: step {step.Id} has unknown PointAt`)
 	seen[step.Id] = true
 end
 

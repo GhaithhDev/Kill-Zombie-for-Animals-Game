@@ -181,6 +181,26 @@ function AreasConfig.BiomeDisplayName(biomeName: string): string
 	return biomeName
 end
 
+-- The biome's place in Biomes (1 = Green Fields), or nil for an unknown name.
+function AreasConfig.BiomeIndex(biomeName: string): number?
+	for index, biome in AreasConfig.Biomes do
+		if biome.Name == biomeName then
+			return index
+		end
+	end
+	return nil
+end
+
+-- Biome checkpoints: a run can start at the first stage of any biome up to
+-- and including the player's best biome (the biome of the furthest stage
+-- they've ever opened, which they opened by beating the boss before it).
+-- The server (BattleService) and the Battle panel both ask this.
+function AreasConfig.IsCheckpointOpen(bestBiome: string, biomeName: string): boolean
+	local target = AreasConfig.BiomeIndex(biomeName)
+	local best = AreasConfig.BiomeIndex(bestBiome) or 1
+	return target ~= nil and target <= best
+end
+
 -- Whether a stage is open on a run that has cleared `cleared` ([stage] =
 -- true): the first always is, and each other one once the stage before it is
 -- cleared. A stage missing from Order is always open. The server
@@ -196,10 +216,29 @@ end
 -- A run is one trip out from the safe zone (AreaRunService). Its cleared
 -- stages and open walls last until every party member is back in the safe
 -- zone together; then everything locks again.
+-- Where a player lands when moved into a stage (the Battle button, the
+-- stage warp, the admin panel's Teleport): STAGE_ENTRY.INSET studs in from
+-- its box's front (+Z, entrance) face on its middle line, HEIGHT studs over
+-- its bottom, facing into it. Far enough in that a boss's knockback doesn't
+-- throw them back over the entrance onto the stage before's Go Home pad.
+AreasConfig.STAGE_ENTRY = {
+	INSET = 35,
+	HEIGHT = 4,
+	-- Seconds the root stays anchored after landing, so the client has the
+	-- floor before it can fall.
+	ANCHOR_TIME = 1.5,
+	-- Studs between party members landing side by side.
+	SPACING = 5,
+}
+
 AreasConfig.RUN = {
 	-- Under Workspace.Functional: a part, or a folder or model of parts, whose
 	-- boxes are the safe zone.
 	SAFE_ZONE_NAME = "SafeZone",
+	-- Player attribute the server keeps true while the player is home in the
+	-- safe zone (AreaRunService), so clients can show hub-only UI (the
+	-- Battle button) without reading far parts.
+	HOME_ATTRIBUTE = "AtHome",
 	-- Toast for every member when a run that cleared something ends. KIND is a
 	-- Notify kind.
 	RESET_TEXT = "Back home! The areas have reset",

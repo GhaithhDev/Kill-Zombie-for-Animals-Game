@@ -87,6 +87,17 @@ function TutorialWorld.Entrance(stage: string): Vector3?
 	return nil
 end
 
+-- The middle of a stage's box, ENTRANCE_HEIGHT above its floor.
+function TutorialWorld.Center(stage: string): Vector3?
+	for _, box in AreaRunClient.GetBoxes() do
+		if box.Area == stage then
+			local floor = -box.Size.Y / 2 + TutorialConfig.POINTER.ENTRANCE_HEIGHT
+			return (box.CFrame * CFrame.new(0, floor, 0)).Position
+		end
+	end
+	return nil
+end
+
 -- The first stage of the goal's biome not cleared on this run, at most the
 -- goal itself: where to walk next on the way to it.
 function TutorialWorld.NextStage(goal: string): string

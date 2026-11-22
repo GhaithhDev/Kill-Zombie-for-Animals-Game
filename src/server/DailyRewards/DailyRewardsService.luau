@@ -126,6 +126,27 @@ function DailyRewardsService.CanClaim(player: Player): boolean
 	return state ~= nil and state.CanClaim
 end
 
+-- When the player's next daily reward can be claimed (os.time; now if it
+-- already can) and how it reads ("Huge Panda", "x2 Money for 20 min"), for
+-- the reminder notification (DailyReminderService). Nil without a profile.
+function DailyRewardsService.Upcoming(player: Player): (number?, string?)
+	if not DataManager.GetData(player) then
+		return nil, nil
+	end
+	local state = getState(player)
+	local day = if state.CanClaim then state.Day else state.ClaimedCount % DailyRewardsConfig.DayCount + 1
+	local reward = DailyRewardsConfig.Rewards[day]
+	if not reward then
+		return nil, nil
+	end
+	-- An animal day is re-rolled on the next join, so it can't be promised by
+	-- name: it reads "Huge Mystery Animal".
+	local label = if reward.Type == "AreaPet"
+		then DailyRewardsConfig.MysteryLabel(reward.Size)
+		else select(2, DailyRewardsConfig.GetDisplay(DailyRewardsConfig.Resolve(reward, RewardsService.GetProgress(player))))
+	return os.time() + state.SecondsUntilClaim, label
+end
+
 local function claim(player: Player, day: any): boolean
 	day = tonumber(day)
 	if not day or not DataManager.GetData(player) then

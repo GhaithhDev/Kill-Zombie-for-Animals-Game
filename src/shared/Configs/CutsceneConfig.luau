@@ -13,8 +13,8 @@
 local CutsceneConfig = {}
 
 -- It plays only on a tutorial session (TutorialCompleted is false, so a new player).
-CutsceneConfig.PlayInStudio = true
-CutsceneConfig.PlayLive = true
+CutsceneConfig.PlayInStudio = false -- decided to remove it
+CutsceneConfig.PlayLive = false -- decided to remove it
 CutsceneConfig.ForceInStudio = false -- plays on every Studio run, tutorial session or not
 -- Whether the cutscene ending counts as finishing the tutorial. Off: the guided
 -- first run (TutorialConfig) follows it and marks TutorialCompleted itself.

@@ -13,6 +13,9 @@
 	never reset by walking out of its area, only by this. A run that never
 	left home has nothing to reset.
 
+	Every player's AtHome attribute (AreasConfig.RUN.HOME_ATTRIBUTE) says
+	whether they're home right now, for hub-only UI such as the Battle button.
+
 	Party changes (connected in Init, so they run before any other service's
 	handlers for the same signals):
 	  joining     the party's run gains everything the joiner's run had cleared
@@ -281,6 +284,12 @@ function AreaRunService.Start(Services)
 		if sinceCheck >= EncounterConfig.PRESENCE_INTERVAL then
 			sinceCheck = 0
 			checkRuns()
+			for _, player in Players:GetPlayers() do
+				local home = AreaRunService.IsHome(player)
+				if player:GetAttribute(RUN.HOME_ATTRIBUTE) ~= home then
+					player:SetAttribute(RUN.HOME_ATTRIBUTE, home)
+				end
+			end
 		end
 	end)
 end

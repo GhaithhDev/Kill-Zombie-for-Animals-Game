@@ -79,6 +79,16 @@ local Template = {
 	-- claim (0 = never). Both scalar so they replicate to Player.PlayerData.
 	DailyRewardStreak = 0,
 	DailyRewardLastClaimAt = 0,
+
+	-- The starter pack (StarterPackService): os.time() its offer ends (0 = not
+	-- offered yet) and whether it was bought. Scalar, so they replicate.
+	StarterPackEndsAt = 0,
+	StarterPackBought = false,
+	-- The daily deal (DailyDealService): the UTC day number of the last deal
+	-- bought, and of the one being bought (its receipt pays that day's deal,
+	-- even if it lands after midnight).
+	DailyDealBoughtDay = 0,
+	DailyDealPendingDay = 0,
 }
 
 return Template

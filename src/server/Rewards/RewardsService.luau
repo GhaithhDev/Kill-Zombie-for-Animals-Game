@@ -87,7 +87,7 @@ function RewardsService.RollReward(
 	if resolved.Type ~= "AreaPet" then
 		return resolved
 	end
-	return { Type = "Pet", Name = AnimalsConfig.RollAnimal(resolved.Area :: string, resolved.RareOdds) }
+	return { Type = "Pet", Name = AnimalsConfig.RollAnimal(resolved.Area :: string, resolved.RareOdds), Size = resolved.Size }
 end
 
 -- Pays the reward as it resolves for this player right now and returns the

@@ -19,6 +19,9 @@ PartyConfig.INVITE_BUTTON_TEXT = "Invite"
 
 -- Sounds under SoundService.SFX.
 PartyConfig.BUTTON_SOUND = "Click"
+-- Toast when an open slot's invite-friends prompt can't open (invites off for
+-- the account, or Roblox didn't answer).
+PartyConfig.CANT_INVITE_TEXT = "Friend invites aren't available right now"
 PartyConfig.INVITE_SOUND = "Info"
 
 -- Toasts the server sends. {name} is the other player's display name.
@@ -40,5 +43,25 @@ PartyConfig.MESSAGES = {
 	Disbanded = "The party was disbanded.",
 	NewLeader = "{name} is the new party leader.",
 }
+
+-- Party luck: each party member standing in a fight past the first makes its
+-- clear's cages luckier, multiplying the odds of the biome's rarest animals by
+-- 1 + LUCK_PER_MEMBER per extra member (CageService). Shown on the party bar
+-- (LUCK_TEXT, from the party's size) and with the cage drop (DROP_LUCK_TEXT,
+-- from who was in the fight). {percent} is the bonus in whole percent.
+PartyConfig.LUCK_PER_MEMBER = 0.15
+PartyConfig.LUCK_TEXT = "+{percent}% Luck"
+PartyConfig.DROP_LUCK_TEXT = "Party luck +{percent}%!"
+PartyConfig.DROP_LUCK_KIND = "success"
+
+-- The luck multiplier for a fight with `members` party members inside.
+function PartyConfig.LuckMultiplier(members: number): number
+	return 1 + PartyConfig.LUCK_PER_MEMBER * math.max(0, members - 1)
+end
+
+-- The same bonus in whole percent (0 alone).
+function PartyConfig.LuckPercent(members: number): number
+	return math.floor((PartyConfig.LuckMultiplier(members) - 1) * 100 + 0.5)
+end
 
 return PartyConfig

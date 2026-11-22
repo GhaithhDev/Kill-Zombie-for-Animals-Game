@@ -46,7 +46,9 @@ the shop and the admin panel.
   one-off a `{ Path, Duration, FadeOut }` spec (`SoundUtils.FadeOut` does the fading).
 - Panels in `Main.Frames.<Name>` open and close through
   `PopupController.Register(frame, closeButton, icon)` and `PopupController.Open/Close`. Frame
-  attributes `NoBlur`, `KeepHUD` and `NoSound` change that behaviour.
+  attributes `NoBlur`, `KeepHUD` and `NoSound` change that behaviour; `OpenStyle = "Grow"` keeps
+  the frame where it was placed and bounces its `UIScale` 0 to 1 and back instead of sliding it
+  (the Battle list on its gear).
 - `Signal` (Packages) runs each handler with `task.spawn`, so handlers start immediately.
 - `workspace.StreamingEnabled` is on: clients may not have far parts. Send the data clients need
   instead of having them read distant parts.
@@ -1486,7 +1488,11 @@ Pieces:
 - `HUD.TopCenter.Encounter`: AreaName, Status (has a UIScale), and BossBar with BossName and
   Bar{Fill, HealthText}.
 - `Main.Frames.Party`: Header.Main{Title, Count, X}, Members.List.MemberTemplate,
-  Players.List.PlayerTemplate, Players.Empty, LeaveFrame.Leave, DisbandFrame.Disband.
+  Members.List.OpenSlotTemplate (a TextLabel tagged `HoverButton`, with a `Hovered` overlay and a
+  see-through `Invite` button over it), Players.List.PlayerTemplate, Players.Empty,
+  Players.InviteFriendsFrame.InviteFriends ("Invite your friends"), LeaveFrame.Leave,
+  DisbandFrame.Disband. Rows are rebuilt only when the party changes or an outgoing invite runs
+  out (rebuilding on a timer reset the rows' hover).
 - `Main.Frames.PartyInvite`: cloned from AcceptGift, with `NoBlur` and `KeepHUD` set.
 - `HUD.WorldBoss` (a Folder): BossBar (at the very top), Objective under it, Leave (raised),
   Result. Its Invite (raised
@@ -1639,6 +1645,60 @@ place).
   `LaunchTime`, quake fists land at `Windup`), so change both together.
 - `EnemyAnimations` preloads every attack field ending in `Animation`.
 
+## Growth features (home recommendation signals, 2026-11-22)
+
+Built from GDD.md's "Growth plan". Products and badges are at 0 until created (free in Studio,
+hidden live).
+
+- **Biome checkpoints (`BattleService`, `BattleController`, `BattleConfig`, `Combat/StageEntry`):**
+  a biome is open for a player once they've ever reached its first stage (their best area's biome
+  or before it, `AreasConfig.IsCheckpointOpen`). `HUD.BattleBar` (Studio, bottom middle, shown only
+  while the player is home: the `AtHome` Player attribute AreaRunService keeps) holds `Battle`, a
+  wide red button that starts a run at the player's best biome in one press, and `BattleBiomes`, a
+  gear opening `Main.Frames.Battle` (a list above the gear, `NoBlur`/`KeepHUD`/`OpenStyle` Grow, built from the
+  stage warp panel): a row per biome with its boss and GO, or "Beat <boss> to unlock" and LOCKED.
+  Leaving the hub closes it. A start (`Battle.Start`) works only for the party leader with every
+  member alive and home in the safe zone, every member having reached the biome; it streams each
+  member's spot in, starts the run there (`AreaRunService.SetClearedQuietly` with replace) and
+  lands them side by side inside its entrance. `StageEntry` (`ArrivalOf`, `StagesBefore`,
+  `AreasConfig.STAGE_ENTRY`) is shared with the stage warp and the admin Teleport.
+- **Kill Cash (`KillCashConfig`, `server/Combat/KillCash`, `KillCashController`):** every kill by a
+  hit pays every member standing in the fight the stage's amount (a boss 20x;
+  `EncounterService.kill`). Amounts are computed per stage so a clear pays about a minute of a
+  typical income there (`KillCashConfig` header), `Overrides` for the balance pass. World boss
+  minions pay an ordinary kill on each receiver's best stage. Paid with
+  `CurrencyService.AddQuietly` (no showcase card); `Combat.KillCash` sends gold coins to the player
+  (`KillOrbs` with a `Style`) and a "+720" (`KillCashPopup`, `KillCashConfig.POPUP`; Studio
+  `HUD.CashPopups.Template{UIScale, Icon, Amount}`) that pops over the kill, hangs (later kills
+  add to it), then arcs into the Cash counter. The counter holds the Cash back
+  (`CashDisplayController.Hold/Release`) and shows it as the popup lands, with a `Kick`: the amount
+  jolts (Stats is a UIListLayout, so the icon can't move), the icon punches (its UIScale), sparks
+  burst from its hidden `Spark` (`GuiBurst`), a sound and a buzz (`CurrencyConfig.CASH_KICK`). With
+  the HUD hidden a popup lands at once; `COINS.MAX_HOLD` shows the Cash anyway if one never lands.
+- **Daily rewards:** day 2 is a Huge animal from the best area (`Tease`). `HUD.DailyRewards.text`
+  reads "Day N!" or the countdown (`TILE_TEXT`). `TomorrowRewardController`: when the Roblox menu
+  opens while a `Tease` day is next, `Main.Frames.TomorrowBanner` (a line at the top, which the
+  menu doesn't cover) and the `Main.Frames.TomorrowReward` popup show (`DailyRewardsConfig.TOMORROW`),
+  never over the leave reward.
+- **Experience Notifications (`NotificationsConfig`, `NotificationOptInController`,
+  `DailyReminderService`):** Roblox's opt-in prompt right after the tutorial ends; on leaving, the
+  daily-reward reminder is booked in a MemoryStore sorted map for when the next reward is ready,
+  and any running server sends it through Open Cloud (an API key in the game's Secrets). Needs the
+  setup in `NotificationsConfig`'s header (template id, secret, HTTP on, 100+ visits).
+- **Party:** every slot on the party bar ("+" included) opens the Party panel; an "Open slot" row
+  in it, or its "Invite your friends" button, opens Roblox's invite-friends prompt (`GameInvite`, also
+  the friend boost's Invite), or
+  toasts `PartyConfig.CANT_INVITE_TEXT`. Party luck: each extra member inside a fight multiplies its cages' rare
+  odds (`PartyConfig.LUCK_PER_MEMBER`), shown on `HUD.PartyBar.Luck` and toasted with the drop.
+- **Offers (`OffersConfig`, `StarterPackService`, `DailyDealService`, `OfferPopup`):** the starter
+  pack (one-time product, offered for 48h from the tutorial's end: a popup, then `HUD.StarterPack`
+  with a countdown) and the daily deal (one product, a pool entry per UTC day, one buy a day,
+  `HUD.DailyDeal`). Popups are `Main.Frames.StarterPack`/`DailyDeal` (the leave reward's shell:
+  `Rewards.RowTemplate`, `Timer`, `BuyButton`). The deal's day is saved before the prompt
+  (`DailyDealPendingDay`), so a late receipt pays the deal the player saw.
+- **Badges (`BadgesConfig`, `BadgesService`):** each biome's boss cleared, and a world boss defeated
+  (`WorldBossService.Defeated`).
+
 ## Intro: loading screen and logo (`src/first`, `IntroGate`)
 
 The one exception to "UI lives in StarterGui" and "tunables go in `Shared.Configs`": it has to show
@@ -1647,11 +1707,12 @@ before anything else has replicated, so everything is in ReplicatedFirst. The sc
 
 - **Config (`src/first/IntroConfig.luau`):** the studio logo is `Logo.Image`. Also the texts, tips,
   timings, sounds, the stages and `ShowInStudio`.
-- **Flow:** loading screen until every stage is done, then the logo, "Presents" and Press to Start
-  (any key, click, tap or gamepad button). Then it fades into the game.
-- **Skip** appears after `Skip.Delay` and goes straight to the logo screen. Map and assets keep
-  loading behind it, but Press to Start shows "Getting ready..." until the `Essential` stages are
-  done (game, data, controllers, UI).
+- **Flow:** loading screen until every stage is done, then it fades straight into the game
+  (2026-11-22: no logo screen and no Press to Start, `Presents.Enabled` off, since every second
+  before playing costs players). With `Presents.Enabled` on, the logo, "Presents" and Press to
+  Start come back.
+- **Skip** appears after `Skip.Delay`. Map and assets keep loading behind it, but the game waits
+  for the `Essential` stages (game, data, controllers, UI), showing "Getting ready...".
 - **Stages (`LoadTracker`):** run at once, each adding its `Weight` to the bar. One that hits its
   `Timeout` counts as done, so nothing can hold a player at the door forever.
 - **Bootstrap:** `src/client/init.client.luau` reports through the LocalPlayer attributes in
@@ -1704,6 +1765,18 @@ After the opening cutscene a new player (`TutorialCompleted` false) is walked th
 `TutorialConfig.Steps`: clear Green Fields I, open a cage, place the animal at home, buy the Katana,
 beat the Undead Scarecrow. The last step sets `TutorialCompleted` (confetti and a toast); the offer,
 new-item popup and reward auto-open gates read it, so they come in after the boss.
+`TutorialService.Completed` fires then (the starter pack's offer starts, the client asks for
+notifications).
+
+- **The first minute:** a step's `SpawnAt` moves every character the player spawns, while it's the
+  current step, to that part under `Workspace.Functional` (the first step's `TutorialSpawn`, Studio:
+  an invisible part 14 studs outside Green Fields I's entrance, facing in; `TutorialConfig.SPAWN`),
+  through `CharacterMover`, behind the loading screen. `PointAt = "Center"` points the arrow and
+  beam at the stage's middle instead of its entrance. `GuaranteedCrits` (the first step's,
+  `CritConfig.FIRST_FIGHT_CRITS`, 5) makes the player's next hits crit as the step starts
+  (`CritService.Guarantee`, the `CritGuaranteed` Player attribute; the server spends one per
+  target decided, skipping the roll and the budget; `Crit.ForLocal` counts the ones it showed but
+  the server hasn't spent yet).
 
 - **Kinds:** every step has a `Kind` (`Stage`, `Cage`, `Place`, `Buy`): a server module in
   `server/Tutorial/Kinds` (`Connect`: the event that finishes it; `IsDone`: already satisfied;
@@ -1735,8 +1808,6 @@ new-item popup and reward auto-open gates read it, so they come in after the bos
 
 ## Hooks waiting for future features
 
-- **Battle button:** would teleport the player to the furthest area open on their run
-  (`AreaUnlockService.IsUnlocked` along `AreasConfig.Order`).
 - **More waves and spawning:** count could scale per wave by members inside when the wave spawns.
 - **Still out of scope:** ammo and reloading, boss health scaling.
 - **World boss rewards:** the rescued animals and Boss Tokens (see "Results and Boss Tokens");

@@ -14,8 +14,8 @@ local NORMAL_TIME = 0.1
 local HOVER_TRANSPARENCY_OFFSET = -0.05 -- slightly more visible
 local USE_SCALE = true -- requires UIScale (auto-created)
 
---// Internal cache
-local active = {}
+--// Internal cache (weak, so buttons in rows that get rebuilt can be freed)
+local active = setmetatable({}, { __mode = "k" })
 
 --// Helpers
 local function getOrCreateScale(ui: GuiObject): UIScale?

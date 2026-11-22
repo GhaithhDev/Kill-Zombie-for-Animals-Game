@@ -1,16 +1,20 @@
 --[[
-	The intro: the loading screen, then the studio logo and "Press to Start".
+	The intro: the loading screen, then (only with IntroConfig.Presents.Enabled)
+	the studio logo and "Press to Start".
 
 	Runs from ReplicatedFirst, so it is on screen before the rest of the game has
 	replicated. The steps:
 
 	  1. Loading screen until every stage in IntroConfig.Stages is done, or until
 	     the player presses Skip.
-	  2. Logo screen. Skip jumps here at once; assets and the map keep loading
-	     behind it, but Press to Start waits for the essential stages (data,
-	     controllers, UI), so nobody walks into a HUD that doesn't work yet.
-	  3. A press fades into the game and sets the IntroFinished attribute, which
-	     IntroGate reads to hold back popups and attacks until now.
+	  2. Whatever happens, the game waits for the essential stages (data,
+	     controllers, UI), so nobody walks into a HUD that doesn't work yet. A
+	     skip shows "Getting ready..." meanwhile; assets and the map keep loading
+	     behind it.
+	  3. With Presents off (the default), it then fades straight into the game.
+	     With it on, the logo screen shows and waits for a press first.
+	  4. Handing over sets the IntroFinished attribute, which IntroGate reads to
+	     hold back popups and attacks until now.
 
 	Whatever goes wrong, finish() hands the game back: a broken intro must never
 	lock a player out.
@@ -154,10 +158,12 @@ local function run()
 		logoLoaded = true
 	end
 
+	-- Set once the loading screen is only waiting on the essential stages.
+	local holding = false
 	local ticker = RunService.Heartbeat:Connect(function()
 		tracker:Tick()
 		view:SetProgress(tracker:Overall())
-		view:SetStatus(tracker:Status())
+		view:SetStatus(if holding then IntroConfig.Text.GettingReady else tracker:Status())
 	end)
 
 	local skipped = false
@@ -185,6 +191,16 @@ local function run()
 
 	if not skipped then
 		view:SettleBar()
+	end
+
+	if not IntroConfig.Presents.Enabled then
+		holding = true
+		while not tracker:EssentialsReady() do
+			RunService.Heartbeat:Wait()
+		end
+		ticker:Disconnect()
+		view:Close(finish)
+		return
 	end
 
 	local logoDeadline = os.clock() + IntroConfig.Logo.PreloadTimeout

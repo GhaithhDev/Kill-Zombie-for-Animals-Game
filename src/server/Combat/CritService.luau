@@ -12,7 +12,8 @@
 	client, keeps the answer on the shot so every pellet on that target agrees,
 	and refuses a crit the player's budget can't pay for (CritConfig.BUDGET),
 	because a client that knows its rolls could otherwise skip shot Seqs until
-	one crits.
+	one crits. Guaranteed crits (Guarantee: a new player's first fight) come
+	first and skip the roll and the budget.
 
 	The ladder (CritConfig.LADDER) is sold one step at a time: a step counts
 	only once every step before it is owned, and the shop refuses to prompt
@@ -80,6 +81,12 @@ function CritService.Decide(player: Player, shot: any, targetKey: number): boole
 	if decided ~= nil then
 		return decided
 	end
+	local guaranteed = Crit.GuaranteedOf(player)
+	if guaranteed > 0 then
+		player:SetAttribute(ATTRIBUTES.GUARANTEED, guaranteed - 1)
+		shot.Crits[targetKey] = true
+		return true
+	end
 	local seed = player:GetAttribute(ATTRIBUTES.SEED)
 	local chance = Crit.ChanceOf(player)
 	local crit = typeof(seed) == "number" and Crit.Roll(seed, shot.Seq, targetKey, chance)
@@ -94,6 +101,14 @@ function CritService.Decide(player: Player, shot: any, targetKey: number): boole
 	end
 	shot.Crits[targetKey] = crit
 	return crit
+end
+
+-- Makes `player`'s next `count` hits crit whatever the roll (a new player's
+-- first fight). Never lowers what they have left.
+function CritService.Guarantee(player: Player, count: number)
+	if count > Crit.GuaranteedOf(player) then
+		player:SetAttribute(ATTRIBUTES.GUARANTEED, count)
+	end
 end
 
 local function setupPlayer(player: Player)

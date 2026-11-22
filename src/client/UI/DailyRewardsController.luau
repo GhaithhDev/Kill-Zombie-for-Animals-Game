@@ -17,6 +17,7 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local TimeFormat = require(ReplicatedStorage.Shared.Packages.TimeFormat)
 local PlayerProgress = require(ReplicatedStorage.Shared.Modules.PlayerProgress)
 local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
 local UIRef = require(script.Parent.UIRef)
@@ -36,6 +37,8 @@ local DailyRewardsController = {}
 local frame: Frame
 local timerLabel: TextLabel
 local notice: GuiObject? = nil
+-- The HUD tile's label: the day to claim, or the time to the next one.
+local tileLabel: TextLabel? = nil
 local playerData: Instance
 local cards: { [number]: Frame } = {}
 
@@ -53,13 +56,7 @@ local lastStatus
 local lastStatusAt = 0
 local claiming = false
 
-local function formatCountdown(totalSeconds: number): string
-	totalSeconds = math.max(0, math.floor(totalSeconds))
-	local hours = totalSeconds // 3600
-	local minutes = (totalSeconds % 3600) // 60
-	local seconds = totalSeconds % 60
-	return string.format("%02d:%02d:%02d", hours, minutes, seconds)
-end
+local formatCountdown = TimeFormat.FormatClockLong
 
 local function secondsUntilClaim(): number
 	if not lastStatus or lastStatus.CanClaim then
@@ -68,7 +65,18 @@ local function secondsUntilClaim(): number
 	return lastStatus.SecondsUntilClaim - (os.clock() - lastStatusAt)
 end
 
+local function updateTile()
+	if not tileLabel or not lastStatus then
+		return
+	end
+	local text = DailyRewardsConfig.TILE_TEXT
+	tileLabel.Text = if lastStatus.CanClaim
+		then (text.READY:gsub("{day}", tostring(lastStatus.Day)))
+		else (text.WAITING:gsub("{time}", formatCountdown(secondsUntilClaim())))
+end
+
 local function updateTimer()
+	updateTile()
 	if not lastStatus or lastStatus.CanClaim then
 		timerLabel.Visible = false
 		return
@@ -131,6 +139,8 @@ local function refreshStatus()
 			rolledRewards[entry.Day] = {
 				Type = "Pet",
 				Name = entry.Name,
+				Size = reward.Size,
+				Tease = reward.Tease,
 			}
 		end
 	end
@@ -276,6 +286,18 @@ function DailyRewardsController.GetClaimButton(): GuiButton?
 	return if button and button:IsA("GuiButton") then button else nil
 end
 
+-- The next day the player can claim once the current wait is over, its
+-- reward as the card shows it, and the seconds until then. Nil while a day is
+-- claimable now, or before the server's status arrives.
+function DailyRewardsController.GetUpcoming(): (number?, DailyRewardsConfig.DailyReward?, number)
+	if not lastStatus or lastStatus.CanClaim or not rollsReady then
+		return nil, nil, 0
+	end
+	local day = lastStatus.ClaimedCount % DailyRewardsConfig.DayCount + 1
+	local reward = rolledRewards[day] or DailyRewardsConfig.Rewards[day]
+	return day, reward, secondsUntilClaim()
+end
+
 function DailyRewardsController.Start(Controllers)
 	frame = UIRef.Await({ "Main", "Frames", "DailyRewards" })
 	-- The raised header keeps Timer and X inside its Main; the flat one held them
@@ -293,6 +315,7 @@ function DailyRewardsController.Start(Controllers)
 
 	local hudIcon = UIRef.Await({ "HUD", "DailyRewards" })
 	notice = hudIcon:FindFirstChild("Notice") :: GuiObject?
+	tileLabel = hudIcon:FindFirstChild("text") :: TextLabel?
 	Controllers.PopupController.Register(frame, closeButton, hudIcon:WaitForChild("Button") :: GuiButton, true)
 
 	local confettiController = Controllers and Controllers.ConfettiController
