@@ -10,7 +10,8 @@
 
 	The beam's far end is one Attachment in Terrain moved to the target, so no
 	target model is ever changed. A point in the world (an area's entrance) is
-	pointed at through that same attachment. The beam's near end is the root's
+	pointed at through that same attachment, with no box round it (there's
+	nothing there to outline). The beam's near end is the root's
 	RootAttachment, so after a respawn the next Point rebinds it. The target is
 	the beam's Attachment0 and the root its Attachment1: a Beam lays its
 	texture's top toward Attachment0, so the chevrons point at the target.
@@ -124,7 +125,9 @@ function TutorialPointer.Point(target: Kind.Target?, label: string?, showBox: bo
 		pointed, pointedLabel, pointedShowBox = arrowTarget, label, showBox
 		ObjectiveIndicatorController.Point(arrowTarget :: any, {
 			Label = label,
-			ShowBox = if showBox == nil then true else showBox,
+			-- A point in the world (a stage's entrance or middle) has nothing
+			-- in it to outline, so only real things get the box by default.
+			ShowBox = if showBox == nil then typeof(target) ~= "Vector3" else showBox,
 			Focus = POINTER.FOCUS,
 			Color = POINTER.COLOR,
 		})

@@ -10,7 +10,7 @@
 	Scope matches the Money2x gamepass exactly - passive pet income only, not
 	selling (see AnimalsService.GetAnimalMoneyPerSecond, where both are applied).
 
-	The replicated MoneyBoostRemainingSeconds drives the ActiveBoosts HUD widget
+	The replicated MoneyBoostRemainingSeconds drives its icon in HUD.ActiveEvents (ActiveBoostsController, ActiveIconsBar)
 	client-side; ActiveBoostsConfig is the only place that had to learn about it.
 ]]
 

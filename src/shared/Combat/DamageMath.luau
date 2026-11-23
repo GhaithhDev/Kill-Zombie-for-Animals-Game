@@ -29,6 +29,15 @@ function DamageMath.Scaled(weaponConfig, step: number, scale: number): number
 	return math.max(1, math.floor(DamageMath.Compute(weaponConfig, step) * scale + 0.5))
 end
 
+-- A hit's `damage` (from Compute or Scaled) times the attacker's x2 Power
+-- boost (Combat/PowerBoost), still whole. Applied before Critical.
+function DamageMath.Boosted(damage: number, multiplier: number): number
+	if multiplier == 1 then
+		return damage
+	end
+	return math.max(1, math.floor(damage * multiplier + 0.5))
+end
+
 -- A hit's `damage` (from Compute or Scaled) when it crits (Combat/Crit
 -- decides whether it does), still whole.
 function DamageMath.Critical(damage: number): number

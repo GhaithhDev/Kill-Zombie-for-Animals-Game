@@ -13,6 +13,8 @@
 	     bar, the dazed sit and the stars (CombatConfig.DEV_STUN). Pressed
 	     while stunned, it adds another stun's length. Local only, and only
 	     in Studio.
+	  V  replays the new-weapon reveal of the weapon in hand
+	     (WeaponShopConfig.REVEAL.DEV_KEY). Local only, and only in Studio.
 ]]
 
 --//Services
@@ -31,6 +33,9 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 --//Modules
 local LocalKnockback = require(ReplicatedStorage.Shared.Combat.Hazards.LocalKnockback)
 local Stun = require(ReplicatedStorage.Shared.Combat.Stun)
+
+local WeaponShopConfig = require(ReplicatedStorage.Shared.Configs.WeaponShopConfig)
+local WeaponRevealController = require(script.Parent.WeaponRevealController)
 
 local DEV_STUN = CombatConfig.DEV_STUN
 
@@ -67,6 +72,13 @@ function CombatDevController.Start()
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if not gameProcessed and input.KeyCode == DEV_STUN.KEY and RunService:IsStudio() then
 			throwSelf()
+			return
+		end
+		if not gameProcessed and input.KeyCode == WeaponShopConfig.REVEAL.DEV_KEY and RunService:IsStudio() then
+			local weaponId = Players.LocalPlayer:GetAttribute("EquippedWeapon")
+			if weaponId then
+				task.spawn(WeaponRevealController.Play, weaponId)
+			end
 			return
 		end
 		local remoteName = not gameProcessed and KEYS[input.KeyCode]

@@ -60,10 +60,11 @@ EncounterConfig.RANGE_TOLERANCE = 6
 
 -- Seconds from walking in to the first wave, between waves, and from a wave's
 -- last enemy dying to its boss appearing.
-EncounterConfig.START_DELAY = 1
+-- 0: the first wave (or a lone boss) spawns the moment a player walks in.
+EncounterConfig.START_DELAY = 0
 
--- Every living party member standing in the area is healed to full health as
--- a fight starts there by walking in, so a fight never begins half dead from
+-- Every living party member (wherever they stand) is healed to full health as
+-- a fight starts by someone walking in, so a fight never begins half dead from
 -- the last one. (A fight restarted by a party change doesn't heal.)
 EncounterConfig.FULL_HEAL_ON_START = true
 EncounterConfig.WAVE_DELAY = 2.5

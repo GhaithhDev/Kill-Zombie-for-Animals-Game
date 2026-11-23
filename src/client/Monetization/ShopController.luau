@@ -25,7 +25,10 @@ local ShopController = {}
 
 -- ShopButtons/ListLayout entry -> the ScrollingFrame section it jumps to.
 local SECTION_BUTTONS = {
-	{ ButtonName = "GamePasses", SectionName = "GamepassesFrame" },
+	{ ButtonName = "DailyDeal", SectionName = "DailyDealFrame" },
+	{ ButtonName = "Passes", SectionName = "PassesFrame" },
+	-- The two Server Boost tiles sit together; this lands on the first.
+	{ ButtonName = "Boosts", SectionName = "ServerBoost" },
 	{ ButtonName = "Money", SectionName = "PurchaseMoneyFrame" },
 }
 
@@ -127,12 +130,15 @@ end
 -- button (RobuxText and OwnedText), so they're resolved by name -
 -- FindFirstChildOfClass would pick either one. Searched recursively, since the
 -- raised buttons keep them inside Main.
+-- The tiles live in the Passes section (PassesFrame.Background), found by
+-- name anywhere in the Shop so a tile can move between sections.
 local function wireGamepasses(scrollingFrame: Frame)
-	local background = scrollingFrame:WaitForChild("GamepassesFrame"):WaitForChild("Background")
-
 	local tiles = {}
 	for _, boost in BoostPassesConfig do
-		local tileFrame = background:FindFirstChild(boost.FrameName)
+		local tileFrame = scrollingFrame:FindFirstChild(boost.FrameName, true)
+		if not tileFrame then
+			warn(`ShopController: no "{boost.FrameName}" tile in the Shop`)
+		end
 		local buttonFrame = tileFrame and tileFrame:FindFirstChild("Frame")
 		local button = buttonFrame and buttonFrame:FindFirstChildOfClass("TextButton")
 		if not button then
@@ -193,15 +199,28 @@ end
 -- Category nav: scrolls the ScrollingFrame so the pressed button's section sits
 -- flush at the top. Opening/closing the Shop itself stays with PopupController
 -- (driven by the frame's ToggleButton/CloseButton ObjectValues).
--- The Server Boost tile (ScrollingFrame.ServerBoost.Background{left,
--- NextTierLabel, Buy}): the multiplier running now, the next tier and its
--- price. Buying asks ServerBoostService, which picks the tier.
-local function wireServerBoost(scrollingFrame: Frame)
-	local tile = scrollingFrame:FindFirstChild("ServerBoost")
+-- A Server Boost tile (ScrollingFrame.<kind.Tile>.Background{left,
+-- NextTierLabel, Buy}), one per ServerBoostConfig.Kinds entry: the
+-- multiplier running now, the next tier and its price. Buying asks
+-- ServerBoostService, which picks the tier. A kind whose products are all 0
+-- hides its tile in a live game (in Studio they're free).
+local function wireServerBoost(scrollingFrame: Frame, kindName: string)
+	local kind = ServerBoostConfig.Kinds[kindName]
+	local tile = scrollingFrame:FindFirstChild(kind.Tile) :: GuiObject?
 	if not tile then
-		warn("ShopController: no ServerBoost tile in the Shop")
+		warn(`ShopController: no {kind.Tile} tile in the Shop`)
 		return
 	end
+	local products = MonetizationConfig.DevProducts[kind.Products] or {}
+	local anyProduct = false
+	for _, productId in products do
+		anyProduct = anyProduct or productId > 0
+	end
+	if not anyProduct and not RunService:IsStudio() then
+		tile.Visible = false
+		return
+	end
+
 	local background = tile:WaitForChild("Background")
 	local nextTierLabel = background:WaitForChild("NextTierLabel") :: TextLabel
 	local currentTierLabel = background:WaitForChild("left") :: TextLabel
@@ -212,8 +231,8 @@ local function wireServerBoost(scrollingFrame: Frame)
 	local lastPricedProductId: number? = nil
 
 	local function updateUI()
-		local currentMultiplier = Workspace:GetAttribute(ServerBoostConfig.MULTIPLIER_ATTRIBUTE) or 1
-		local nextMultiplier = Workspace:GetAttribute(ServerBoostConfig.NEXT_TIER_ATTRIBUTE)
+		local currentMultiplier = Workspace:GetAttribute(kind.MultiplierAttribute) or 1
+		local nextMultiplier = Workspace:GetAttribute(kind.NextTierAttribute)
 
 		currentTierLabel.Text = `{currentMultiplier}x`
 
@@ -221,8 +240,7 @@ local function wireServerBoost(scrollingFrame: Frame)
 			nextTierLabel.Text = `{nextMultiplier}x`
 
 			local nextLevel = nextMultiplier / ServerBoostConfig.MULTIPLIER_PER_LEVEL
-			local serverBoostProducts = MonetizationConfig.DevProducts.ServerBoost
-			local productId = serverBoostProducts and serverBoostProducts[nextLevel]
+			local productId = products[nextLevel]
 			if priceLabel and productId and productId ~= 0 and productId ~= lastPricedProductId then
 				lastPricedProductId = productId
 				tryShowLivePrice(priceLabel, productId)
@@ -236,12 +254,12 @@ local function wireServerBoost(scrollingFrame: Frame)
 	end
 
 	updateUI()
-	Workspace:GetAttributeChangedSignal(ServerBoostConfig.MULTIPLIER_ATTRIBUTE):Connect(updateUI)
-	Workspace:GetAttributeChangedSignal(ServerBoostConfig.NEXT_TIER_ATTRIBUTE):Connect(updateUI)
+	Workspace:GetAttributeChangedSignal(kind.MultiplierAttribute):Connect(updateUI)
+	Workspace:GetAttributeChangedSignal(kind.NextTierAttribute):Connect(updateUI)
 
 	if buyButton then
 		buyButton.Activated:Connect(function()
-			Net:RemoteEvent(RemoteConfig.Shop.RequestServerBoost.Name):FireServer()
+			Net:RemoteEvent(RemoteConfig.Shop.RequestServerBoost.Name):FireServer(kindName)
 		end)
 	end
 end
@@ -308,7 +326,9 @@ function ShopController.Start()
 	)
 
 	wireGamepasses(scrollingFrame)
-	wireServerBoost(scrollingFrame)
+	for kindName in ServerBoostConfig.Kinds do
+		wireServerBoost(scrollingFrame, kindName)
+	end
 
 	wireShopButtons(shopFrame, scrollingFrame)
 end

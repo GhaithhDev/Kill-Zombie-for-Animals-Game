@@ -146,6 +146,20 @@ AnimalsConfig.DEFAULT_SIZE = "Normal"
 -- How many of an area's rarest animals a reward's RareOdds boosts.
 AnimalsConfig.RARE_ODDS_COUNT = 2
 
+-- Every rarity, commonest first, for "this rarity or rarer" checks.
+AnimalsConfig.RARITY_ORDER = { "Common", "UnCommon", "Rare", "Epic", "Legendary", "Mythic", "Cosmic", "Secret", "Eternal" }
+
+-- A rarity's place in RARITY_ORDER (1 = Common), or 0 for an unknown one.
+function AnimalsConfig.RarityRank(rarity: string): number
+	return table.find(AnimalsConfig.RARITY_ORDER, rarity) or 0
+end
+
+for name, pet in AnimalsConfig.Pets do
+	if AnimalsConfig.RarityRank(pet.Rarity) == 0 then
+		warn(`AnimalsConfig: {name}'s rarity "{pet.Rarity}" isn't in RARITY_ORDER`)
+	end
+end
+
 function AnimalsConfig.GetRarity(animalName: string): string?
 	local pet = AnimalsConfig.Pets[animalName]
 	return pet and pet.Rarity

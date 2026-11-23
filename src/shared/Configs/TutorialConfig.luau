@@ -39,6 +39,19 @@ export type Step = {
 	-- "Entrance" (default, the middle of the stage box's front side) or
 	-- "Center" (the middle of the box, for a player who starts right outside it).
 	PointAt: ("Entrance" | "Center")?,
+	-- Stage: which stage the arrow leads to. "Next" (default): the first stage
+	-- of the step's biome, up to its Stage, not cleared on this run, and only
+	-- while not fighting. "Goal": the step's Stage itself, from anywhere,
+	-- fighting on the way included (the boss step points at Green Fields III).
+	LeadTo: ("Next" | "Goal")?,
+	-- Stage: while the player is home in the hub (the AtHome Player attribute),
+	-- this button (a path under PlayerGui) is spotlit instead of the arrow,
+	-- with HomeHints under the banner.
+	HomeButton: { string }?,
+	HomeHints: Hints?,
+	-- Any step: HUD pieces (paths under PlayerGui) it shows although
+	-- TutorialConfig.HUD.HIDE hides them for the rest of the tutorial.
+	ShowHUD: { { string } }?,
 	-- Any step: while this is the player's current step, every character they
 	-- spawn is moved to this part under Workspace.Functional (Studio: an
 	-- invisible anchored part, its front face pointing the way to face). The
@@ -124,7 +137,12 @@ TutorialConfig.Steps = {
 		Stage = "GreenFields_3",
 		Text = "Beat the Undead Scarecrow at the end of Green Fields!",
 		Hints = { Any = "Clear every stage to reach it" },
-		Label = "Fight here",
+		Label = "Boss here",
+		PointAt = "Center",
+		LeadTo = "Goal",
+		HomeButton = { "HUD", "BattleBar", "Battle" },
+		HomeHints = { Any = "Press Battle to head out!" },
+		ShowHUD = { { "HUD", "BattleBar", "Battle" } },
 		InAreaHints = { Any = "Dodge its attacks: get out of the red!" },
 	},
 } :: { Step }
@@ -146,7 +164,8 @@ TutorialConfig.BANNER = {
 	FADE_TIME = 0.25,
 	-- The step badge's counter ({index} of {count} steps).
 	STEP_TEXT = "STEP {index}/{count}",
-	-- The icon beside the title, by the step's Kind.
+	-- The icon beside the title, by the step's Kind (a kind may pick its own:
+	-- Buy shows the weapon's shop artwork).
 	KIND_ICONS = {
 		Stage = "rbxassetid://139602566020433",
 		Cage = "rbxassetid://97165827243638",
@@ -158,13 +177,56 @@ TutorialConfig.BANNER = {
 	TITLE_WITH_HINT = { Position = UDim2.fromScale(0.16, 0.35), Size = UDim2.fromScale(0.8, 0.32) },
 	TITLE_ALONE = { Position = UDim2.fromScale(0.16, 0.4), Size = UDim2.fromScale(0.8, 0.4) },
 	-- It steps aside (the arrow stays) while any popup in Main.Frames is open,
-	-- and while any of these shows (paths under PlayerGui; for a folder, any
+	-- and, outside a fight (in one it sits on the right, clear of them), while
+	-- any of these shows (paths under PlayerGui; for a folder, any
 	-- visible child): the walk-in area banners, the recommended weapon and the
 	-- clear banner, which sit where it does.
+	-- While the player fights, the banner slides to the right side of the
+	-- screen and shrinks out of the fight's way, and slides back as the
+	-- fight ends. AnchorPoint and Position are the banner's (scale of the
+	-- screen; AnchorPoint 1 puts its right edge on Position), Scale its
+	-- UIScale. The usual place is the one authored in Studio.
+	FIGHT_LAYOUT = {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(0.985, 0.3),
+		Scale = 0.62,
+	},
+	-- Seconds the banner takes to move between the two places.
+	MOVE_TIME = 0.4,
 	YIELD_TO = {
-		{ "Main", "Notifications", "AreasIndicator" },
-		{ "Main", "RecommendedWeapon" },
 		{ "Main", "ClearedBanner" },
+	},
+}
+
+-- The HUD during the tutorial: everything listed here is hidden (HUDGate,
+-- hold "Tutorial") until the last step is done, so a new player only sees the
+-- cash, the weapon shop icon, the special attack button and the fight's own
+-- bar. A step's ShowHUD brings pieces back for that step. Paths are under
+-- PlayerGui; list the piece itself, not a parent whose visibility some other
+-- script sets (HUD.BattleBar shows only at home, so its buttons are listed).
+TutorialConfig.HUD = {
+	HIDE = {
+		{ "HUD", "ActiveEvents" },
+		{ "HUD", "AutoShoot" },
+		{ "HUD", "BattleBar", "Battle" },
+		{ "HUD", "BattleBar", "BattleBiomes" },
+		{ "HUD", "DailyRewards" },
+		{ "HUD", "FriendBoost" },
+		{ "HUD", "LeftIcons", "Index" },
+		{ "HUD", "LeftIcons", "Pets" },
+		{ "HUD", "LeftIcons", "Playtime" },
+		{ "HUD", "LeftIcons", "Spin" },
+		{ "HUD", "LeftIcons", "Store" },
+		{ "HUD", "PartyBar" },
+		{ "HUD", "PlusCritical" },
+		{ "HUD", "RideButton" },
+		{ "HUD", "Settings" },
+		{ "HUD", "StarterPack" },
+		{ "HUD", "Stats", "BossTokens" },
+		{ "HUD", "TopCenter", "Invite" },
+		{ "HUD", "TopCenter", "OfflineMoney" },
+		{ "HUD", "TopCenter", "WorldBossTimer" },
+		{ "HideGui", "HideGUI" },
 	},
 }
 
@@ -219,6 +281,7 @@ for index, step in TutorialConfig.Steps do
 	assert(step.Kind ~= "Stage" or type(step.Stage) == "string", `TutorialConfig: Stage step {step.Id} needs Stage`)
 	assert(step.Kind ~= "Buy" or type(step.Weapon) == "string", `TutorialConfig: Buy step {step.Id} needs Weapon`)
 	assert(step.PointAt == nil or step.PointAt == "Entrance" or step.PointAt == "Center", `TutorialConfig: step {step.Id} has unknown PointAt`)
+	assert(step.LeadTo == nil or step.LeadTo == "Next" or step.LeadTo == "Goal", `TutorialConfig: step {step.Id} has unknown LeadTo`)
 	seen[step.Id] = true
 end
 

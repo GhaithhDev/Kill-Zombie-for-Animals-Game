@@ -4,7 +4,7 @@
 	The Boss Shop (Main.Frames.BossShop; it opens from the hub stand
 	Workspace.Functional.OpenFrames.BossShop through PopupController). Builds
 	a section per BossShopConfig section, a card per item: its name, the
-	animal spinning (ViewportPreview) or the item's picture, its info line,
+	animal's picture (AnimalsConfig Image) or the item's, its info line,
 	and a raised Buy button with its price in Boss Tokens, green while the
 	player can afford it (RaisedButton). Featured items are outlined in gold.
 	The header shows the player's tokens. Buying asks the server
@@ -23,21 +23,19 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 --//Configs
+local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
 local BossShopConfig = require(ReplicatedStorage.Shared.Configs.BossShopConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
-local ViewportPreview = require(ReplicatedStorage.Shared.Packages.ViewportPreview)
 
 --//Controllers
 local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
 local RaisedButton = require(script.Parent.RaisedButton)
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
 local UIRef = require(script.Parent.UIRef)
-
-local AnimalModels = ReplicatedStorage.Shared.Assets.Animals
 
 local BossShopController = {}
 
@@ -64,27 +62,21 @@ local function buy(item: BossShopConfig.Item)
 	SoundController.PlayLocalSound(if called and ok then BossShopConfig.BUY_SOUND else BossShopConfig.DENIED_SOUND)
 end
 
--- The card's picture: the animal (a set one) spinning, else the item's image.
+-- The card's picture: a set animal's Image from AnimalsConfig, else the
+-- item's own image. The template's Preview viewport is never used.
 local function showPicture(content: Instance, item: BossShopConfig.Item)
 	local preview = content:FindFirstChild("Preview") :: ViewportFrame?
 	local icon = content:FindFirstChild("Icon") :: ImageLabel?
-	local reward = item.Reward
-	local model = reward.Type == "Pet" and AnimalModels:FindFirstChild(reward.Name) :: Model?
-	if model and preview then
-		preview.Visible = true
-		if icon then
-			icon.Visible = false
-		end
-		ViewportPreview.Show(preview, model)
-		return
-	end
 	if preview then
 		preview.Visible = false
 	end
-	if icon then
-		icon.Visible = true
-		icon.Image = item.Image or BossShopConfig.CURRENCY_ICON
+	if not icon then
+		return
 	end
+	local reward = item.Reward
+	local pet = reward.Type == "Pet" and AnimalsConfig.Pets[reward.Name]
+	icon.Visible = true
+	icon.Image = (pet and pet.Image) or item.Image or BossShopConfig.CURRENCY_ICON
 end
 
 local function buildCard(template: Frame, parent: Instance, item: BossShopConfig.Item, order: number)

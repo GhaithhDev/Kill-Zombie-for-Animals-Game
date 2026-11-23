@@ -25,6 +25,6 @@ DataConfig.BOOT_WAIT_TIMEOUT = 10
 -- profile (ProfileStore's Mock) that starts from the template and is never
 -- saved, so the saved Studio profile is untouched. For testing the first run
 -- (the cutscene and the tutorial). Live servers ignore it.
-DataConfig.FRESH_PROFILE_IN_STUDIO = true
+DataConfig.FRESH_PROFILE_IN_STUDIO = false
 
 return DataConfig

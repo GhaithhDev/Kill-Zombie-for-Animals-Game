@@ -114,6 +114,12 @@ function TutorialWorld.NextStage(goal: string): string
 	return goal
 end
 
+-- Whether the player is home in the hub's safe zone (the AtHome attribute
+-- AreaRunService keeps).
+function TutorialWorld.IsHome(): boolean
+	return localPlayer:GetAttribute(AreasConfig.RUN.HOME_ATTRIBUTE) == true
+end
+
 -- The stage the player is fighting in (the CombatArea attribute), if any.
 function TutorialWorld.FightingIn(): string?
 	local area = localPlayer:GetAttribute("CombatArea")

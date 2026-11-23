@@ -9,6 +9,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local RewardImages = require(ReplicatedStorage.Shared.Configs.RewardImages)
 local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
 local NumberFormat = require(ReplicatedStorage.Shared.Packages.NumberFormat)
 local PlayerProgress = require(ReplicatedStorage.Shared.Modules.PlayerProgress)
@@ -28,13 +29,14 @@ local PlayerProgress = require(ReplicatedStorage.Shared.Modules.PlayerProgress)
 -- resolved client-side every time PlayerProgress moves.
 -- MoneyBoost is the odd one out: it pays no stat at all, it starts a timed
 -- multiplier on passive pet income (MoneyBoostService). Resolve leaves it alone
--- since its worth is a duration, not an amount.
+-- since its worth is a duration, not an amount. PowerBoost is the same, on
+-- damage (PowerBoostService, Combat/PowerBoost).
 export type DailyReward = {
-	Type: "Cash" | "Pet" | "CashMinutes" | "AreaPet" | "MoneyBoost",
+	Type: "Cash" | "Pet" | "CashMinutes" | "AreaPet" | "MoneyBoost" | "PowerBoost",
 	Amount: number?, -- Cash; the minimum for CashMinutes
 	Minutes: number?, -- CashMinutes
-	DurationMinutes: number?, -- MoneyBoost; how long the multiplier runs
-	Multiplier: number?, -- MoneyBoost; label only - MoneyBoostService owns the real factor
+	DurationMinutes: number?, -- MoneyBoost/PowerBoost; how long the multiplier runs
+	Multiplier: number?, -- MoneyBoost/PowerBoost; label only - their services own the real factor
 	RareOdds: number?, -- AreaPet; nil = normal odds
 	Area: string?, -- AreaPet, filled in by Resolve
 	Name: string?, -- Pet: key of AnimalsConfig.Pets
@@ -62,7 +64,7 @@ DailyRewardsConfig.Rewards = {
 	[2] = { Type = "AreaPet", RareOdds = 2, Size = "Huge", Tease = true },
 	[3] = { Type = "AreaPet", RareOdds = 2 },
 	[4] = { Type = "CashMinutes", Minutes = 10, Amount = 10_000, Image = "rbxassetid://79110240248425" },
-	[5] = { Type = "MoneyBoost", DurationMinutes = 20, Multiplier = 2, Image = "rbxassetid://72395019481669" },
+	[5] = { Type = "MoneyBoost", DurationMinutes = 20, Multiplier = 2, Image = RewardImages.MONEY_BOOST },
 	[6] = { Type = "AreaPet", RareOdds = 3 },
 	[7] = { Type = "AreaPet", RareOdds = 10 },
 } :: { DailyReward }
@@ -138,6 +140,8 @@ function DailyRewardsConfig.GetDisplay(reward: DailyReward): (string, string)
 		return reward.Image or "", `{reward.Minutes} min of Cash`
 	elseif reward.Type == "MoneyBoost" then
 		return reward.Image or "", `x{reward.Multiplier or 2} Money for {reward.DurationMinutes or 0} min`
+	elseif reward.Type == "PowerBoost" then
+		return reward.Image or "", `x{reward.Multiplier or 2} Power for {reward.DurationMinutes or 0} min`
 	elseif reward.Type == "Pet" then
 		local pet = reward.Name and AnimalsConfig.Pets[reward.Name]
 		local label = if reward.Name then AnimalsConfig.GetDisplayName(reward.Name, reward.Size) else "Pet"

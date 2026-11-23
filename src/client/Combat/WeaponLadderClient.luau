@@ -59,9 +59,10 @@ function WeaponLadderClient.GetCash(): number
 end
 
 -- Buys the weapon (any one not owned; the server checks the Cash); on
--- success its reveal plays.
+-- success its reveal plays, in the middle of the hub when `revealAtHub` (a
+-- pad's purchase, WeaponShopConfig.REVEAL.HUB_SPOT).
 -- Returns whether it was bought.
-function WeaponLadderClient.Buy(weaponId: string): boolean
+function WeaponLadderClient.Buy(weaponId: string, revealAtHub: boolean?): boolean
 	if buying then
 		return false
 	end
@@ -76,7 +77,7 @@ function WeaponLadderClient.Buy(weaponId: string): boolean
 	if ok then
 		owned[weaponId] = true
 		WeaponLadderClient.Changed:Fire()
-		task.spawn(WeaponRevealController.Play, weaponId)
+		task.spawn(WeaponRevealController.Play, weaponId, revealAtHub)
 	end
 	return ok == true
 end

@@ -14,6 +14,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local RewardImages = require(ReplicatedStorage.Shared.Configs.RewardImages)
 local DailyRewardsConfig = require(ReplicatedStorage.Shared.Configs.DailyRewardsConfig)
 
 local LeaveRewardConfig = {}
@@ -25,7 +26,7 @@ local LeaveRewardConfig = {}
 -- anything if they stay and let it run.
 LeaveRewardConfig.Rewards = {
 	{ Type = "CashMinutes", Minutes = 10, Amount = 10_000, Image = "rbxassetid://79110240248425" },
-	{ Type = "MoneyBoost", DurationMinutes = 5, Multiplier = 2, Image = "rbxassetid://72395019481669" },
+	{ Type = "MoneyBoost", DurationMinutes = 5, Multiplier = 2, Image = RewardImages.MONEY_BOOST },
 } :: { DailyRewardsConfig.DailyReward }
 
 -- Gates, checked server-side in LeaveRewardService. Both double as the test

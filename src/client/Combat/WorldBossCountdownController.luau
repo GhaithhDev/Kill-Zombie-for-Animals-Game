@@ -45,6 +45,7 @@ local TimeFormat = require(ReplicatedStorage.Shared.Packages.TimeFormat)
 local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
 
 --//Controllers
+local HUDGate = require(script.Parent.Parent.UI.HUDGate)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local localPlayer = Players.LocalPlayer
@@ -116,14 +117,14 @@ function WorldBossCountdownController.Start()
 		local visible = localPlayer:GetAttribute("InWorldBoss") ~= true
 			and not encounter.Visible
 			and WorldBossConfig.COUNTDOWN_TEXT[phase] ~= nil
-		if visible and not row.Visible then
+		if visible and not HUDGate.IsVisible(row) then
 			GuiScaleUtils.Pop(row, JUICE.INVITE_POP_FROM, JUICE.INVITE_POP_TIME)
 		end
-		row.Visible = visible
+		HUDGate.SetVisible(row, visible)
 		-- Skipping only makes sense while it counts down. The text hugs the
 		-- button while it's there and sits centred without it.
 		skip.Visible = phase == "Idle" and canSkip()
-		if skip.Visible and row.Visible then
+		if skip.Visible and HUDGate.IsVisible(row) then
 			fillPrice()
 		end
 		countdown.TextXAlignment = if skip.Visible then Enum.TextXAlignment.Right else Enum.TextXAlignment.Center

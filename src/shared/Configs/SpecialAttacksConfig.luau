@@ -46,11 +46,13 @@ SpecialAttacksConfig.GAMEPAD_KEY = Enum.KeyCode.ButtonY
 
 -- The HUD button's text: ready on a keyboard ({key} is "E"), ready on a
 -- gamepad ("Y"), ready on touch, and counting down ({seconds}, whole).
+-- {name} is the special's own name (Whirlwind...); the button says what it
+-- is instead, so a new player knows it's their special attack.
 SpecialAttacksConfig.LABEL = {
-	KEYBOARD = "[{key}] {name}",
-	GAMEPAD = "[Y] {name}",
-	TOUCH = "{name}",
-	COOLDOWN = "{name}  {seconds}s",
+	KEYBOARD = "[{key}] Special Attack",
+	GAMEPAD = "[Y] Special Attack",
+	TOUCH = "Special Attack",
+	COOLDOWN = "Special Attack  {seconds}s",
 }
 
 -- Seconds a special's player animation (its Animation, an AnimationsConfig

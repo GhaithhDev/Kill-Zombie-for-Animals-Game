@@ -9,6 +9,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local RewardImages = require(ReplicatedStorage.Shared.Configs.RewardImages)
 local DailyRewardsConfig = require(ReplicatedStorage.Shared.Configs.DailyRewardsConfig)
 
 export type PlaytimeReward = DailyRewardsConfig.DailyReward
@@ -22,10 +23,10 @@ local PlaytimeRewardsConfig = {}
 -- willing to sit in a fresh server.
 PlaytimeRewardsConfig.Tiers = {
 	{ Minutes = 5, Reward = { Type = "CashMinutes", Minutes = 2, Amount = 5_000, Image = "rbxassetid://108701568917800" } },
-	{ Minutes = 10, Reward = { Type = "MoneyBoost", DurationMinutes = 5, Multiplier = 2, Image = "rbxassetid://72395019481669" } },
+	{ Minutes = 10, Reward = { Type = "MoneyBoost", DurationMinutes = 5, Multiplier = 2, Image = RewardImages.MONEY_BOOST } },
 	{ Minutes = 15, Reward = { Type = "AreaPet" } },
 	{ Minutes = 20, Reward = { Type = "CashMinutes", Minutes = 5, Amount = 10_000, Image = "rbxassetid://79110240248425" } },
-	{ Minutes = 30, Reward = { Type = "MoneyBoost", DurationMinutes = 10, Multiplier = 2, Image = "rbxassetid://72395019481669" } },
+	{ Minutes = 30, Reward = { Type = "MoneyBoost", DurationMinutes = 10, Multiplier = 2, Image = RewardImages.MONEY_BOOST } },
 	{ Minutes = 45, Reward = { Type = "AreaPet", RareOdds = 3 } },
 	{ Minutes = 60, Reward = { Type = "CashMinutes", Minutes = 10, Amount = 25_000, Image = "rbxassetid://81206330782536" } },
 	{ Minutes = 90, Reward = { Type = "AreaPet", RareOdds = 5 } },

@@ -125,6 +125,13 @@ local function ensureBlur()
 		return
 	end
 	blur = Lighting:WaitForChild("PopupBlur")
+	-- A BlurEffect at Size 0 still costs a full-screen pass every frame, so it's
+	-- only enabled while a panel's blur is actually showing.
+	local function syncEnabled()
+		blur.Enabled = blur.Size > 0
+	end
+	blur:GetPropertyChangedSignal("Size"):Connect(syncEnabled)
+	syncEnabled()
 end
 
 local function cancelTweens(frame: Frame)

@@ -5,8 +5,8 @@
 	(WeaponController asks IsOn every frame). On a touch screen or a gamepad
 	it's always on: aiming by hand there is awkward, so those players can't
 	turn it off (the HUD button hides for them). On a keyboard and mouse it's
-	the saved AutoShoot setting (SettingsClient), off until the player turns it
-	on with the HUD button or its key. Which device that is comes from the
+	the saved AutoShoot setting (SettingsClient), on until the player turns it
+	off with the HUD button or its key. Which device that is comes from the
 	input they used last (InputDevice), and it follows as that changes.
 	Changed fires (on) whenever it flips. CanToggle says whether the player
 	may flip it now, for the button.
@@ -38,7 +38,7 @@ function AutoShoot.CanToggle(): boolean
 end
 
 local function refresh()
-	local on = not AutoShoot.CanToggle() or SettingsClient.Get(SETTING) == true
+	local on = not AutoShoot.CanToggle() or SettingsClient.Get(SETTING) ~= false
 	if on ~= current then
 		current = on
 		AutoShoot.Changed:Fire(on)

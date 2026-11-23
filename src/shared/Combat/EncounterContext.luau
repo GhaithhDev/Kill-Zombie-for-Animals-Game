@@ -70,6 +70,7 @@ local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
 local AttackConfig = require(script.Parent.AttackConfig)
 local Crit = require(script.Parent.Crit)
 local DamageMath = require(script.Parent.DamageMath)
+local PowerBoost = require(script.Parent.PowerBoost)
 local EncounterSnapshot = require(script.Parent.EncounterSnapshot)
 local EnemyAnimations = require(script.Parent.EnemyAnimations)
 local EnemyAttacks = require(script.Parent.EnemyAttacks)
@@ -1296,6 +1297,7 @@ function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
 		return {}
 	end
 	local fullDamage = DamageMath.Compute(weaponConfig, intent.ChainStep)
+	local power = PowerBoost.MultiplierOf(Players.LocalPlayer)
 
 	-- One hit per enemy, however many of the contacts struck it.
 	local hits = {}
@@ -1308,6 +1310,7 @@ function EncounterContext:ApplyHits(intent, contacts: { any }): { any }
 		end
 		-- A blast's contact (FireModes/Explosive) carries its falloff.
 		local damage = if contact.Scale then DamageMath.Scaled(weaponConfig, intent.ChainStep, contact.Scale) else fullDamage
+		damage = DamageMath.Boosted(damage, power)
 		-- Rolled as the server will (CritService), so it shows at once.
 		local crit = Crit.ForLocal(intent.Seq, enemy.Id)
 		if crit then

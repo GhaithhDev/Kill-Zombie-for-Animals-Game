@@ -26,6 +26,8 @@
 	  EquippedLabel    shown in Buy's place on the one in hand
 	  Stroke,          the card's outline, swapped for the gold EquippedStroke
 	  EquippedStroke   on the one in hand
+	  UIGradient       the card's background, coloured by the weapon's Rarity
+	                   (WeaponShopConfig.CARD.RARITIES); PowerPill darkens to match
 
 	Buying goes through WeaponLadderClient.Buy, which plays the reveal, so the
 	shop closes first; equipping goes through WeaponLadderClient.Equip.
@@ -194,17 +196,41 @@ local function SetSpinning(spinning: boolean)
 	end
 end
 
+-- The card's background gradient and DPS pill in the weapon's rarity colours.
+local function PaintRarity(card: GuiObject, weaponId: string)
+	local rarity = WeaponsConfig.Items[weaponId].Rarity
+	local colors = CARD.RARITIES[rarity]
+	if not colors then
+		warn(`WeaponShopController: {weaponId}'s rarity "{rarity}" has no colours in WeaponShopConfig.CARD.RARITIES`)
+		return
+	end
+	local content = Content(card)
+	local gradient = content:FindFirstChildOfClass("UIGradient")
+	if gradient then
+		gradient.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, colors[1]),
+			ColorSequenceKeypoint.new(0.82, colors[2]),
+			ColorSequenceKeypoint.new(1, colors[3]),
+		})
+	end
+	local pill = content:FindFirstChild("PowerPill")
+	if pill and pill:IsA("GuiObject") then
+		pill.BackgroundColor3 = colors[1]:Lerp(Color3.new(0, 0, 0), 1 - CARD.PILL_DARKEN)
+	end
+end
+
 local function FillCard(card: GuiObject, weaponId: string)
 	local config = WeaponsConfig.Items[weaponId]
+	PaintRarity(card, weaponId)
 	SetText(card, "WeaponName", config.Name)
 	SetText(card, "Power", TextTemplate.Fill(CARD.POWER_TEXT, {
 		dps = NumberFormat.Format(math.floor(WeaponStats.DamagePerSecond(config))),
 	}))
 	local icon = Content(card):FindFirstChild("Icon")
 	local preview = Content(card):FindFirstChild("Preview")
-	local artwork = ReplicatedStorage.Shared.Assets.WeaponShopIcons:FindFirstChild(weaponId)
-	if icon and icon:IsA("ImageLabel") and artwork and artwork:IsA("StringValue") and artwork.Value ~= "" then
-		icon.Image = artwork.Value
+	local artwork = WeaponShopController.ArtworkOf(weaponId)
+	if icon and icon:IsA("ImageLabel") and artwork then
+		icon.Image = artwork
 		icon.ScaleType = Enum.ScaleType.Fit
 		icon.BackgroundTransparency = 1
 		icon.Visible = true
@@ -242,6 +268,13 @@ local function BuildCards()
 		card.Parent = list
 		cards[weaponId] = card
 	end
+end
+
+-- The weapon's shop artwork (Assets.WeaponShopIcons.<weaponId>, a
+-- StringValue holding an image id), or nil if it has none.
+function WeaponShopController.ArtworkOf(weaponId: string): string?
+	local artwork = ReplicatedStorage.Shared.Assets.WeaponShopIcons:FindFirstChild(weaponId)
+	return if artwork and artwork:IsA("StringValue") and artwork.Value ~= "" then artwork.Value else nil
 end
 
 -- The weapon's card's raised Buy button, while it is for sale (the tutorial

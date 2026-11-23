@@ -17,8 +17,9 @@
 	  2. the party's run starts there (AreaRunService.SetClearedQuietly with
 	     replace): every stage before the biome's first counts as cleared, so
 	     every wall up to it is open;
-	  3. each member lands side by side inside its entrance (StageEntry), root
-	     anchored for a moment, and the fight starts as if they walked in.
+	  3. each member lands side by side inside its entrance (StageEntry), free
+	     to move at once (BattleConfig.LAND_ANCHOR_TIME), and the fight starts
+	     as if they walked in.
 
 	Runs, walls, Go Home pads and resets work as before; this only changes
 	where a trip can start.
@@ -160,7 +161,7 @@ local function onStart(player: Player, biomeName: any)
 	AreaRunService.SetClearedQuietly(party.Id, StageEntry.StagesBefore(stage), true)
 	local text = format(TEXT.DONE, { biome = AreasConfig.BiomeDisplayName(biomeName) })
 	for _, member in members do
-		CharacterMover.Land(member, characters[member], destinations[member], AreasConfig.STAGE_ENTRY.ANCHOR_TIME)
+		CharacterMover.Land(member, characters[member], destinations[member], BattleConfig.LAND_ANCHOR_TIME)
 		Notify.Send(member, "success", text)
 	end
 end

@@ -74,8 +74,8 @@ return {
 		-- pack section, the way RequestGamePassPurchase is generic over
 		-- GamePasses categories.
 		RequestPackPurchase = { Name = "RequestPackPurchase", Type = "Event" },
-		-- Client to server, no arguments: buy the next Server Boost tier
-		-- (ServerBoostService decides which).
+		-- Client to server: buy the next tier of a Server Boost kind
+		-- (ServerBoostService decides which). Sends the kind: "Cash" or "Power".
 		RequestServerBoost = { Name = "RequestServerBoost", Type = "Event" },
 	},
 

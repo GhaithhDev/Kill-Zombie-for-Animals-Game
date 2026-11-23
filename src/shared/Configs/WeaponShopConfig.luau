@@ -31,30 +31,20 @@ WeaponShopConfig.CARD = {
 	-- visible width.
 	CARD_GAP = 0.017,
 	STRIP_EDGE = 0.011,
-}
-
--- Main.RecommendedWeapon: as a fight starts in the area the player stands in,
--- the weapon that stage is balanced for (AreasConfig, RecommendedWeapon)
--- pops in under the fight's HUD, then fades (RecommendedWeaponController).
--- {weapon} is its name. The line under it says where the player stands.
-WeaponShopConfig.RECOMMEND = {
-	TITLE = "{weapon} recommended",
-	-- The weapon in hand is at least as strong (as far up WeaponsConfig.Order).
-	READY_TEXT = "You're ready!",
-	-- It's owned but something weaker is in hand.
-	OWNED_TEXT = "Equip it at the weapon pads",
-	-- It isn't owned.
-	BUY_TEXT = "Buy it at the weapon shop",
-	READY_COLOR = Color3.fromRGB(120, 255, 140),
-	WARN_COLOR = Color3.fromRGB(255, 170, 70),
-	-- Pops in from POP_FROM of its size over POP_TIME, stays HOLD_TIME, fades
-	-- over FADE_TIME (seconds).
-	POP_FROM = 0.5,
-	POP_TIME = 0.35,
-	HOLD_TIME = 3,
-	FADE_TIME = 0.4,
-	-- Played as it pops in, only when the player isn't ready.
-	WARN_SOUND = "Alert",
+	-- Each card's background (Content.UIGradient, bottom to top) by the
+	-- weapon's Rarity (WeaponsConfig). Its DPS pill takes the bottom colour
+	-- darkened by PILL_DARKEN. A rarity missing here keeps the template's blue.
+	PILL_DARKEN = 0.35,
+	RARITIES = {
+		Common = { Color3.fromRGB(110, 118, 130), Color3.fromRGB(150, 158, 170), Color3.fromRGB(215, 220, 228) },
+		UnCommon = { Color3.fromRGB(35, 160, 35), Color3.fromRGB(75, 210, 55), Color3.fromRGB(170, 255, 140) },
+		Rare = { Color3.fromRGB(0, 170, 255), Color3.fromRGB(10, 198, 255), Color3.fromRGB(85, 255, 255) },
+		Epic = { Color3.fromRGB(115, 30, 205), Color3.fromRGB(165, 70, 255), Color3.fromRGB(220, 160, 255) },
+		Legendary = { Color3.fromRGB(225, 120, 0), Color3.fromRGB(255, 185, 20), Color3.fromRGB(255, 240, 120) },
+		Mythic = { Color3.fromRGB(190, 15, 40), Color3.fromRGB(255, 55, 70), Color3.fromRGB(255, 160, 150) },
+		Cosmic = { Color3.fromRGB(55, 20, 165), Color3.fromRGB(185, 55, 255), Color3.fromRGB(255, 140, 230) },
+		Secret = { Color3.fromRGB(20, 20, 30), Color3.fromRGB(65, 55, 90), Color3.fromRGB(255, 215, 110) },
+	},
 }
 
 -- The weapon pads (Workspace.Functional.WeaponPads, a part per weapon named by
@@ -64,6 +54,9 @@ WeaponShopConfig.PADS = {
 	BOB_HEIGHT = 0.4,
 	BOB_SPEED = 2,
 	SPIN_SPEED = 70,
+	-- Pads further than this from the camera stop spinning (their models are
+	-- moved every frame, so a whole row of them costs even when out of sight).
+	DRAW_DISTANCE = 200,
 	-- The weapon's size on the pad: its longest side, in studs.
 	DISPLAY_SIZE = 6,
 	-- How the weapon floats over its pad while it spins: "Horizontal" lies it
@@ -117,6 +110,14 @@ WeaponShopConfig.REVEAL = {
 	WEAPON_DISTANCE = 5,
 	WEAPON_HEIGHT = 2.5,
 	DISPLAY_SIZE = 4.5,
+	-- A weapon bought at its pad (WeaponPadsController) is revealed at this part
+	-- under Workspace.Functional instead (Studio: invisible, in the middle of
+	-- the hub, at a standing player's root height, with the pads behind the
+	-- camera), away from the floating weapons round the pads. The finale's
+	-- weapon then streaks from there to the player over HUB_FLY_TIME while the
+	-- camera flies back. Missing or not streamed in: the reveal plays at the player.
+	HUB_SPOT = "WeaponRevealSpot",
+	HUB_FLY_TIME = 0.6,
 
 	-- 1. Charge.
 	CHARGE_TIME = 1,
@@ -165,20 +166,18 @@ WeaponShopConfig.REVEAL = {
 	GLOW_TRANSPARENCY = 0.8,
 	BURST_COLOR = Color3.fromRGB(255, 230, 120),
 	BURST_PARTICLES = 60,
-	-- A flat ring that sweeps out from the weapon and fades.
+	-- A ring of light that swells out from the weapon and fades (a second,
+	-- white one follows, LOOK.SECOND_RING_DELAY later, at 60%).
 	SHOCKWAVE_SIZE = 26,
 	SHOCKWAVE_TIME = 0.5,
-	-- Rays fanning out behind the weapon, turning slowly.
-	RAY_COUNT = 10,
-	RAY_LENGTH = 14,
-	RAY_WIDTH = 0.6,
+	-- The sunburst behind the weapon turns this many degrees a second (each
+	-- layer times its LOOK.SUNBURST Spin); twinkles take this colour.
 	RAY_SPIN_SPEED = 25,
-	RAY_TRANSPARENCY = 0.8,
 	RAY_COLOR = Color3.fromRGB(255, 235, 150),
-	BEAM_HEIGHT = 40,
-	BEAM_WIDTH = 2.5,
-	BEAM_TRANSPARENCY = 0.4,
 	FADE_TIME = 0.5,
+	-- The world while the weapon is on show (after the flash).
+	SHOW_BRIGHTNESS = -0.15,
+	SHOW_SATURATION = -0.45,
 
 	-- 3. Showcase.
 	SHOW_SPIN_SPEED = 90,
@@ -187,6 +186,9 @@ WeaponShopConfig.REVEAL = {
 	BANNER_SLAM_TIME = 0.3,
 	BANNER_FADE_TIME = 0.35,
 	BANNER_SHAKE = 0.25,
+	-- The banner sits at least this far (a share of the screen) below the
+	-- top black bar.
+	BANNER_BAR_GAP = 0.01,
 	-- Seconds after the reveal before input continues (so the click that
 	-- bought it can't skip it), when the prompt appears.
 	CONTINUE_DELAY = 0.8,
@@ -211,6 +213,59 @@ WeaponShopConfig.REVEAL = {
 	LAND_FLASH_COLOR = Color3.fromRGB(255, 255, 255),
 	LAND_FLASH_TIME = 0.25,
 	CONFETTI = true,
+
+	-- The screen during the reveal: the HUD is held hidden and black bars
+	-- slide in; these core UIs and the backpack (Satchel's ScreenGui) go too.
+	HIDDEN_CORE_GUI = {
+		Enum.CoreGuiType.PlayerList,
+		Enum.CoreGuiType.Chat,
+		Enum.CoreGuiType.EmotesMenu,
+		Enum.CoreGuiType.Health,
+	},
+	BACKPACK_GUI = "BackpackGui",
+
+	-- The look: camera-facing images (BillboardGuis, studs across) and
+	-- particles on VFX textures already in Shared.Assets.Effects.
+	LOOK = {
+		-- How bright the glowing images draw (BillboardGui.Brightness).
+		BRIGHTNESS = 1,
+		GLOW_IMAGE = "rbxasset://textures/particles/flare_main.dds",
+		RING_IMAGE = "rbxassetid://12402878232",
+		SPARK_TEXTURE = "rbxassetid://8030734851",
+		TWINKLE_TEXTURE = "rbxassetid://114082716877453",
+		CHARGE_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds",
+		-- Charge streaks are stretched along their flight (ParticleEmitter.Squash).
+		CHARGE_STRETCH = -1.5,
+		-- The core glow swells to this size through the charge, then flares
+		-- out to FLARE_SCALE times that as it bursts.
+		CHARGE_GLOW_SIZE = 9,
+		FLARE_SCALE = 2.5,
+		SECOND_RING_DELAY = 0.12,
+		LIGHT_RANGE = 16,
+		LIGHT_BRIGHTNESS = 3,
+		TWINKLE_RATE = 14,
+		-- The sunburst sits this far behind the weapon, grows in over
+		-- SUNBURST_GROW_TIME (Back easing), fades in over SUNBURST_FADE_IN and
+		-- breathes by this share. Its layers, back to front: Size in studs,
+		-- Spin (times RAY_SPIN_SPEED, negative turns the other way), Offset
+		-- toward the camera, and Transparency once shown. A Glow is an Image;
+		-- Rays are Count bars through the middle (2 rays each), Width a share
+		-- of the layer, every other one ShortShare as long.
+		SUNBURST_BEHIND = 2,
+		SUNBURST_GROW_TIME = 0.45,
+		SUNBURST_FADE_IN = 0.3,
+		SUNBURST_BREATHE = 0.04,
+		SUNBURST = {
+			{ Kind = "Glow", Image = "rbxasset://textures/particles/flare_main.dds", Size = 20, Spin = 0, Offset = -0.3, Transparency = 0.45, Color = Color3.fromRGB(255, 170, 40) },
+			{ Kind = "Rays", Count = 9, Width = 0.028, ShortShare = 0.65, Size = 24, Spin = 1, Offset = -0.2, Transparency = 0.55, Color = Color3.fromRGB(255, 185, 50) },
+			{ Kind = "Rays", Count = 7, Width = 0.018, ShortShare = 0.7, Size = 17, Spin = -1.6, Offset = -0.1, Transparency = 0.45, Color = Color3.fromRGB(255, 235, 150) },
+			{ Kind = "Glow", Image = "rbxasset://textures/particles/flare_main.dds", Size = 7, Spin = 0, Offset = 0, Transparency = 0.35, Color = Color3.fromRGB(255, 240, 190) },
+		},
+
+	},
+
+	-- Studio only: replays the reveal of the weapon in hand (CombatDevController).
+	DEV_KEY = Enum.KeyCode.V,
 }
 
 

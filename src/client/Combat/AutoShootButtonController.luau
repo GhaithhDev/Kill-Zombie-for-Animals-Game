@@ -27,6 +27,7 @@ local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Controllers
 local AutoShoot = require(script.Parent.AutoShoot)
+local HUDGate = require(script.Parent.Parent.UI.HUDGate)
 local ToggleButton = require(script.Parent.Parent.Settings.ToggleButton)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
 
@@ -48,7 +49,7 @@ function AutoShootButtonController.Start()
 
 		-- Shown only where it can be flipped; redrawn with the state either way.
 		local function refresh()
-			button.Visible = AutoShoot.CanToggle()
+			HUDGate.SetVisible(button, AutoShoot.CanToggle())
 			toggle:Set(AutoShoot.IsOn())
 		end
 		AutoShoot.Changed:Connect(refresh)

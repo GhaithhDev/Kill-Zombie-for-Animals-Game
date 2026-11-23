@@ -33,6 +33,7 @@ local PlayerProgress = require(ReplicatedStorage.Shared.Modules.PlayerProgress)
 
 --//Controllers
 local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
+local HUDGate = require(script.Parent.Parent.UI.HUDGate)
 local OfferPopup = require(script.Parent.Parent.UI.OfferPopup)
 local ScreenGate = require(script.Parent.Parent.UI.ScreenGate)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
@@ -96,7 +97,7 @@ local function build(popupController, tile: GuiObject, frame: Frame, playerData:
 	task.spawn(function()
 		while true do
 			local live = running()
-			tile.Visible = live
+			HUDGate.SetVisible(tile, live)
 			if live then
 				local text = OfferPopup.FormatTime(secondsLeft())
 				tileLabel.Text = text
@@ -112,7 +113,7 @@ end
 function StarterPackController.Start(Controllers)
 	task.spawn(function()
 		local tile = UIRef.Await({ "HUD", "StarterPack" }) :: GuiObject
-		tile.Visible = false
+		HUDGate.SetVisible(tile, false)
 		local frame = UIRef.Await({ "Main", "Frames", "StarterPack" }) :: Frame
 		build(Controllers.PopupController, tile, frame, PlayerDataClient.AwaitFolder())
 	end)

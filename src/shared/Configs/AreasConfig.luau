@@ -30,8 +30,6 @@ export type Area = {
 	Waves: { Wave },
 	-- RareOdds of the cages its clear drops (nil = none).
 	CageRareOdds: number?,
-	-- The WeaponsConfig id this stage is balanced for (Biome.Weapons).
-	RecommendedWeapon: string,
 }
 
 -- One map area ("biome") is played as STAGE_COUNT stages in a row, each its
@@ -58,9 +56,7 @@ export type Biome = {
 	DisplayName: string,
 	-- Played in order, STAGE_COUNT of them.
 	Stages: { Stage },
-	-- WeaponsConfig ids made for this biome, weakest first (one or two). The
-	-- first is recommended for its first stage, the last for the rest
-	-- (Area.RecommendedWeapon, the popup as a fight starts).
+	-- WeaponsConfig ids made for this biome, weakest first (one or two).
 	Weapons: { string },
 	-- Studs past each stage's far edge to its Go Home pad, when something
 	-- stands at GO_HOME.EDGE_OFFSET in this biome. Default EDGE_OFFSET.
@@ -159,7 +155,6 @@ for _, biome in AreasConfig.Biomes do
 			Stage = index,
 			Waves = { { Enemies = stage.Enemies, Boss = stage.Boss } },
 			CageRareOdds = if isLast then AreasConfig.LAST_STAGE_RARE_ODDS else nil,
-			RecommendedWeapon = if index == 1 then biome.Weapons[1] else biome.Weapons[#biome.Weapons],
 		}
 		table.insert(AreasConfig.Order, key)
 	end

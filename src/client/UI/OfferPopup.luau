@@ -2,14 +2,16 @@
 --[[
 	OfferPopup
 
-	Fills a Robux offer's popup (the starter pack's, the daily deal's) from a
-	list of rewards, so every offer reads the same. The popup is built in
+	Fills a Robux offer's popup (the starter pack's) from a list of rewards,
+	so every offer reads the same; its Buy button and clock format are shared
+	with the Shop's Daily Deal section. The popup is built in
 	Studio from the leave reward's shell:
 	  Header.Main.Title   the offer's name
 	  Message             its line
 	  Rewards.RowTemplate a hidden row cloned per reward: Icon.Image, Label
 	  Timer               "Ends in 23:59:59"
-	  BuyButton           a raised button reading the product's Robux price
+	  BuyButton           a raised two-look button: Main.RobuxText (the price
+	                      beside the Robux icon) or Main.TextLabel (BUY, BOUGHT)
 
 	Rewards are worded as the daily reward cards word them
 	(DailyRewardsConfig.GetDisplay, after Resolve against the player's
@@ -87,24 +89,48 @@ function OfferPopup.SetTimer(frame: Frame, seconds: number)
 	(frame:FindFirstChild("Timer") :: TextLabel).Text = (TEXT.TIMER:gsub("{time}", OfferPopup.FormatTime(seconds)))
 end
 
+-- Bumped per button by each SetBuyButton, so a price that loads after the
+-- button changed (to BOUGHT, say) is dropped.
+local buttonGeneration: { [GuiButton]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+-- Shows the price (Main.RobuxText, a number beside the Robux icon, like the
+-- gamepass buttons) or a word (Main.TextLabel: BUY, BOUGHT), never both.
+local function showPrice(button: GuiButton, price: number?)
+	local main = button:FindFirstChild("Main")
+	local priceLabel = main and main:FindFirstChild("RobuxText")
+	local wordLabel = RaisedButton.Label(button)
+	if priceLabel and priceLabel:IsA("TextLabel") then
+		priceLabel.Visible = price ~= nil
+		if price then
+			priceLabel.Text = tostring(price)
+		end
+		if wordLabel then
+			wordLabel.Visible = price == nil
+		end
+	elseif price then
+		-- A button without the icon reads the price as text.
+		RaisedButton.SetText(button, `{price} R$`)
+	end
+end
+
 -- Shows the product's live price on the Buy button (BUY until it loads, or
 -- for a product still at 0), or BOUGHT, in its NotReady look.
 function OfferPopup.SetBuyButton(frame: Frame, productId: number, bought: boolean)
 	local button = frame:FindFirstChild("BuyButton") :: GuiButton
+	local generation = (buttonGeneration[button] or 0) + 1
+	buttonGeneration[button] = generation
 	RaisedButton.SetReady(button, not bought)
-	if bought then
-		RaisedButton.SetText(button, TEXT.BOUGHT)
+	RaisedButton.SetText(button, if bought then TEXT.BOUGHT else TEXT.BUY_FALLBACK)
+	showPrice(button, nil)
+	if bought or productId <= 0 then
 		return
 	end
-	RaisedButton.SetText(button, TEXT.BUY_FALLBACK)
-	if productId > 0 then
-		task.spawn(function()
-			local price = ProductPrice.Get(productId)
-			if price then
-				RaisedButton.SetText(button, `{price} R$`)
-			end
-		end)
-	end
+	task.spawn(function()
+		local price = ProductPrice.Get(productId)
+		if price and buttonGeneration[button] == generation then
+			showPrice(button, price)
+		end
+	end)
 end
 
 return OfferPopup

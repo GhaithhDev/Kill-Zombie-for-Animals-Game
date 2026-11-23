@@ -2,16 +2,22 @@
 --[[
 	DailyDealController
 
-	The daily deal's popup and HUD tile (OffersConfig.DAILY_DEAL). Today's deal
-	is picked from the pool by the UTC date (OffersConfig.DealOn), so the client
-	shows the same deal the server sells. HUD.DailyDeal counts down to
-	midnight UTC, when the next deal comes in, and reads "Bought!" once
-	today's is bought (PlayerData.DailyDealBoughtDay); it opens
-	Main.Frames.DailyDeal (its ToggleButton). Buy asks the server
-	(Offers.BuyDailyDeal), which prompts the product.
+	The Shop's Daily Deal section (OffersConfig.DAILY_DEAL): today's animal,
+	its picture, name ("Huge Kraken"), rarity in its colour, what it earns,
+	a countdown to midnight UTC when the next deal comes in, and a Buy button
+	with the product's Robux price, or BOUGHT once today's is bought
+	(PlayerData.DailyDealBoughtDay). Today's deal is picked by the UTC date
+	(OffersConfig.DealOn), so the client shows the same deal the server
+	sells. Buy asks the server (Offers.BuyDailyDeal), which prompts the
+	product.
 
-	Reads from StarterGui: HUD.DailyDeal (text, Button), Main.Frames.DailyDeal
-	(OfferPopup's layout). Tunables: OffersConfig.
+	A product still at 0 is only sold in Studio (free there); in a live game
+	the section and its side button stay hidden until the product exists.
+
+	Reads from StarterGui.Main.Frames.Shop: ScrollingFrame.DailyDealFrame.
+	Background{AnimalImage, AnimalName, Rarity, Income, Timer, BuyButton} and
+	the side button ShopButtons.ListLayout.DailyDeal (ShopController scrolls
+	to the section). Tunables: OffersConfig.
 ]]
 
 --//Services
@@ -20,52 +26,94 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
+local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
+local CagesConfig = require(ReplicatedStorage.Shared.Configs.CagesConfig)
 local MonetizationConfig = require(ReplicatedStorage.Shared.Configs.MonetizationConfig)
 local OffersConfig = require(ReplicatedStorage.Shared.Configs.OffersConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
+local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 
 --//Modules
-local PlayerProgress = require(ReplicatedStorage.Shared.Modules.PlayerProgress)
+local BigNumber = require(ReplicatedStorage.Shared.Modules.BigNumber)
 
 --//Controllers
-local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
 local OfferPopup = require(script.Parent.Parent.UI.OfferPopup)
+local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
 
-local DEAL = OffersConfig.DAILY_DEAL
+local TEXT = OffersConfig.TEXT
 
 local DailyDealController = {}
+
+type Section = {
+	Image: ImageLabel,
+	Name: TextLabel,
+	Rarity: TextLabel,
+	Income: TextLabel,
+	Timer: TextLabel,
+	Buy: GuiButton,
+	Background: Frame,
+}
 
 local function productId(): number
 	return MonetizationConfig.DevProducts.DailyDeal or 0
 end
 
-local function build(tile: GuiObject, frame: Frame, playerData: Instance)
-	local tileLabel = tile:FindFirstChild("text") :: TextLabel
+local function today(): number
+	return OffersConfig.DayOf(Workspace:GetServerTimeNow())
+end
+
+-- The rarity's colour (the cage reveal's); a rarity without one keeps the
+-- label's colour from Studio.
+local function rarityColor(rarity: string, fallback: Color3): Color3
+	local entry = CagesConfig.REVEAL.Rarities[rarity]
+	return if entry then entry.Color else fallback
+end
+
+-- Shows `day`'s deal in the section.
+local function show(section: Section, day: number, bought: boolean)
+	local deal = OffersConfig.DealOn(day)
+	local pet = AnimalsConfig.Pets[deal.Animal]
+	section.Image.Image = pet.Image
+	section.Name.Text = deal.Name
+	section.Rarity.Text = pet.Rarity
+	section.Rarity.TextColor3 = rarityColor(pet.Rarity, section.Rarity.TextColor3)
+	local income = pet.MoneyPerSecond * AnimalsConfig.GetIncomeMultiplier(deal.Size)
+	section.Income.Text = TextTemplate.Fill(TEXT.DEAL_INCOME, { income = BigNumber.Format(BigNumber.New(income)) })
+	OfferPopup.SetBuyButton(section.Background, productId(), bought)
+end
+
+local function find(background: Frame, name: string): Instance
+	return background:WaitForChild(name)
+end
+
+local function build(background: Frame)
+	local section: Section = {
+		Image = find(background, "AnimalImage") :: ImageLabel,
+		Name = find(background, "AnimalName") :: TextLabel,
+		Rarity = find(background, "Rarity") :: TextLabel,
+		Income = find(background, "Income") :: TextLabel,
+		Timer = find(background, "Timer") :: TextLabel,
+		Buy = find(background, "BuyButton") :: GuiButton,
+		Background = background,
+	}
 	local boughtDay = 0
 	local shownDay = -1
 
-	local function today(): number
-		return OffersConfig.DayOf(Workspace:GetServerTimeNow())
-	end
 	local function refill()
-		local day = today()
-		shownDay = day
-		local deal = OffersConfig.DealOn(day)
-		OfferPopup.Fill(frame, DEAL.TITLE, deal.Name, deal.Rewards, PlayerProgress.Read(playerData))
-		OfferPopup.SetBuyButton(frame, productId(), boughtDay == day)
+		shownDay = today()
+		show(section, shownDay, boughtDay == shownDay)
 	end
 
 	PlayerDataClient.Observe("DailyDealBoughtDay", function(value)
 		boughtDay = if typeof(value) == "number" then value else 0
 		refill()
 	end)
-	PlayerProgress.OnChanged(playerData, refill)
 
-	;(frame:FindFirstChild("BuyButton") :: GuiButton).Activated:Connect(function()
+	section.Buy.Activated:Connect(function()
 		if boughtDay ~= today() then
 			Net:RemoteEvent(RemoteConfig.Offers.BuyDailyDeal.Name):FireServer()
 		end
@@ -78,23 +126,25 @@ local function build(tile: GuiObject, frame: Frame, playerData: Instance)
 				refill()
 			end
 			local seconds = OffersConfig.SecondsToNextDeal(Workspace:GetServerTimeNow())
-			tileLabel.Text = if boughtDay == today() then OffersConfig.TEXT.TILE_BOUGHT else OfferPopup.FormatTime(seconds)
-			OfferPopup.SetTimer(frame, seconds)
+			section.Timer.Text = TextTemplate.Fill(TEXT.NEXT_DEAL, { time = OfferPopup.FormatTime(seconds) })
 			task.wait(1)
 		end
 	end)
 end
 
 function DailyDealController.Start()
-	task.spawn(function()
-		local tile = UIRef.Await({ "HUD", "DailyDeal" }) :: GuiObject
-		-- A product still at 0 is only sold in Studio (free there).
+	UIRef.OnReady({ "Main", "Frames", "Shop" }, function(found)
+		local shop = found :: Frame
+		local sectionFrame = shop:WaitForChild("ScrollingFrame"):WaitForChild("DailyDealFrame") :: GuiObject
 		if productId() <= 0 and not RunService:IsStudio() then
-			tile.Visible = false
+			sectionFrame.Visible = false
+			local sideButton = shop:WaitForChild("ShopButtons"):WaitForChild("ListLayout"):FindFirstChild("DailyDeal")
+			if sideButton and sideButton:IsA("GuiObject") then
+				sideButton.Visible = false
+			end
 			return
 		end
-		local frame = UIRef.Await({ "Main", "Frames", "DailyDeal" }) :: Frame
-		build(tile, frame, PlayerDataClient.AwaitFolder())
+		build(sectionFrame:WaitForChild("Background") :: Frame)
 	end)
 end
 

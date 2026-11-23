@@ -26,10 +26,23 @@ return {
 		ValueName = "MoneyBoostRemainingSeconds",
 	},
 	{
+		Id = "PowerBoost",
+		DisplayName = "2x Power",
+		Scope = "Player",
+		ValueName = "PowerBoostRemainingSeconds", -- PowerBoostConfig.REMAINING_KEY
+	},
+	{
 		Id = "ServerBoost",
-		DisplayName = "Server Boost",
+		DisplayName = "Server Cash Boost",
 		Scope = "Server",
-		ValueName = "ServerBoostRemainingSeconds", -- ServerBoostConfig.REMAINING_ATTRIBUTE
-		MultiplierValueName = "ServerBoostMultiplier", -- ServerBoostConfig.MULTIPLIER_ATTRIBUTE
+		ValueName = "ServerBoostRemainingSeconds", -- ServerBoostConfig.Kinds.Cash
+		MultiplierValueName = "ServerBoostMultiplier", -- ServerBoostConfig.Kinds.Cash
+	},
+	{
+		Id = "ServerPowerBoost",
+		DisplayName = "Server Power Boost",
+		Scope = "Server",
+		ValueName = "ServerPowerBoostRemainingSeconds", -- ServerBoostConfig.Kinds.Power
+		MultiplierValueName = "ServerPowerBoostMultiplier",
 	},
 } :: { BoostEntry }

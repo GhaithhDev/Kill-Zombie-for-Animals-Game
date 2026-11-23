@@ -14,6 +14,8 @@ return {
 		-- Keys must stay in sync with BoostPassesConfig.
 		Boosts = {
 			Money2x = 3733507260,
+			-- Doubles the owner's damage (PowerBoostService).
+			Power2x = 3735265149, -- "Permanent 2x Power", 149 Robux, created 2026-11-23
 		},
 
 		Trails = {
@@ -58,17 +60,19 @@ return {
 		-- where you fell, or back with every zombie in that fight dead.
 		Revive = 3733507906,
 		Revenge = 3733507913,
-		-- Server Boost tiers x2, x4, x6, x8, x10 (ServerBoostService,
-		-- ServerBoostConfig). A 0 tier is granted free in Studio.
+		-- Server Cash Boost tiers x2, x4, x6, x8, x10 (ServerBoostService,
+		-- ServerBoostConfig.Kinds.Cash). A 0 tier is granted free in Studio.
 		ServerBoost = { 3733507920, 3733508085, 3733507977, 3733507986, 3733508045 },
+		-- Server Power Boost tiers x2..x10, the same for damage (created 2026-11-23).
+		ServerPowerBoost = { 3735265295, 3735265318, 3735265340, 3735265361, 3735265384 },
 		-- Skips the wait for the next world boss: the join window opens for the
 		-- whole server at once (WorldBossService; the Skip button on
 		-- HUD.TopCenter.WorldBossTimer). A 0 is free in Studio.
 		SkipBossWait = 3733589113,
 		-- The one-time starter pack and the daily deal (OffersConfig). A 0 is
 		-- free in Studio and hidden live.
-		StarterPack = 0,
-		DailyDeal = 0,
+		StarterPack = 3735118666, -- "Starter Pack", 49 Robux, created 2026-11-23
+		DailyDeal = 3735125598, -- "Daily Deal", 49 Robux, created 2026-11-23
 		-- Claims the offline earnings popup's cash times
 		-- OfflineEarningsConfig.BOOST.MULTIPLIER (OfflineEarningsService).
 		OfflineEarningsBoost = 3733506963,
@@ -77,6 +81,7 @@ return {
 		-- Studio and hidden live).
 		Gifts = {
 			Money2x = 3733506993,
+			Power2x = 3735265273,
 			MoneyPack1 = 3733507008,
 			MoneyPack2 = 3733507018,
 			MoneyPack3 = 3733507065,
@@ -90,5 +95,14 @@ return {
 			3733507301,
 			3733507306,
 		},
+	},
+	-- A one-off offer (the daily deal, the starter pack) refuses a second
+	-- prompt while one is still on its way (MonetizationService.
+	-- IsPurchasePending): while Roblox's prompt is open, at most PROMPT_TIMEOUT
+	-- seconds, and after a purchase until its receipt is paid, at most
+	-- RECEIPT_WAIT seconds. Without it a quick second press could charge twice.
+	PendingPurchase = {
+		PROMPT_TIMEOUT = 120,
+		RECEIPT_WAIT = 20,
 	},
 }

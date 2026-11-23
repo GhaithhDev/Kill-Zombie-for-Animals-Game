@@ -85,7 +85,7 @@ local generation = 0
 
 -- Taken from the element's rendered size rather than its authored Size, which is
 -- what makes it right for the ones under a UIAspectRatioConstraint, for
--- ActiveBoosts, whose height is entirely AutomaticSize, and for anything sized
+-- anything whose height is AutomaticSize, and for anything sized
 -- in offsets.
 --
 -- Only meaningful while the HUD is enabled and laid out, so the last good

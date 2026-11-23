@@ -17,6 +17,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local RewardImages = require(ReplicatedStorage.Shared.Configs.RewardImages)
 local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
 local CagesConfig = require(ReplicatedStorage.Shared.Configs.CagesConfig)
 local DailyRewardsConfig = require(ReplicatedStorage.Shared.Configs.DailyRewardsConfig)
@@ -34,7 +35,7 @@ export type SlotDisplay = {
 
 -- The pictures the daily rewards already use for a cash pile and the x2 boost.
 local CASH_IMAGE = "rbxassetid://108701568917800"
-local CASH_BOOST_IMAGE = "rbxassetid://72395019481669"
+local CASH_BOOST_IMAGE = RewardImages.MONEY_BOOST
 
 local FreeGiftsConfig = {}
 

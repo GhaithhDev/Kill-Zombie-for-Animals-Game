@@ -30,6 +30,7 @@ local DataManager = require(ServerScriptService.Server.Data.Manager)
 local CurrencyService
 local InventoryService
 local MoneyBoostService
+local PowerBoostService
 
 local PUSH_INTERVAL = 1 -- seconds between PlayerProgress pushes
 
@@ -62,7 +63,7 @@ function RewardsService.IsValid(reward: DailyRewardsConfig.DailyReward): boolean
 		return type(reward.Amount) == "number" and reward.Amount > 0
 	elseif reward.Type == "CashMinutes" then
 		return type(reward.Minutes) == "number" and reward.Minutes > 0 and type(reward.Amount) == "number"
-	elseif reward.Type == "MoneyBoost" then
+	elseif reward.Type == "MoneyBoost" or reward.Type == "PowerBoost" then
 		return type(reward.DurationMinutes) == "number" and reward.DurationMinutes > 0
 	elseif reward.Type == "Pet" then
 		return reward.Name ~= nil and AnimalsConfig.Pets[reward.Name] ~= nil and (reward.Size == nil or AnimalsConfig.IsSize(reward.Size))
@@ -100,6 +101,8 @@ function RewardsService.Grant(player: Player, reward: DailyRewardsConfig.DailyRe
 		CurrencyService.Add(player, resolved.Amount)
 	elseif resolved.Type == "MoneyBoost" then
 		MoneyBoostService.Grant(player, resolved.DurationMinutes)
+	elseif resolved.Type == "PowerBoost" then
+		PowerBoostService.Grant(player, resolved.DurationMinutes)
 	elseif resolved.Type == "Pet" or resolved.Type == "AreaPet" then
 		local animalName = if resolved.Type == "Pet"
 			then resolved.Name :: string
@@ -139,6 +142,7 @@ function RewardsService.Start(Services)
 	CurrencyService = Services.CurrencyService
 	InventoryService = Services.InventoryService
 	MoneyBoostService = Services.MoneyBoostService
+	PowerBoostService = Services.PowerBoostService
 
 	Players.PlayerRemoving:Connect(function(player)
 		lastBestArea[player] = nil

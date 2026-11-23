@@ -15,7 +15,8 @@
 
 	  HUD.TopCenter
 	    Invite          not in the fight, during the join window (Warning)
-	      Title, Status, Join
+	      Title, Status, Join, BossRibbon.CountdownTrack.TimeLeft (shrinks
+	      from full to empty over the join window, every frame)
 	  HUD.WorldBoss
 	    BossBar       in the fight
 	      BossName, Timer, Bar { Trail, Fill, HealthText }
@@ -47,6 +48,7 @@ local TimeFormat = require(ReplicatedStorage.Shared.Packages.TimeFormat)
 local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirector)
 
 --//Controllers
+local HUDGate = require(script.Parent.Parent.UI.HUDGate)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local localPlayer = Players.LocalPlayer
@@ -77,6 +79,9 @@ function WorldBossHudController.Start()
 	local inviteTitle = invite:WaitForChild("Title") :: TextLabel
 	local inviteStatus = invite:WaitForChild("Status") :: TextLabel
 	local joinButton = invite:WaitForChild("Join") :: GuiButton
+	local bossRibbon = invite:FindFirstChild("BossRibbon")
+	local countdownTrack = bossRibbon and bossRibbon:FindFirstChild("CountdownTrack")
+	local timeLeftBar = countdownTrack and countdownTrack:FindFirstChild("TimeLeft") :: Frame?
 
 	local bossBar = root:WaitForChild("BossBar") :: Frame
 	local bossName = bossBar:WaitForChild("BossName") :: TextLabel
@@ -130,10 +135,10 @@ function WorldBossHudController.Start()
 	-- Pops the Invite in as it appears. The stack follows its UIScale, so
 	-- Encounter slides down as it grows in.
 	local function showInvite(visible: boolean)
-		if visible and not invite.Visible then
+		if visible and not HUDGate.IsVisible(invite) then
 			GuiScaleUtils.Pop(invite, JUICE.INVITE_POP_FROM, JUICE.INVITE_POP_TIME)
 		end
-		invite.Visible = visible
+		HUDGate.SetVisible(invite, visible)
 	end
 
 	local function updateVisibility()
@@ -235,8 +240,24 @@ function WorldBossHudController.Start()
 		Net:RemoteEvent(RemoteConfig.WorldBoss.Leave.Name):FireServer()
 	end)
 
+	-- The Invite's bar: the share of the join window still left.
+	local function updateInviteBar()
+		if not timeLeftBar then
+			return
+		end
+		local share = 0
+		if state:GetAttribute("Phase") == "Warning" then
+			local remaining = (state:GetAttribute("PhaseEndsAt") or 0) - Workspace:GetServerTimeNow()
+			share = math.clamp(remaining / WorldBossConfig.WARNING_TIME, 0, 1)
+		end
+		timeLeftBar.Size = UDim2.new(share, 0, timeLeftBar.Size.Y.Scale, timeLeftBar.Size.Y.Offset)
+	end
+
 	local sinceTimerUpdate = 0
 	RunService.Heartbeat:Connect(function(dt)
+		if invite.Visible then
+			updateInviteBar()
+		end
 		sinceTimerUpdate += dt
 		if sinceTimerUpdate >= WorldBossConfig.COUNTDOWN_REFRESH then
 			sinceTimerUpdate = 0

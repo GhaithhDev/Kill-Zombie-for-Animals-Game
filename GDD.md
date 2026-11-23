@@ -325,9 +325,9 @@ The aim is a new player landing a kill within 10 seconds of getting control.
 - **Badges.** One for beating each biome's boss (12; the first is the Undead Scarecrow, the tutorial's last step) and one for defeating a world boss. The server awards them through `BadgeService:AwardBadge` on `EncounterService.Cleared` for a biome's stage III and on the world boss's Defeated phase. Their ids go in a `BadgesConfig`. They're created in Creator Hub, where Roblox gives a few free badge creations a day.
 - **Daily deal: one product, a new reward each day.**
   - **One developer product, "Daily Deal",** at a fixed price (about 49 Robux), with a generic "mystery deal" icon. Roblox's purchase prompt only shows the product's name, icon and price, so that is what never changes.
-  - **The reward changes; the product doesn't.** `DailyDealConfig.Pool` lists about 14 deals, so a two-week cycle doesn't repeat. Today's deal is picked from the UTC date (the same for everyone in every server, so players can talk about it), and the shop tile shows it with a countdown to midnight UTC.
-  - **The hook is the deal-only animals:** about half the pool are animals sold nowhere else, always Big or Huge, each with its own Index entry, so missing a day misses a collectable. The rest are boost and Cash bundles worth well over the price.
-  - **Keeping it running is editing config:** add an entry to the pool. No new product each day.
+  - **The reward changes; the product doesn't.** Each day's deal is one animal of Cosmic rarity or rarer, at Huge size. The pool is every such animal, so it runs for about a month before repeating, and a new Cosmic, Secret or Eternal animal joins it by itself. Today's deal is picked from the UTC date (the same for everyone in every server, so players can talk about it).
+  - **It lives in the Shop:** a "Daily Deal" section at the top of the Shop, with its own side button, shows the animal, its rarity and income, and a countdown to midnight UTC. It has no HUD tile or popup of its own.
+  - **Later, the deal-only animals:** animals sold nowhere else, each with its own Index entry, so missing a day misses a collectable. They join the pool once their models exist.
   - **Getting the receipt right:** when the purchase starts, the deal's day is saved on the profile (as `PendingShopGift` does for gifts), and the receipt pays that day's deal even if it arrives after midnight. One per player per day: `ShopService.SetPurchaseCheck` refuses a second prompt the same day.
   - **Later, if it sells:** a second and third product at higher prices (a small, medium and big deal), using the same pool system.
 
@@ -384,6 +384,22 @@ Ordered by what moves the most important signals first, then by size of the win 
 ### Dropped
 
 - **World boss bonus for friends.** The world boss is fought with strangers from the same server. Friends in a party there already get the party luck bonus on cages, and a second, token-only bonus would need its own place on screen and its own explanation for the same behaviour.
+
+### Before release
+
+All 12 growth items are built and checked in Studio (2026-11-23). These still need doing by hand before the game goes live:
+
+- [ ] **Badges:** create the 13 in Creator Hub (the game > Engagement > Badges). The Studio MCP can't create badges: Roblox doesn't allow badge scopes for it. Their images are in `RobloxDev/Art/KillZombies/export/badges`, one per boss plus `Badge_WorldBoss.png`. Each is named "<Boss> Defeated", e.g. "Undead Scarecrow Defeated" with "Beat the Undead Scarecrow, the boss of Green Fields." Put each id in `BadgesConfig` (by biome name, plus `WorldBoss`). A badge left at 0 is never awarded.
+- [ ] **Experience Notifications:** the daily-reward reminder sends nothing until all of these are done (details in `NotificationsConfig`'s header):
+  - create the notification template in Creator Hub and put its id in `NotificationsConfig.DAILY_TEMPLATE_ID`
+  - create an Open Cloud API key with the user notification permission and save it as the game secret `OpenCloudNotifications`
+  - turn on HTTP requests in Game Settings > Security
+  - the game needs 100+ visits before Roblox turns notifications on
+- [ ] **Name:** choose one name and use it on the store page, the intro title (`IntroConfig.Text.GameTitle`, now "Save Animals from Zombies") and the banner.
+- [ ] **Icon and thumbnail test:** make 2–3 icons and 2–3 thumbnails showing the whole hook (a cute animal in a cage, zombies, a weapon) and run Creator Hub's icon and thumbnail experiments. Play-through rate is the most important signal.
+- [ ] **Offer prices:** the Starter Pack (product 3735118666) and the Daily Deal (3735125598) are both 49 Robux, first picks. Set the real prices on the Creator Dashboard; the code reads the live price.
+- [ ] **Buy each offer once in a live server:** both prompts and receipts were only tested in Studio. Check the Starter Pack pays its three rewards and vanishes, and that the Daily Deal pays the animal, reads BOUGHT and refuses a second buy that day.
+- [ ] **Save the place** after every Studio session: UI and Studio assets only exist in the place file.
 
 ## Balance placeholders and open questions
 

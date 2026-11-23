@@ -17,7 +17,12 @@
 	spotlit while it stays open, so the next step isn't hidden behind it.
 
 	The banner steps aside (the arrow and spotlight stay) while a popup is open
-	or another banner sits where it does (TutorialConfig.BANNER.YIELD_TO).
+	or, outside a fight, another banner sits where it does
+	(TutorialConfig.BANNER.YIELD_TO). In a fight it moves to the right side
+	and shrinks, clear of those, and comes back when the fight ends.
+
+	Until the last step is done the HUD is cut down to what a new player needs
+	(TutorialHUD, TutorialConfig.HUD).
 
 	Reads from Studio: StarterGui.Tutorial.Banner (TutorialBanner), the
 	ObjectiveIndicator gui and Shared.Assets.Tutorial.TutorialBeam
@@ -45,6 +50,7 @@ local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 --//Modules
 local TutorialBanner = require(script.Parent.TutorialBanner)
+local TutorialHUD = require(script.Parent.TutorialHUD)
 local TutorialPointer = require(script.Parent.TutorialPointer)
 local TutorialWorld = require(script.Parent.TutorialWorld)
 
@@ -105,34 +111,30 @@ local function showing(instance: Instance?): boolean
 	return false
 end
 
-local function pathUnder(root: Instance, path: { string }): Instance?
-	local node: Instance? = root
-	for _, name in path do
-		node = node and node:FindFirstChild(name)
-	end
-	return node
-end
-
--- Whether the banner should step aside: a popup is open, or another banner is up.
+-- Whether the banner should step aside: a popup is open, or (outside a
+-- fight, where it sits in the middle) another banner is up.
 local function bannerYields(): boolean
 	local frames = UIRef.Main():FindFirstChild("Frames")
 	if frames and showing(frames) then
 		return true
 	end
-	local playerGui = UIRef.PlayerGui()
+	if TutorialWorld.FightingIn() then
+		return false
+	end
 	for _, path in TutorialConfig.BANNER.YIELD_TO do
-		if showing(pathUnder(playerGui, path)) then
+		if showing(UIRef.Find(path)) then
 			return true
 		end
 	end
 	return false
 end
 
-local function showBanner(step: TutorialConfig.Step, hint: string?)
+local function showBanner(step: TutorialConfig.Step, hint: string?, icon: string?)
+	TutorialBanner.SetFighting(TutorialWorld.FightingIn() ~= nil)
 	if bannerYields() then
 		TutorialBanner.Hide()
 	else
-		TutorialBanner.Show(step, hint)
+		TutorialBanner.Show(step, hint, icon)
 	end
 end
 
@@ -143,6 +145,7 @@ end
 
 local function refresh()
 	local step = currentStep()
+	TutorialHUD.Apply(step)
 	if not step or not opened or IntroGate.IsActive() or ScriptedCamera.IsHeld() or not TutorialWorld.Root() then
 		standAside()
 		return
@@ -157,7 +160,7 @@ local function refresh()
 	lingering = nil
 
 	local guide = kinds[step.Kind].Guide(step, InputDevice.Current())
-	showBanner(step, guide.Hint)
+	showBanner(step, guide.Hint, guide.Icon)
 	TutorialPointer.Point(guide.Target, guide.Label, guide.ShowBox)
 	TutorialPointer.Spotlight(guide.Button)
 end
@@ -169,6 +172,7 @@ local function stop()
 	end
 	TutorialBanner.Hide()
 	TutorialPointer.Destroy()
+	TutorialHUD.Apply(nil)
 end
 
 local function onProgress(newProgress: Progress)

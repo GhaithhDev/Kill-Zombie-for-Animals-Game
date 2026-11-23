@@ -8,6 +8,7 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
@@ -47,8 +48,18 @@ end
 local function onRequestGamePassPurchase(player: Player, category: string, passId: string)
 	local categoryPasses = MonetizationConfig.GamePasses[category]
 	local productId = categoryPasses and categoryPasses[passId]
-	if not productId or productId == 0 then
+	if not productId then
 		Notify.Send(player, "error", "That item isn't purchasable yet.")
+		return
+	end
+	-- A pass whose product isn't created yet is free in Studio, for testing.
+	if productId == 0 then
+		if RunService:IsStudio() and not MonetizationService.OwnsPass(player, category, passId) then
+			MonetizationService.GrantPass(player, category, passId)
+			Notify.Send(player, "success", `Unlocked {passId} (free in Studio)`)
+		else
+			Notify.Send(player, "error", "That item isn't purchasable yet.")
+		end
 		return
 	end
 

@@ -24,6 +24,7 @@ local HideGuiConfig = require(ReplicatedStorage.Shared.Configs.HideGuiConfig)
 local GuiScaleUtils = require(ReplicatedStorage.Shared.Packages.GuiScaleUtils)
 
 --//Controllers
+local HUDGate = require(script.Parent.HUDGate)
 local HideHUDController = require(script.Parent.HideHUDController)
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
 local UIRef = require(script.Parent.UIRef)
@@ -46,11 +47,11 @@ local function refresh(playerHidden: boolean, held: boolean)
 	if label then
 		label.Text = look.Text
 	end
-	if not held and not current.Visible then
-		current.Visible = true
+	if not held and not HUDGate.IsVisible(current) then
+		HUDGate.SetVisible(current, true)
 		GuiScaleUtils.Pop(current, 0, HideGuiConfig.POP_TIME)
 	elseif held then
-		current.Visible = false
+		HUDGate.SetVisible(current, false)
 	end
 end
 

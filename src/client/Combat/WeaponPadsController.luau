@@ -182,7 +182,8 @@ local function addPad(part: Instance)
 	prompt.Triggered:Connect(function()
 		local state = stateOf(weaponId)
 		if state == "ForSale" then
-			WeaponLadderClient.Buy(weaponId)
+			-- Revealed in the middle of the hub, clear of the floating weapons.
+			WeaponLadderClient.Buy(weaponId, true)
 		elseif state == "Owned" then
 			WeaponLadderClient.Equip(weaponId)
 			JuiceDirector.PlaySound(PADS.EQUIP_SOUND)
@@ -214,9 +215,14 @@ function WeaponPadsController.Start()
 	RunService.RenderStepped:Connect(function(dt)
 		spin += math.rad(PADS.SPIN_SPEED) * dt
 		local now = os.clock()
+		local camera = Workspace.CurrentCamera
+		local cameraPosition = camera and camera.CFrame.Position
 		for part, pad in pads do
 			if not part.Parent then
 				continue
+			end
+			if cameraPosition and (part.Position - cameraPosition).Magnitude > PADS.DRAW_DISTANCE then
+				continue -- too far to see it spin
 			end
 			local bob = math.sin(now * PADS.BOB_SPEED + pad.Phase) * PADS.BOB_HEIGHT
 			local centre = part.Position + Vector3.yAxis * (part.Size.Y / 2 + PADS.FLOAT_HEIGHT + bob)

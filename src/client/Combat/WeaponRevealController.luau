@@ -2,7 +2,8 @@
 	WeaponRevealController
 
 	The cutscene after buying a weapon (WeaponShopConfig.REVEAL), wherever the
-	player is. Movement locks and the camera moves to look along world -Z at a
+	player is, or, for a weapon bought at its pad, at REVEAL.HUB_SPOT in the
+	middle of the hub (Play's `atHub`). Movement locks and the camera moves to look along world -Z at a
 	spot on the player's +Z side, where the weapon will show; it stays still
 	(apart from shakes) until the end. Then:
 
@@ -23,6 +24,12 @@
 	The server equips the weapon at the purchase, so the real model is already
 	in hand: it's hidden on this client until the flying one lands.
 
+	The game's screen steps aside for all of it: the HUD (a HideHUDController
+	hold), the backpack, the top bar and the core UI go, and black bars slide
+	in, all given back as it ends however it ends. The glows, rays, rings and
+	sparkles are camera-facing BillboardGuis and particles on VFX textures
+	(REVEAL.LOOK), not neon parts.
+
 	Authored in Studio: Main.WeaponReveal, a hidden CanvasGroup with a UIScale
 	and Title and WeaponName TextLabels; Main.WeaponRevealContinue, a hidden
 	TextLabel.
@@ -34,6 +41,8 @@
 --//Services
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local StarterGui = game:GetService("StarterGui")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -46,6 +55,7 @@ local WeaponsConfig = require(ReplicatedStorage.Shared.Configs.WeaponsConfig)
 --//Packages
 local MovementLock = require(ReplicatedStorage.Shared.Packages.MovementLock)
 local ScriptedCamera = require(ReplicatedStorage.Shared.Packages.ScriptedCamera)
+local TopBarPlusIcon = require(ReplicatedStorage.Shared.Packages.topbarplus)
 
 --//Combat
 local Effects = require(ReplicatedStorage.Shared.Combat.Juice.Effects)
@@ -53,13 +63,16 @@ local JuiceDirector = require(ReplicatedStorage.Shared.Combat.Juice.JuiceDirecto
 local Tint = require(ReplicatedStorage.Shared.Combat.Juice.Tint)
 
 --//Controllers
+local BlackBars = require(script.Parent.Parent.UIEffects.BlackBars)
 local ConfettiController = require(script.Parent.Parent.Confetti.ConfettiController)
+local HideHUDController = require(script.Parent.Parent.UI.HideHUDController)
 local PressPrompt = require(script.Parent.Parent.UI.PressPrompt)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local localPlayer = Players.LocalPlayer
 
 local REVEAL = WeaponShopConfig.REVEAL
+local LOOK = REVEAL.LOOK
 local CAMERA_STEP = "WeaponRevealCamera"
 local WEAPON_ID_ATTRIBUTE = "WeaponId"
 -- A weapon lies with its barrel (Handle +Y) across the view and its top up.
@@ -84,6 +97,10 @@ local continuePrompt = PressPrompt.new({
 	Sound = REVEAL.CONTINUE_SOUND,
 })
 local flash: Frame? = nil
+-- Where Main.WeaponReveal was placed in Studio (it's moved below the bars).
+local bannerHome: UDim2? = nil
+-- What the screen hold took away, to give back (nil while nothing is held).
+local screenHeld: { CoreGui: { Enum.CoreGuiType }, Backpack: ScreenGui?, Modal: boolean }? = nil
 
 local function eased(alpha: number, style: Enum.EasingStyle, direction: Enum.EasingDirection?): number
 	return TweenService:GetValue(alpha, style, direction or Enum.EasingDirection.Out)
@@ -123,7 +140,8 @@ local function effectPart(shape: Enum.PartType, color: Color3, transparency: num
 	return part
 end
 
--- A flat disc that sweeps out to `size` across `normal` and fades away.
+-- A flat disc that sweeps out to `size` across `normal` and fades away (the
+-- landing ring at the feet, seen from above).
 local function shockwave(parent: Instance, centre: Vector3, normal: Vector3, size: number, color: Color3, duration: number)
 	local disc = effectPart(Enum.PartType.Cylinder, color, 0.15)
 	-- A cylinder runs along its X axis; turned so that's the normal.
@@ -135,6 +153,77 @@ local function shockwave(parent: Instance, centre: Vector3, normal: Vector3, siz
 	task.delay(duration, function()
 		disc:Destroy()
 	end)
+end
+
+-- An anchor in the world for billboards and emitters.
+local function anchorAt(parent: Instance, position: Vector3): BasePart
+	local part = Instance.new("Part")
+	part.Name = "RevealAnchor"
+	part.Size = Vector3.one * 0.1
+	part.Transparency = 1
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.CFrame = CFrame.new(position)
+	part.Parent = parent
+	return part
+end
+
+-- A camera-facing glowing image `size` studs across, drawn behind what's in
+-- front of it (ZOffset pushes it toward or away from the camera).
+local function glowImage(anchor: BasePart, image: string, size: number, color: Color3, zOffset: number): (BillboardGui, ImageLabel)
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "RevealGlow"
+	gui.Size = UDim2.fromScale(size, size)
+	gui.LightInfluence = 0
+	gui.Brightness = LOOK.BRIGHTNESS
+	gui.AlwaysOnTop = false
+	gui.ResetOnSpawn = false
+	gui.StudsOffsetWorldSpace = Vector3.new(0, 0, 0)
+	gui.Adornee = anchor
+	local label = Instance.new("ImageLabel")
+	label.BackgroundTransparency = 1
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Position = UDim2.fromScale(0.5, 0.5)
+	label.Size = UDim2.fromScale(1, 1)
+	label.Image = image
+	label.ImageColor3 = color
+	label.ImageTransparency = 1
+	label.Parent = gui
+	gui.Parent = anchor
+	-- BillboardGui has no ZOffset in studs; the anchor's own place does it.
+	if zOffset ~= 0 then
+		gui.StudsOffsetWorldSpace = TOWARD_CAMERA * zOffset
+	end
+	return gui, label
+end
+
+-- A ring image that swells from nothing to `size` studs and fades.
+local function ringPulse(parent: Instance, centre: Vector3, size: number, color: Color3, duration: number)
+	local anchor = anchorAt(parent, centre + TOWARD_CAMERA * 0.5)
+	local gui, label = glowImage(anchor, LOOK.RING_IMAGE, size, color, 0)
+	label.ImageTransparency = 0
+	label.Size = UDim2.fromScale(0.05, 0.05)
+	local info = TweenInfo.new(duration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+	TweenService:Create(label, info, { Size = UDim2.fromScale(1, 1), ImageTransparency = 1 }):Play()
+	task.delay(duration, function()
+		gui:Destroy()
+		anchor:Destroy()
+	end)
+end
+
+-- A particle emitter on `anchor` with the look's common settings.
+local function emitter(anchor: BasePart, texture: string, color: Color3): ParticleEmitter
+	local particles = Instance.new("ParticleEmitter")
+	particles.Texture = texture
+	particles.Color = ColorSequence.new(color)
+	particles.LightEmission = 1
+	particles.LightInfluence = 0
+	particles.Enabled = false
+	particles.Parent = anchor
+	return particles
 end
 
 ------------------------------------------------------------------------
@@ -181,6 +270,52 @@ local function clearDistance(from: Vector3, direction: Vector3, distance: number
 	params.RespectCanCollide = true
 	local hit = Workspace:Raycast(from, direction * distance, params)
 	return if hit then math.max(hit.Distance - REVEAL.CAMERA_WALL_GAP, 0) else distance
+end
+
+-- Takes the game's screen away for the reveal: the HUD, the backpack, the
+-- top bar and the core UI, with black bars in their place.
+local function holdScreen()
+	if screenHeld then
+		return
+	end
+	local held = { CoreGui = {}, Backpack = nil :: ScreenGui?, Modal = false }
+	for _, coreGuiType in REVEAL.HIDDEN_CORE_GUI do
+		if StarterGui:GetCoreGuiEnabled(coreGuiType) then
+			StarterGui:SetCoreGuiEnabled(coreGuiType, false)
+			table.insert(held.CoreGui, coreGuiType)
+		end
+	end
+	local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
+	local backpack = playerGui and playerGui:FindFirstChild(REVEAL.BACKPACK_GUI)
+	if backpack and backpack:IsA("ScreenGui") and backpack.Enabled then
+		backpack.Enabled = false
+		held.Backpack = backpack
+	end
+	HideHUDController.SetHold(CAMERA_STEP, true)
+	pcall(TopBarPlusIcon.setTopbarEnabled, false)
+	-- The touch joystick and jump button.
+	held.Modal = UserInputService.ModalEnabled
+	UserInputService.ModalEnabled = true
+	BlackBars.Show()
+	screenHeld = held
+end
+
+local function releaseScreen()
+	local held = screenHeld
+	if not held then
+		return
+	end
+	screenHeld = nil
+	for _, coreGuiType in held.CoreGui do
+		StarterGui:SetCoreGuiEnabled(coreGuiType, true)
+	end
+	if held.Backpack then
+		held.Backpack.Enabled = true
+	end
+	HideHUDController.SetHold(CAMERA_STEP, false)
+	pcall(TopBarPlusIcon.setTopbarEnabled, true)
+	UserInputService.ModalEnabled = held.Modal == true
+	BlackBars.Hide()
 end
 
 -- Hides (or shows again) this client's view of the weapon in hand.
@@ -232,6 +367,16 @@ local function showBanner(mySession: number, weaponId: string)
 		name.Text = WeaponsConfig.Items[weaponId].Name
 	end
 	current.GroupTransparency = 0
+	-- Below the top black bar, which draws over Main.
+	if not bannerHome then
+		bannerHome = current.Position
+	end
+	local home = bannerHome :: UDim2
+	local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
+	local bars = playerGui and playerGui:FindFirstChild("BlackBars")
+	local topBar = bars and bars:FindFirstChild("Top")
+	local barBottom = if topBar and topBar:IsA("GuiObject") then topBar.Size.Y.Scale else 0
+	current.Position = UDim2.new(home.X.Scale, home.X.Offset, math.max(home.Y.Scale, barBottom + REVEAL.BANNER_BAR_GAP), home.Y.Offset)
 	current.Visible = true
 	local scale = current:FindFirstChildOfClass("UIScale")
 	if scale then
@@ -307,42 +452,99 @@ local function chargeEmitter(parent: Instance, centre: Vector3): (BasePart, Part
 	shell.CanTouch = false
 	shell.Parent = parent
 	local lifetime = 0.5
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Shape = Enum.ParticleEmitterShape.Sphere
-	emitter.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
-	emitter.ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward
-	emitter.Color = ColorSequence.new(REVEAL.CHARGE_COLOR)
-	emitter.LightEmission = 1
-	emitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 0.45) })
-	emitter.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0), NumberSequenceKeypoint.new(1, 0.2) })
-	emitter.Lifetime = NumberRange.new(lifetime)
-	emitter.Speed = NumberRange.new(REVEAL.CHARGE_RADIUS / lifetime)
-	emitter.Rate = REVEAL.CHARGE_PARTICLE_RATE
-	emitter.LockedToPart = true
-	emitter.Parent = shell
-	return shell, emitter
+	local streaks = Instance.new("ParticleEmitter")
+	streaks.Texture = LOOK.CHARGE_TEXTURE
+	streaks.Shape = Enum.ParticleEmitterShape.Sphere
+	streaks.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
+	streaks.ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward
+	streaks.Orientation = Enum.ParticleOrientation.VelocityParallel
+	streaks.Color = ColorSequence.new(REVEAL.CHARGE_COLOR)
+	streaks.LightEmission = 1
+	streaks.LightInfluence = 0
+	streaks.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 0.08) })
+	streaks.Squash = NumberSequence.new(LOOK.CHARGE_STRETCH)
+	streaks.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.25, 0), NumberSequenceKeypoint.new(1, 0.1) })
+	streaks.Lifetime = NumberRange.new(lifetime)
+	streaks.Speed = NumberRange.new(REVEAL.CHARGE_RADIUS / lifetime)
+	streaks.Rate = REVEAL.CHARGE_PARTICLE_RATE
+	streaks.LockedToPart = true
+	streaks.Parent = shell
+	return shell, streaks
 end
 
-local function makeRays(parent: Instance): { BasePart }
-	local rays = {}
-	for _ = 1, REVEAL.RAY_COUNT do
-		local ray = effectPart(Enum.PartType.Block, REVEAL.RAY_COLOR, 1)
-		ray.Size = Vector3.new(REVEAL.RAY_WIDTH, 0.05, 0.05)
-		ray.Parent = parent
-		table.insert(rays, ray)
+-- The sunburst behind the weapon, in layers (LOOK.SUNBURST): soft glow
+-- images and fans of rays turning opposite ways. Rays are drawn as frames
+-- (thin bars fading to their tips, in a CanvasGroup) rather than images: a
+-- ray texture made for additive particles shows its black square in a
+-- BillboardGui. Hidden until the reveal fades them in.
+type SunLayer = { Gui: BillboardGui, Item: GuiObject, Spin: number, Transparency: number, Size: number }
+type Sunburst = { Anchor: BasePart, Layers: { SunLayer } }
+
+local function rayFan(gui: BillboardGui, layer: any): CanvasGroup
+	local group = Instance.new("CanvasGroup")
+	group.BackgroundTransparency = 1
+	group.AnchorPoint = Vector2.new(0.5, 0.5)
+	group.Position = UDim2.fromScale(0.5, 0.5)
+	group.Size = UDim2.fromScale(1, 1)
+	group.GroupColor3 = layer.Color
+	group.GroupTransparency = 1
+	for index = 1, layer.Count do
+		-- Each bar runs through the middle, so it's two rays opposite.
+		local ray = Instance.new("Frame")
+		ray.BorderSizePixel = 0
+		ray.BackgroundColor3 = Color3.new(1, 1, 1)
+		ray.AnchorPoint = Vector2.new(0.5, 0.5)
+		ray.Position = UDim2.fromScale(0.5, 0.5)
+		local long = if index % 2 == 0 then layer.ShortShare else 1
+		ray.Size = UDim2.fromScale(layer.Width, long)
+		ray.Rotation = (index - 1) * 180 / layer.Count
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = ray
+		local fade = Instance.new("UIGradient")
+		fade.Rotation = 90
+		fade.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.4, 0.35),
+			NumberSequenceKeypoint.new(0.5, 0),
+			NumberSequenceKeypoint.new(0.6, 0.35),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		fade.Parent = ray
+		ray.Parent = group
 	end
-	return rays
+	group.Parent = gui
+	return group
 end
 
--- The rays fan out round `centre`, across the camera's view.
-local function placeRays(rays: { BasePart }, centre: Vector3, length: number, angle: number)
-	local basis = CFrame.lookAt(centre, centre + TOWARD_CAMERA)
-	for index, ray in rays do
-		local around = angle + (index - 1) / #rays * math.pi * 2
-		-- Alternating long and short, like a sunburst.
-		local rayLength = length * (if index % 2 == 0 then 0.7 else 1)
-		ray.Size = Vector3.new(REVEAL.RAY_WIDTH, math.max(rayLength, 0.05), 0.05)
-		ray.CFrame = basis * CFrame.Angles(0, 0, around) * CFrame.new(0, rayLength / 2, 0)
+local function makeSunburst(parent: Instance, centre: Vector3): Sunburst
+	local anchor = anchorAt(parent, centre)
+	local layers = {}
+	for _, layer in LOOK.SUNBURST do
+		local gui, label = glowImage(anchor, layer.Image or "", layer.Size, layer.Color, layer.Offset)
+		local item: GuiObject = label
+		if layer.Kind == "Rays" then
+			label:Destroy()
+			item = rayFan(gui, layer)
+		end
+		table.insert(layers, { Gui = gui, Item = item, Spin = layer.Spin, Transparency = layer.Transparency, Size = layer.Size })
+	end
+	return { Anchor = anchor, Layers = layers }
+end
+
+-- `grow` 0 to 1 sizes the layers in; `angle` turns them (degrees).
+local function placeSunburst(sunburst: Sunburst, grow: number, angle: number)
+	for _, layer in sunburst.Layers do
+		layer.Gui.Size = UDim2.fromScale(layer.Size * grow, layer.Size * grow)
+		layer.Item.Rotation = angle * layer.Spin
+	end
+end
+
+local function fadeSunburst(sunburst: Sunburst, visible: boolean, time: number)
+	for _, layer in sunburst.Layers do
+		local target = if visible then layer.Transparency else 1
+		local goal = if layer.Item:IsA("CanvasGroup") then { GroupTransparency = target } else { ImageTransparency = target }
+		TweenService:Create(layer.Item, TweenInfo.new(time), goal):Play()
 	end
 end
 
@@ -351,7 +553,8 @@ end
 ------------------------------------------------------------------------
 
 -- Plays the reveal of `weaponId`.
-function WeaponRevealController.Play(weaponId: string)
+-- `atHub`: stage it at REVEAL.HUB_SPOT (the pads' purchases), not the player.
+function WeaponRevealController.Play(weaponId: string, atHub: boolean?)
 	session += 1
 	local mySession = session
 
@@ -397,18 +600,26 @@ function WeaponRevealController.Play(weaponId: string)
 		if session == mySession or died then
 			releaseCamera()
 			unlockMovement()
+			releaseScreen()
 			hideBanner(died)
 			continuePrompt:Hide()
 		end
 	end
 
 	lockMovement(humanoid)
+	holdScreen()
 	if not cameraTarget then
 		takeCamera()
 	end
 	local fromView = cameraTarget :: CFrame
 	local startView = restoreView or fromView
 	local origin = root.Position
+	local hubSpot = if atHub then Workspace:FindFirstChild("Functional") else nil
+	hubSpot = hubSpot and hubSpot:FindFirstChild(REVEAL.HUB_SPOT)
+	local staged = hubSpot ~= nil and hubSpot:IsA("BasePart")
+	if staged then
+		origin = (hubSpot :: BasePart).Position
+	end
 
 	-- The weapon on the player's +Z side (short of a wall), the camera
 	-- further along +Z looking back down -Z at it.
@@ -456,7 +667,16 @@ function WeaponRevealController.Play(weaponId: string)
 		display.Parent = folder
 		Tint.SetGlow(display, REVEAL.SILHOUETTE_COLOR, 0)
 	end
-	local shell, emitter = chargeEmitter(folder, weaponPosition)
+	local shell, chargeParticles = chargeEmitter(folder, weaponPosition)
+	-- A core of light swelling behind the silhouette as it charges.
+	local coreAnchor = anchorAt(folder, weaponPosition)
+	local _, coreGlow = glowImage(coreAnchor, LOOK.GLOW_IMAGE, LOOK.CHARGE_GLOW_SIZE, REVEAL.CHARGE_COLOR, -1)
+	local light = Instance.new("PointLight")
+	light.Color = REVEAL.GLOW_COLOR
+	light.Range = LOOK.LIGHT_RANGE
+	light.Brightness = 0
+	light.Shadows = false
+	light.Parent = coreAnchor
 	JuiceDirector.Push(REVEAL.CHARGE_PUSH, REVEAL.CHARGE_TIME, REVEAL.PEAK_HOLD, REVEAL.CAMERA_OUT_TIME)
 	local nextBeat = 0
 	local elapsed = 0
@@ -465,6 +685,10 @@ function WeaponRevealController.Play(weaponId: string)
 		local speed = REVEAL.CHARGE_SPIN_START + (REVEAL.CHARGE_SPIN_END - REVEAL.CHARGE_SPIN_START) * alpha * alpha
 		spin += math.rad(speed) * dt
 		place(weaponPosition, eased(math.min(1, alpha * 4), Enum.EasingStyle.Back))
+		local throb = 0.85 + 0.15 * math.sin(elapsed * (10 + 30 * alpha))
+		coreGlow.ImageTransparency = 1 - 0.85 * alpha
+		coreGlow.Size = UDim2.fromScale(alpha * throb, alpha * throb)
+		light.Brightness = LOOK.LIGHT_BRIGHTNESS * 0.5 * alpha
 		if elapsed >= nextBeat then
 			nextBeat = elapsed + REVEAL.BEAT_START + (REVEAL.BEAT_END - REVEAL.BEAT_START) * alpha
 			JuiceDirector.PlaySound(REVEAL.BEAT_SOUND, nil, 1 + REVEAL.BEAT_PITCH_RISE * alpha)
@@ -473,7 +697,7 @@ function WeaponRevealController.Play(weaponId: string)
 	end) then
 		return finish()
 	end
-	emitter.Enabled = false
+	chargeParticles.Enabled = false
 	task.delay(0.6, function()
 		shell:Destroy()
 	end)
@@ -492,23 +716,51 @@ function WeaponRevealController.Play(weaponId: string)
 	JuiceDirector.Shake(REVEAL.REVEAL_SHAKE)
 	dim.Brightness = REVEAL.FLASH_BRIGHTNESS
 	dim.Saturation = 0
-	TweenService:Create(dim, TweenInfo.new(REVEAL.FADE_TIME), { Brightness = 0 }):Play()
+	-- Settles to a softer dim than the charge's, so the weapon and its glow
+	-- stand out against the world while it's on show.
+	TweenService:Create(dim, TweenInfo.new(REVEAL.FADE_TIME), {
+		Brightness = REVEAL.SHOW_BRIGHTNESS,
+		Saturation = REVEAL.SHOW_SATURATION,
+	}):Play()
 	if display then
 		Tint.SetGlow(display, REVEAL.GLOW_COLOR, REVEAL.GLOW_TRANSPARENCY)
 		Tint.Flash(display, Color3.new(1, 1, 1), REVEAL.FADE_TIME)
 	end
-	Effects.Burst(weaponPosition, REVEAL.BURST_COLOR, REVEAL.BURST_PARTICLES)
-	shockwave(folder, weaponPosition, TOWARD_CAMERA, REVEAL.SHOCKWAVE_SIZE, REVEAL.GLOW_COLOR, REVEAL.SHOCKWAVE_TIME)
-	local beam = effectPart(Enum.PartType.Cylinder, REVEAL.GLOW_COLOR, REVEAL.BEAM_TRANSPARENCY)
-	local beamBase = weaponPosition - TOWARD_CAMERA * 2 - UP * REVEAL.WEAPON_HEIGHT
-	beam.Size = Vector3.new(REVEAL.BEAM_HEIGHT, REVEAL.BEAM_WIDTH, REVEAL.BEAM_WIDTH)
-	beam.CFrame = CFrame.new(beamBase + UP * REVEAL.BEAM_HEIGHT / 2) * CFrame.Angles(0, 0, math.pi / 2)
-	beam.Parent = folder
-	local rays = makeRays(folder)
-	local rayCentre = weaponPosition - TOWARD_CAMERA * 1.5
-	for _, ray in rays do
-		TweenService:Create(ray, TweenInfo.new(0.3), { Transparency = REVEAL.RAY_TRANSPARENCY }):Play()
-	end
+	-- The core bursts: one bright flare, rings swelling out, sparks flying.
+	TweenService:Create(coreGlow, TweenInfo.new(REVEAL.FADE_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		ImageTransparency = 1,
+		Size = UDim2.fromScale(LOOK.FLARE_SCALE, LOOK.FLARE_SCALE),
+	}):Play()
+	light.Brightness = LOOK.LIGHT_BRIGHTNESS * 2
+	TweenService:Create(light, TweenInfo.new(REVEAL.FADE_TIME), { Brightness = LOOK.LIGHT_BRIGHTNESS }):Play()
+	ringPulse(folder, weaponPosition, REVEAL.SHOCKWAVE_SIZE, REVEAL.GLOW_COLOR, REVEAL.SHOCKWAVE_TIME)
+	task.delay(LOOK.SECOND_RING_DELAY, function()
+		if session == mySession and folder.Parent then
+			ringPulse(folder, weaponPosition, REVEAL.SHOCKWAVE_SIZE * 0.6, Color3.new(1, 1, 1), REVEAL.SHOCKWAVE_TIME)
+		end
+	end)
+	local sparks = emitter(coreAnchor, LOOK.SPARK_TEXTURE, REVEAL.BURST_COLOR)
+	sparks.Orientation = Enum.ParticleOrientation.VelocityParallel
+	sparks.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0) })
+	sparks.Squash = NumberSequence.new(LOOK.CHARGE_STRETCH)
+	sparks.Lifetime = NumberRange.new(0.4, 0.8)
+	sparks.Speed = NumberRange.new(20, 40)
+	sparks.Drag = 5
+	sparks.SpreadAngle = Vector2.new(180, 180)
+	sparks:Emit(REVEAL.BURST_PARTICLES)
+	-- Twinkles hanging round the weapon for the showcase.
+	local twinkles = emitter(coreAnchor, LOOK.TWINKLE_TEXTURE, REVEAL.RAY_COLOR)
+	twinkles.Shape = Enum.ParticleEmitterShape.Sphere
+	twinkles.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.5, 0.45), NumberSequenceKeypoint.new(1, 0) })
+	twinkles.Lifetime = NumberRange.new(0.6, 1.1)
+	twinkles.Speed = NumberRange.new(0.5, 1.5)
+	twinkles.Rotation = NumberRange.new(0, 360)
+	twinkles.RotSpeed = NumberRange.new(-90, 90)
+	twinkles.Rate = LOOK.TWINKLE_RATE
+	coreAnchor.Size = Vector3.one * REVEAL.DISPLAY_SIZE
+	twinkles.Enabled = true
+	local sunburst = makeSunburst(folder, weaponPosition - TOWARD_CAMERA * LOOK.SUNBURST_BEHIND)
+	fadeSunburst(sunburst, true, LOOK.SUNBURST_FADE_IN)
 
 	-- 3. Showcase: the banner, then waiting on the player.
 	showBanner(mySession, weaponId)
@@ -538,15 +790,19 @@ function WeaponRevealController.Play(weaponId: string)
 		local popped = math.min(1, shown / REVEAL.POP_TIME)
 		local scale = REVEAL.POP_SCALE + (1 - REVEAL.POP_SCALE) * eased(popped, Enum.EasingStyle.Back)
 		place(weaponPosition + UP * bob, scale)
-		placeRays(rays, rayCentre, REVEAL.RAY_LENGTH * eased(math.min(1, shown / 0.3), Enum.EasingStyle.Back), rayAngle)
+		local grow = eased(math.min(1, shown / LOOK.SUNBURST_GROW_TIME), Enum.EasingStyle.Back)
+		local breathe = 1 + LOOK.SUNBURST_BREATHE * math.sin(shown * 2)
+		placeSunburst(sunburst, grow * breathe, math.deg(rayAngle))
 	end
 
 	-- 4. Finale: it streaks into the hand, where the real one appears.
 	hideBanner(false)
 	continuePrompt:Hide()
-	for _, part in { beam, table.unpack(rays) } do
-		TweenService:Create(part, TweenInfo.new(REVEAL.FADE_TIME), { Transparency = 1 }):Play()
-	end
+	fadeSunburst(sunburst, false, REVEAL.FADE_TIME * 0.6)
+	twinkles.Enabled = false
+	TweenService:Create(light, TweenInfo.new(REVEAL.FADE_TIME), { Brightness = 0 }):Play()
+	-- The world comes back to colour as the weapon flies home.
+	TweenService:Create(dim, TweenInfo.new(REVEAL.FADE_TIME), { Brightness = 0, Saturation = 0 }):Play()
 	local trailPart = display and display.PrimaryPart
 	if trailPart then
 		local a0 = Instance.new("Attachment")
@@ -566,11 +822,16 @@ function WeaponRevealController.Play(weaponId: string)
 		trail.Parent = trailPart
 	end
 	local hand = character:FindFirstChild("RightHand") :: BasePart?
-	if not animate(mySession, REVEAL.FLY_TIME, function(alpha, dt)
+	-- Staged at the hub, the weapon crosses to the player as the camera
+	-- flies back with it.
+	if not animate(mySession, if staged then REVEAL.HUB_FLY_TIME else REVEAL.FLY_TIME, function(alpha, dt)
 		spin += math.rad(REVEAL.CHARGE_SPIN_END) * dt
-		local target = if hand and hand.Parent then hand.Position else origin
+		local target = if hand and hand.Parent then hand.Position else root.Position
 		local t = eased(alpha, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		place(weaponPosition:Lerp(target, t), 1 - 0.75 * t)
+		if staged then
+			cameraTarget = view:Lerp(startView, eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+		end
 	end) then
 		return finish()
 	end
@@ -579,19 +840,21 @@ function WeaponRevealController.Play(weaponId: string)
 	end
 	hidingHeld = false
 	setHeldHidden(character, weaponId, false)
-	local landAt = if hand then hand.Position else origin
+	local landAt = if hand then hand.Position else root.Position
 	Effects.Burst(landAt, REVEAL.BURST_COLOR, REVEAL.LAND_PARTICLES)
-	local feet = origin - UP * (root.Size.Y / 2 + humanoid.HipHeight)
+	local feet = root.Position - UP * (root.Size.Y / 2 + humanoid.HipHeight)
 	-- In the Workspace: the folder goes before the ring has spread.
 	shockwave(Workspace, feet, UP, REVEAL.LAND_RING_SIZE, REVEAL.GLOW_COLOR, REVEAL.SHOCKWAVE_TIME)
 	JuiceDirector.PlaySound(REVEAL.LAND_SOUND)
 	JuiceDirector.Shake(REVEAL.LAND_SHAKE)
 	Tint.Flash(character, REVEAL.LAND_FLASH_COLOR, REVEAL.LAND_FLASH_TIME)
 
-	-- The camera eases back to where it was.
-	animate(mySession, REVEAL.CAMERA_OUT_TIME, function(alpha)
-		cameraTarget = view:Lerp(startView, eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
-	end)
+	-- The camera eases back to where it was (staged: it already has).
+	if not staged then
+		animate(mySession, REVEAL.CAMERA_OUT_TIME, function(alpha)
+			cameraTarget = view:Lerp(startView, eased(alpha, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+		end)
+	end
 	finish()
 end
 

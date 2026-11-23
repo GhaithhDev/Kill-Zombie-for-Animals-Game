@@ -19,6 +19,12 @@ local BattleConfig = {}
 -- Seconds between two Battle starts by the same party leader.
 BattleConfig.COOLDOWN = 3
 
+-- Seconds each member's root stays anchored after landing at the biome's
+-- entrance. 0: they can move at once. BattleService has already streamed
+-- every landing spot in before moving anyone, so the floor is there; the
+-- stage warp and admin teleports keep AreasConfig.STAGE_ENTRY.ANCHOR_TIME.
+BattleConfig.LAND_ANCHOR_TIME = 0
+
 -- Text on the panel and in toasts. {biome} is a biome's display name, {boss}
 -- a boss's name, {name} a player's display name.
 BattleConfig.TEXT = {

@@ -84,6 +84,10 @@ local function onBuy(player: Player)
 		Notify.Send(player, "error", TEXT.OFFER_OVER)
 		return
 	end
+	if productId() > 0 and MonetizationService.IsPurchasePending(player, productId()) then
+		Notify.Send(player, "info", TEXT.PURCHASE_PENDING)
+		return
+	end
 	if productId() > 0 then
 		MonetizationService.PromptPurchaseById(player, productId())
 	elseif RunService:IsStudio() then

@@ -104,6 +104,7 @@ local Signal = require(ReplicatedStorage.Shared.Packages.Signal)
 
 --//Modules
 local DamageMath = require(ReplicatedStorage.Shared.Combat.DamageMath)
+local PowerBoost = require(ReplicatedStorage.Shared.Combat.PowerBoost)
 local EncounterSnapshot = require(ReplicatedStorage.Shared.Combat.EncounterSnapshot)
 local EnemyAttacks = require(ReplicatedStorage.Shared.Combat.EnemyAttacks)
 local EnemyBrain = require(ReplicatedStorage.Shared.Combat.EnemyBrain)
@@ -529,13 +530,14 @@ local function newEncounter(partyId: number?, area: AreaPresence.Area, event: Ev
 	return encounter
 end
 
--- Back to full health for everyone alive in the area as its fight starts
+-- Back to full health for every living member of the fight's party as it
+-- starts, wherever they stand, not just whoever walked in
 -- (EncounterConfig.FULL_HEAL_ON_START).
-local function healMembersInside(encounter: Encounter)
+local function healMembers(encounter: Encounter)
 	if not EncounterConfig.FULL_HEAL_ON_START then
 		return
 	end
-	for _, member in membersInside(encounter) do
+	for _, member in membersOf(encounter) do
 		local character = member.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		if humanoid and humanoid.Health > 0 then
@@ -543,6 +545,10 @@ local function healMembersInside(encounter: Encounter)
 		end
 	end
 end
+
+-- Defined under Ticking; startEncounter runs it once at once, so the first
+-- wave spawns the moment the fight starts instead of on the next tick.
+local advance: (encounter: Encounter) -> ()
 
 -- `heal` only when a player walked in: a fight restarted by a party change
 -- (leaving mid-boss) mustn't hand out a free full heal.
@@ -553,9 +559,13 @@ local function startEncounter(partyId: number, areaName: string, heal: boolean?)
 	end
 	local encounter = newEncounter(partyId, area)
 	if heal then
-		healMembersInside(encounter)
+		healMembers(encounter)
 	end
+	-- Viewers first, so they get the spawn.
 	reconcileMembers(partyId)
+	if hasMemberInside(encounter) then
+		advance(encounter)
+	end
 end
 
 -- Starts a fight where the player is standing, if their party has none there
@@ -752,7 +762,7 @@ local function remainsGoingOff(encounter: Encounter, now: number): boolean
 	return false
 end
 
-local function advance(encounter: Encounter)
+function advance(encounter: Encounter)
 	local now = serverNow()
 	local phase = encounter.Phase
 	if (phase == "Wave" or phase == "Boss") and encounter.Alive <= 0 and remainsGoingOff(encounter, now) then
@@ -763,6 +773,13 @@ local function advance(encounter: Encounter)
 			encounter.WaveIndex += 1
 			setPhase(encounter, "Wave")
 			spawnWave(encounter)
+			-- A wave that is only its boss (stage III) brings it in at once,
+			-- without the BOSS_DELAY meant for after a wave's enemies die.
+			local boss = currentBoss(encounter)
+			if encounter.Alive <= 0 and boss then
+				setPhase(encounter, "Boss")
+				spawnEnemies(encounter, { boss }, true)
+			end
 		end
 	elseif phase == "Wave" then
 		if encounter.Alive <= 0 then
@@ -1400,6 +1417,7 @@ local function onHits(player: Player, records: any)
 		local weaponConfig, step = shot.Config, shot.Step
 		local fireMode = FireModes[weaponConfig.FireMode]
 		local fullDamage = DamageMath.Compute(weaponConfig, step)
+		local power = PowerBoost.MultiplierOf(player)
 		local reach = fireMode.Reach(weaponConfig, step) + EncounterConfig.RANGE_TOLERANCE
 
 		-- An Explosive shot's hits all come from the one point it burst at.
@@ -1454,6 +1472,7 @@ local function onHits(player: Player, records: any)
 				elseif fireMode.HitScale
 				then DamageMath.Scaled(weaponConfig, step, fireMode.HitScale(weaponConfig, shot.ClaimedTotal - 1))
 				else fullDamage
+			damage = DamageMath.Boosted(damage, power)
 			local crit = CritService.Decide(player, shot, id)
 			if crit then
 				damage = DamageMath.Critical(damage)

@@ -8,6 +8,11 @@ return {
 		Boost = { "rbxassetid://118423533388439" },
 		Money = { "rbxassetid://108701568917800", "rbxassetid://79110240248425", "rbxassetid://81206330782536" },
 		Gamepasses = { "rbxassetid://134920387119752" },
+		-- The Shop's Passes section (2x Money and 2x Power passes) and the two
+		-- Server Boost tiles.
+		Passes = { "rbxassetid://134920387119752", "rbxassetid://100974275509385" },
+		ServerCash = { "rbxassetid://134920387119752" },
+		ServerPower = { "rbxassetid://100974275509385" },
 		Playtime = { "rbxassetid://106702715360422" },
 		Daily = { "rbxassetid://108470961834199" },
 	},

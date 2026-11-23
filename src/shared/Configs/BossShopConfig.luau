@@ -12,10 +12,15 @@
 	  AreaPet      an animal rolled from the player's best area (RareOdds
 	               favours its rarest), its size rolled too
 	  MoneyBoost   the timed x2 income (MoneyBoostService), DurationMinutes
+	  PowerBoost   the timed x2 damage (PowerBoostService), DurationMinutes
 	  CashMinutes  Minutes of the player's income, paid at once (never less
 	               than Amount)
 	Price is in Boss Tokens.
 ]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local RewardImages = require(ReplicatedStorage.Shared.Configs.RewardImages)
 
 local BossShopConfig = {}
 
@@ -34,7 +39,7 @@ export type Item = {
 	-- The line under the picture.
 	Info: string,
 	Reward: any,
-	-- A picture for a non-animal (an animal shows its model spinning).
+	-- A picture for a non-animal (an animal shows its AnimalsConfig Image).
 	Image: string?,
 	-- Outlined in gold.
 	Featured: boolean?,
@@ -43,7 +48,8 @@ export type Item = {
 export type Section = { Title: string, Items: { Item } }
 
 local CASH_IMAGE = "rbxassetid://79110240248425"
-local BOOST_IMAGE = "rbxassetid://72395019481669"
+local BOOST_IMAGE = RewardImages.MONEY_BOOST
+local POWER_IMAGE = RewardImages.POWER_BOOST
 
 -- In order, top to bottom; prices are first picks for the balance pass.
 BossShopConfig.Sections = {
@@ -61,7 +67,8 @@ BossShopConfig.Sections = {
 		Items = {
 			{ Id = "Boost10", Name = "x2 Money", Price = 60, Info = "10 minutes", Image = BOOST_IMAGE, Reward = { Type = "MoneyBoost", DurationMinutes = 10, Multiplier = 2 } },
 			{ Id = "Boost30", Name = "x2 Money", Price = 150, Info = "30 minutes", Image = BOOST_IMAGE, Reward = { Type = "MoneyBoost", DurationMinutes = 30, Multiplier = 2 } },
-			{ Id = "Boost60", Name = "x2 Money", Price = 260, Info = "1 hour", Image = BOOST_IMAGE, Reward = { Type = "MoneyBoost", DurationMinutes = 60, Multiplier = 2 }, Featured = true },
+			{ Id = "Power10", Name = "x2 Power", Price = 60, Info = "10 minutes", Image = POWER_IMAGE, Reward = { Type = "PowerBoost", DurationMinutes = 10, Multiplier = 2, Image = POWER_IMAGE } },
+			{ Id = "Power30", Name = "x2 Power", Price = 150, Info = "30 minutes", Image = POWER_IMAGE, Reward = { Type = "PowerBoost", DurationMinutes = 30, Multiplier = 2, Image = POWER_IMAGE }, Featured = true },
 		},
 	},
 	{

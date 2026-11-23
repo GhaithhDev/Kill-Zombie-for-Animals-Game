@@ -282,6 +282,11 @@ local function step()
 	end
 end
 
+-- Whether the local player is in the middle of picking a lock.
+function LockpickController.IsPicking(): boolean
+	return session ~= nil
+end
+
 function LockpickController.Start()
 	UIRef.OnReady({ "Lockpick" }, function(resolved)
 		gui = resolved :: ScreenGui

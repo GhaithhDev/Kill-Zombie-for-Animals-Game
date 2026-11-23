@@ -78,8 +78,8 @@ the shop and the admin panel.
   mouse, R2, a tap). Touch and gamepads always auto-shoot (`AutoShoot.CanToggle` is false,
   by the last input type); there's no touch Attack button (`ATTACK_ACTION` binds R2 only). Only
   keyboard and mouse players see `HUD.AutoShoot`, a raised two-look button reading "[T]  Auto
-  Shoot: ON/OFF" (`AUTO_SHOOT.KEY`), placed and shaped in Studio; off until they turn it on, the
-  pick saved (the `AutoShoot` setting).
+  Shoot: ON/OFF" (`AUTO_SHOOT.KEY`), placed and shaped in Studio; on until they turn it off, the
+  pick saved (the `AutoShoot` setting, `Default = true`).
 - **Aim ray (`CombatConfig.AIM_RAY`):** a click, tap or the crosshair aims at what the camera ray
   meets, passing through collidable parts at least `SEE_THROUGH_TRANSPARENCY` transparent, as the
   Roblox camera does, so a see-through wall behind the player (an area's red locked wall)
@@ -355,16 +355,14 @@ Buying better weapons is the main progression.
   - `Main.Frames.WeaponShop` (`WeaponShopController`), the main way to buy: every weapon as a card
     in a sideways-scrolling strip (copied from Throw Food for Animals' Food Shop), in `Order`:
     its name, its artwork (a StringValue named by weapon id in `Assets.WeaponShopIcons`, Studio)
-    or else its model spinning (`ViewportPreview`), its DPS, and a raised button with its price
+    or else its model spinning (`ViewportPreview`), its DPS, the card's background gradient and
+    DPS pill in its `Rarity`'s colours (`WeaponsConfig` `Rarity`, `WeaponShopConfig.CARD.RARITIES`:
+    Common to Secret up the ladder), and a raised button with its price
     (green when affordable, `RaisedButton`) or EQUIP, the one in hand outlined in gold. Opening it
     scrolls to the next one to buy (`GuiScrollUtils`); `ShowWeapon(id)` opens it on that one. It
     opens from the HUD Weapons icon (its `ToggleButton` ObjectValue), or by walking into the stand
     in front of the weapon pads (`Workspace.Functional.OpenFrames.WeaponShop`). The old one-weapon
     frame is backed up in `ServerStorage._OldUI_WeaponShop_2026-11-16`.
-  - The recommended weapon (`RecommendedWeaponController`, `WeaponShopConfig.RECOMMEND`): as a
-    fight starts in the stage the player stands in, `Main.RecommendedWeapon` pops in under the
-    fight's HUD: "{weapon} recommended" (the stage's `RecommendedWeapon`: its biome's first
-    weapon for stage I, its last for II and III) and whether they're ready, own it or must buy it.
   - The pads (`WeaponPadsController`): every weapon floats and spins over its anchor part in
     `Workspace.Functional.WeaponPads` (named by weapon id; the model is Persistent for streaming),
     with a sign and a prompt: Purchase (the price on the sign) on every weapon not owned, Equip on
@@ -385,9 +383,12 @@ Buying better weapons is the main progression.
     4. Finale: the weapon streaks into the hand with a trail. The real one (equipped by the server,
        hidden locally until then) appears, with a ring at the feet.
 
-    Skipped while another cutscene has the camera.
-- Tunables: `WeaponShopConfig` (texts, the shop's cards, the recommended-weapon banner, pads,
-  reveal).
+    Skipped while another cutscene has the camera. A weapon bought at its pad is revealed at
+    `Workspace.Functional.WeaponRevealSpot` (Studio, the middle of the hub, the pads behind
+    the camera; `REVEAL.HUB_SPOT`) instead of at the player, away from the floating weapons;
+    its finale streaks the weapon from there to the player as the camera flies back
+    (`HUB_FLY_TIME`).
+- Tunables: `WeaponShopConfig` (texts, the shop's cards, pads, reveal).
 
 ### Special attacks: `SpecialAttacksConfig`, `SpecialAttackController`, `SpecialAttackService`, `Combat/SpecialAttacks`
 
@@ -466,7 +467,8 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
     `ServerStorage.KeyframeSequences.Specials`, where the published ones' sources are now.
   - `Packages/AnimationIds` resolves AnimationsConfig keys, `kfs:` included, for both
     `AnimationController` and `EnemyAnimations`.
-- **HUD (Studio):** `HUD.SpecialAttack` is a raised two-look button. `Main.ReadyColor` (orange)
+- **HUD (Studio):** `HUD.SpecialAttack` is a raised two-look button reading "[E] Special Attack"
+  (`SpecialAttacksConfig.LABEL`; `{name}` would put the special's own name back). `Main.ReadyColor` (orange)
   and `NotReadyColor` (red) switch with readiness. `FreePos.CooldownBar` shrinks with the
   cooldown, the label counts it down, and `UIScale` pops when it's ready again.
 - **Teammates** see a special through its `Show`. Its shells and shots arrive as ordinary
@@ -535,11 +537,11 @@ Every hit a player lands may crit for `CritConfig.DAMAGE_MULTIPLIER` (2) times i
   props kept their size. Stage boxes are now all 83 wide and 138 long (changed by hand on
   2026-11-17; the last ends near Z -5023). The hub's
   back wall got a module each side to meet the narrower entrance. Its header lists the rules.
-- **Area banners (`WalkInAreaController`):** each stage's marker in `Workspace.Functional.AreaEndAt`
-  (a Persistent Model, so far markers never stream out) sits at its box's far (-Z) edge; the
-  player is in the stage whose band (previous marker to its own) they stand in, and the banner
-  (`Main.Notifications.AreasIndicator.<Biome>`) shows only when the biome changes. Move the
-  marker when a stage's box changes.
+- **Area banners:** removed 2026-11-23 (the walk-in biome banner and the recommended-weapon
+  popup, `WalkInAreaController`/`RecommendedWeaponController`; their UI is backed up in
+  `ServerStorage._OldUI_AreaBanners_2026-11-23`). The `AreaEndAt` markers stay: ZoneController
+  and the stage boxes still use them. Each stage's physical `StageSign` still names it and its
+  recommended weapon.
 - **Locked walls wait for the opening:** `AreaWallsController` keeps them out of Workspace until
   `IntroGate.WhenFinished`.
 - **Presence:** "inside" means standing in the box, or having stepped out less than
@@ -582,8 +584,10 @@ Every hit a player lands may crit for `CritConfig.DAMAGE_MULTIPLIER` (2) times i
   Pads beyond `DRAW_DISTANCE` of the camera stop animating, and a pad placed before the map
   under it streamed in finds the ground once the player is near.
 - **Lifecycle:** a fight belongs to a party and an area, at most one per party per area. Walking into
-  an area starts one, healing every living member inside to full (`FULL_HEAL_ON_START`), unless the
-  run has already cleared it. Walking out doesn't end it: with no member inside it rests (`Paused`): each
+  an area starts one, healing every living party member to full wherever they stand
+  (`FULL_HEAL_ON_START`), unless the run has already cleared it. Its first wave spawns at once
+  (`START_DELAY` 0, `startEncounter` runs `advance` straight away); a wave that is only its boss
+  (stage III) brings the boss in at once, without `BOSS_DELAY`. Walking out doesn't end it: with no member inside it rests (`Paused`): each
   enemy finishes the attack it's in, then walks back to the middle of the area and waits, hurt as
   it was, until someone comes back. Nothing new starts, no wave comes, Persistent attacks wait, and
   snapshots stop once they've settled (`REST_SETTLED_DISTANCE`). It ends "Cleared" when the last wave is beaten (the run marks the stage
@@ -1017,8 +1021,9 @@ Every hit a player lands may crit for `CritConfig.DAMAGE_MULTIPLIER` (2) times i
     checked at load), and what they leave in the world goes in `Workspace.EnemyAttackProps`
     (`Combat/WorldFilter`). A solid part is always queryable, whatever its `CanQuery`, so every
     world raycast (enemy footing, projectiles, shells, corpse flings) excludes that folder and
-    the characters through `WorldFilter.Exclude`; use it for any new one. `Workspace.BossAttackAssets` holds the user's source parts for every boss;
-    copy a boss's folder there into `Shared.Assets.BossAttacks` when building its attacks.
+    the characters through `WorldFilter.Exclude`; use it for any new one. Every boss's attack parts live in
+    `Shared.Assets.BossAttacks.<Boss>` (the user's source folders in `Workspace.BossAttackAssets`
+    were deleted on 2026-11-23 once copied); a new boss's source parts go straight there.
   - **Shared parts:** `EncounterService.tickAttacks` does everything the kinds share. An enemy picks
     an attack that's off cooldown and whose kind's `Plan` says go (by `Weight`), stops (`Rooted`, so
     `EnemyBrain` doesn't walk it), and the `EnemyAttack` remote sends the name, times and plan to
@@ -1209,8 +1214,8 @@ on it unchanged.
   (`DropRain` with `Trap`: `FallingCage`s rain in three waves; one landing on a player traps
   them). Minions are `areaZombie` R6s (punch, pounce, the Zombie animations). The minion template
   must sit at model scale 1 (`GetScale()`): a Model's scale also multiplies animation offsets, so
-  the first copy (at 6.02) flung its legs about. `Workspace.Enemies.CagebreakerMinion` is the
-  user's source rig, not used.
+  the first copy (at 6.02) flung its legs about. The user's source rigs
+  (`Workspace.Bosses`, `Workspace.Enemies`) were deleted on 2026-11-23; `Assets.Enemies` holds them all.
 - **Results and Boss Tokens (`WorldBossRewards`, `WorldBossResultsController`,
   `WorldBossConfig.REWARDS`/`RESULTS`):** no damage board during the fight. The server counts each
   participant's damage to the boss (`OnHit`), animals freed (`OnRescued`) and enemies killed
@@ -1229,13 +1234,16 @@ on it unchanged.
 - **Boss Shop (`BossShopService`, `BossShopController`, `BossShopConfig`):** `Main.Frames.BossShop`
   (from the hub stand `Workspace.Functional.OpenFrames.BossShop`) builds a section per
   `BossShopConfig.Sections` entry and a card per item from the hidden `BossShopSection` and
-  `BossShopEntry` templates: name, the animal spinning (a `Pet` reward) or its `Image`, its info
-  line, and a raised Buy button with its price (green when affordable; `Featured` outlines it in
+  `BossShopEntry` templates (four cards a row, each a quarter of the row: the grid's cell is
+  scale-wide with a `UIAspectRatioConstraint` under the `UIGridLayout`): name, the animal's
+  `AnimalsConfig` Image (a `Pet` reward) or its `Image`, its info line, and a raised Buy button with its price (green when affordable; `Featured` outlines it in
   gold). Buying calls `BossShop.Buy` (Function): the server checks the item and `BUY_COOLDOWN`,
   rolls a mystery animal first (`RewardsService.RollReward`, so a failed roll takes nothing),
   takes the tokens and pays the `Reward` through `RewardsService.Grant` (items are checked with
   `IsValid` at load): animals (`Pet` with a Size, or `AreaPet` from the best area), x2 boosts
-  (`MoneyBoost`) and cash (`CashMinutes`, 30 min to 24 h of income). A new item is one config
+  (`MoneyBoost`), x2 Power (`PowerBoost`: `PowerBoostService` keeps the `PowerBoostEndsAt` Player
+  attribute, and `Combat/PowerBoost` doubles the player's damage through `DamageMath.Boosted` on
+  both sides, before a crit) and cash (`CashMinutes`, 30 min to 24 h of income). A new item is one config
   entry.
 - **Traps (`TrapService`, `Shared.Combat.Trap`, `TrapController`, `TrapConfig`):** a hazard with a
   `Trap` (`{ AssetFolder, Asset, Lock }`) locks the hit player in that cage (`PlayerCage`), stood
@@ -1340,6 +1348,8 @@ the base upgrade itself, or the Aura & Trail panel. Not after joining, and not a
 - Reward types (`DailyRewardsConfig`): `Cash`, `CashMinutes`, `MoneyBoost`, `Pet` (optional
   `Size`), `AreaPet` (rolled from the best area, `RareOdds` boosts its rarest animals). Shared by
   daily, playtime and leave rewards.
+- Reward card pictures for non-animal rewards are shared in `RewardImages` (`MONEY_BOOST`, the
+  2x Money pass icon), so an x2 Money reward looks the same everywhere.
 - The Index pays Cash only. The group reward pays Cash. `EventsConfig.Events` holds Golden Hour
   (see Quality of life).
 
@@ -1354,11 +1364,20 @@ Each came from Throw Food's newer copy of the shared template and was adapted to
   `CurrencyService.TransientMultiplier` divides them back out of the base income that sizes
   rewards and packs. Income is summed by each animal's `Size` (it once read a nonexistent
   `Scale`, so sizes paid nothing extra). A ridden base animal earns nothing.
-- **Server Boost** (`ServerBoostService`, `ServerBoostConfig`, the Shop's `ServerBoost` tile):
-  anyone buys the next tier (x2..x10) for the whole server for `DURATION`; synced through
-  Workspace attributes, shown in `HUD.ActiveEvents`. Its five products in
-  `MonetizationConfig.DevProducts.ServerBoost` (a tier set to 0 is free in Studio and refused
-  live).
+- **Server Boosts** (`ServerBoostService`, `ServerBoostConfig.Kinds`): two kinds, Cash (the
+  Shop's `ServerBoost` tile, income) and Power (`ServerPowerBoost` tile, damage through
+  `Combat/PowerBoost`). Anyone buys a kind's next tier (x2..x10) for the whole server for
+  `DURATION`; each kind has its own Workspace attributes, `HUD.ActiveEvents` icon and products
+  (`DevProducts.ServerBoost` / `ServerPowerBoost`; a 0 tier is free in Studio and refused live,
+  and a kind with every tier at 0 hides its tile live). `Shop.RequestServerBoost` sends the kind.
+- **Damage multipliers** (`Combat/PowerBoost`, `PowerBoostConfig`, `PowerBoostService`): the
+  timed x2 Power (Boss Shop), the 2x Power pass (`BoostPassesConfig.Power2x`, the
+  `Power2xPass` Player attribute) and the Server Power Boost multiply together, applied by
+  `DamageMath.Boosted` on both sides before a crit. The Shop's Passes section
+  (`PassesFrame`, once the Gamepasses section; backup in
+  `ServerStorage._OldUI_ShopGamepasses_2026-11-23`) holds the 2x Money and 2x Power pass tiles;
+  the side buttons are Daily Deal, Passes, Boosts (the two Server Boost tiles) and Money.
+  A pass whose product is 0 is granted free in Studio (`ShopService`).
 - **Golden Hour** (`GoldenHourEvent`, `GoldenHourEventController`, `GoldenHourEventConfig`): an
   `EventsService` event (natural rotation every `SECONDS_BETWEEN_NATURAL_EVENTS`, or the admin
   panel's Events tab) doubling income under `Assets.EventSkies.GoldenHour`, with a gold flash and
@@ -1503,8 +1522,6 @@ Pieces:
   CloseButton and ToggleButton.
 - `Main.Frames.NewItemPopup` (copied from Throw Food): Header.Main{Title, X}, Body{Subtitle,
   ItemName, Price, StatPill.Stat, IconCard{Icon, Preview}, Buy, Timer.Fill}.
-- `Main.RecommendedWeapon`: a hidden CanvasGroup with a UIScale, Title and Subtitle (a clone of
-  ClearedBanner).
   `Main.WeaponReveal`: hidden CanvasGroup at the top with a UIScale,
   Title and WeaponName. `Main.WeaponRevealContinue`: hidden TextLabel at the bottom, with a UIScale.
 - `Main.ClearFlash`: a full-screen white Frame, hidden. `Main.ClearedBanner`: a CanvasGroup,
@@ -1521,6 +1538,81 @@ Pieces:
   held to its shape by a `RowAspect` UIAspectRatioConstraint (so the canvas can grow), 10 px apart.
   A new row needs one too.
 
+### Text sizes (mobile flicker): `TextRenderConfig`, `TextSizeSnapper`, `BillboardTextScaler`
+
+Phones flicker text when the font atlas (every letter at every pixel size in use, in one texture)
+overflows, so text sizes and fonts are kept few:
+- **Two fonts only:** FredokaOne and DenkOne, both Regular (Satchel's hotbar keeps Roblox's BuilderSans,
+  which Roblox's own UI already draws). Every label in Studio was set to one of
+  them on 2026-11-23 (DenkOne stays DenkOne, everything else became FredokaOne); new UI uses them too.
+- **Screen UI (`TextSizeSnapper`):** every ScreenGui label with TextScaled gets a fixed TextSize, the
+  biggest of `SNAP.SIZES` that fits (each word must fit a line), measured without UIScale and again
+  when its text, font, wrapping or size changes. Managed labels carry the `TextSnap` attribute;
+  `KeepTextScaled` opts one out. A label's TextScaled reads false once it's been measured.
+  Roblox draws a fixed TextSize bigger for players who raised their Text Size setting (TextScaled
+  is never enlarged), so each size is measured as drawn (`TextService:GetTextSizeOffsetAsync`)
+  and everything is refitted when `GuiService.PreferredTextSize` changes. Studio is always at the
+  default size, so check snapped UI on a phone with a larger Text Size. A label nothing on the list
+  fits as drawn (a small box at a large Text Size: "Larger" adds 10) goes back to TextScaled.
+- **World text (`BillboardTextScaler`):** every BillboardGui sized in studs that holds text is
+  redrawn in pixels, in steps of `BILLBOARD.STEP_RATIO` (capped at `MAX_PIXELS_PER_STUD`), so it
+  still grows as you approach but has few sizes. Its size comes from an invisible twin in studs
+  (`PlayerGui.BillboardTextTwins`) that Roblox sizes as it would the original, so it matches on
+  every device (working it out from the camera came out several times too big on a phone). A Size
+  its owner sets in studs is taken as the new size. `KeepStudSize` on the BillboardGui opts it out.
+  Its letters are held under `MAX_TEXT_PIXELS` (40): the tallest line is measured after each
+  resize, and up close the sign stops growing there.
+- **SurfaceGui text** is drawn at the canvas's pixels, whatever the distance, so text SurfaceGuis keep
+  `PixelsPerStud` low (2026-11-23: stage signs 8 with `MaxDistance` 300, Boss Shop 20, leaderboards
+  20/15, upgrade sign 25, locked walls 4), which keeps their letters around 40-50 px. A new one
+  should too, rather than a high PixelsPerStud with TextScaled (that drew stage signs at 100 px).
+- Animal labels (`StatsGui`) and the "+$X" popups (`GeneratedMoneyGui`) draw within 70 studs.
+
+**How the flicker was fixed (2026-11-23), and what to check if it comes back:**
+- The cause was the font atlas overflowing on phones. It filled by area: a letter's room grows with
+  its pixel size squared, so a few huge letters cost more than hundreds of small ones. The biggest
+  share (about 85%) was SurfaceGui signs (stage signs at 100 px, each with its own words, drawn at
+  any distance), then studs-sized billboards whose letters reached 65-100 px up close. The screen UI
+  was only a few percent. Fixing the sizes of everything cut the estimate below by 71% and the
+  flicker stopped on the test phone (an iPhone, Text Size "Larger").
+- Scripts can't read the atlas (`TextService:GetFontMemoryData` needs RobloxScript), so measure it
+  from a Client execute in a playtest: for every visible text object (ScreenGui, BillboardGui and
+  SurfaceGui), its unique characters per (font, drawn pixel size, has a UIStroke) set; area = chars
+  x size squared (x2 with a stroke); sum it and rank the sets. A TextScaled label's drawn size is its
+  `TextBounds.Y` per line. Before: 39 sets, 3.4M in the hub; after: 0.97M. Any new text drawing at
+  60+ px shows straight away.
+- Studio can't reproduce phone text: it's at the default Text Size and a DPI of 1. Fixed TextSize
+  text is enlarged by the player's Text Size setting ("Larger" adds 10 px at any size), TextScaled
+  never is. `Camera.ViewportSize` and a full-screen ScreenGui agreed on the test phone (750x390 vs
+  844x390, the width less the safe area), but projecting billboard sizes from the camera still came
+  out several times too big there, hence the twins. To see a phone's numbers, a temporary client
+  module (`src/client/UI/TextDiagnostics.luau`, a `[TextDiag]` line in the console 15 s after
+  joining, read on the phone with /console in chat) printed its Text Size offset, screen sizes and
+  sample labels; its VERSION also showed when a phone was still on an old server after publishing.
+  Delete that module once it's no longer needed.
+- Tried and set aside on the user's call: removing UIScale pops on text and the per-animal "+$X"
+  popups. Plenty of games keep both without flicker; the sizes above were the real problem.
+
+### Performance and memory (2026-11-23)
+
+A test iPhone showed 952 MB of client memory. What was done, and the rules that keep it down:
+- **Nothing unused is sent to players.** Deleted at the user's word (each had its in-game copy):
+  `StarterGui.Main_Backup` (2,768 instances copied into every PlayerGui),
+  `Assets.AnimationsToReupload` (3,408), `Workspace.Bosses`, `Workspace.BossAttackAssets`,
+  `Workspace.Enemies` (source rigs, 13 Humanoids between them) and a stray `Workspace.Rig` running
+  its Animate script.
+- **Streaming:** `Workspace.StreamingTargetRadius` 1024 (was 3000, which kept nearly all 36 stages
+  on every phone). Send clients data instead of having them read far parts (see Working rules).
+- **Map:** the walls' 70%-transparent stud Textures had one on all six faces; the 828 Bottom ones
+  (never seen) were removed. `Workspace.Map` parts have CanTouch off (nothing uses Touched; queries
+  go by CanQuery), and loose decoration parts were anchored. SunRays is off (its intensity was 0.01).
+- **Per-frame costs:** `Lighting.PopupBlur` is only Enabled while its Size is above 0
+  (PopupController), since an enabled blur at 0 still costs a full-screen pass; weapon pads past
+  `WeaponShopConfig.PADS.DRAW_DISTANCE` (200) stop spinning.
+- **Measuring:** in Studio Play Solo, `Stats:GetMemoryUsageMbForTag` mixes server, client and
+  Studio, so compare before/after counts (client instances, parts, textures) rather than its MB;
+  the real numbers come from a phone's Developer Console (/console in chat, Memory tab).
+
 ## Settings (`SettingsConfig`, `SettingsService`, `SettingsClient`, `SettingsController`)
 
 Every setting is saved in the profile's `Settings` table, only once the player changes it (the
@@ -1528,7 +1620,7 @@ rest are `SettingsConfig.Items` defaults). The server sends them on join (`Setti
 saves one per `Settings.Set`, checked by `SettingsConfig.IsValid` and a rate limit. The client
 holds them in `SettingsClient` (Get, Set, Changed, IsChosen), which sends a change
 `SEND_DELAY` after the last one (a slider drag is one save). Keys: `SFXVolume`, `HideOwnPets`,
-`HideOthersPets`, `CageCutscene`, `AutoShoot` (Default nil: the device decides until picked).
+`HideOthersPets`, `CageCutscene`, `AutoShoot` (Default true: on until a keyboard and mouse player turns it off).
 Add one by adding its Items entry and a row in Studio, and listening to `SettingsClient.Changed`.
 
 ## Developer products (Open Cloud)
@@ -1648,7 +1740,9 @@ place).
 ## Growth features (home recommendation signals, 2026-11-22)
 
 Built from GDD.md's "Growth plan". Products and badges are at 0 until created (free in Studio,
-hidden live).
+hidden live); the Starter Pack product exists (3735118666, 49 Robux, created 2026-11-23,
+thumbnail `Art/KillZombies/export/products/StarterPack.png`), as does the Daily Deal
+(3735125598, 49 Robux, `DailyDeal.png`).
 
 - **Biome checkpoints (`BattleService`, `BattleController`, `BattleConfig`, `Combat/StageEntry`):**
   a biome is open for a player once they've ever reached its first stage (their best area's biome
@@ -1660,7 +1754,8 @@ hidden live).
   Leaving the hub closes it. A start (`Battle.Start`) works only for the party leader with every
   member alive and home in the safe zone, every member having reached the biome; it streams each
   member's spot in, starts the run there (`AreaRunService.SetClearedQuietly` with replace) and
-  lands them side by side inside its entrance. `StageEntry` (`ArrivalOf`, `StagesBefore`,
+  lands them side by side inside its entrance, free to move at once (`BattleConfig.LAND_ANCHOR_TIME`
+  0; the spots are streamed in first). `StageEntry` (`ArrivalOf`, `StagesBefore`,
   `AreasConfig.STAGE_ENTRY`) is shared with the stage warp and the admin Teleport.
 - **Kill Cash (`KillCashConfig`, `server/Combat/KillCash`, `KillCashController`):** every kill by a
   hit pays every member standing in the fight the stage's amount (a boss 20x;
@@ -1692,10 +1787,15 @@ hidden live).
   odds (`PartyConfig.LUCK_PER_MEMBER`), shown on `HUD.PartyBar.Luck` and toasted with the drop.
 - **Offers (`OffersConfig`, `StarterPackService`, `DailyDealService`, `OfferPopup`):** the starter
   pack (one-time product, offered for 48h from the tutorial's end: a popup, then `HUD.StarterPack`
-  with a countdown) and the daily deal (one product, a pool entry per UTC day, one buy a day,
-  `HUD.DailyDeal`). Popups are `Main.Frames.StarterPack`/`DailyDeal` (the leave reward's shell:
-  `Rewards.RowTemplate`, `Timer`, `BuyButton`). The deal's day is saved before the prompt
-  (`DailyDealPendingDay`), so a late receipt pays the deal the player saw.
+  with a countdown; its popup is `Main.Frames.StarterPack`, the leave reward's shell:
+  `Rewards.RowTemplate`, `Timer`, `BuyButton`) and the daily deal (one product, one animal a UTC
+  day, one buy a day). The deal's pool is generated: every animal of `DAILY_DEAL.MIN_RARITY`
+  (Cosmic) or rarer (`AnimalsConfig.RARITY_ORDER`/`RarityRank`) at `SIZE`, in name order. It's
+  sold in the Shop's top section, `Shop.ScrollingFrame.DailyDealFrame` (Studio, cloned from the
+  Server Boost section: `Background{AnimalImage, AnimalName, Rarity, Income, Timer, BuyButton}`)
+  with a `ShopButtons.ListLayout.DailyDeal` side button (`DailyDealController`); the old HUD tile
+  and popup are in `ServerStorage._OldUI_DailyDeal_2026-11-23`. The deal's day is saved before
+  the prompt (`DailyDealPendingDay`), so a late receipt pays the deal the player saw.
 - **Badges (`BadgesConfig`, `BadgesService`):** each biome's boss cleared, and a world boss defeated
   (`WorldBossService.Defeated`).
 
@@ -1794,13 +1894,26 @@ notifications).
   arrival.
 - **Client:** `TutorialController` refreshes every `POINTER.REFRESH_INTERVAL` and steps aside while
   `ScriptedCamera` is held, the intro runs or the character is dead. `TutorialPointer` draws the
-  ObjectiveIndicator arrow and `Shared.Assets.Tutorial.TutorialBeam` (Studio: a Beam with a VFX
+  ObjectiveIndicator arrow (with its box only round a real thing: a cage, a pad; never a bare
+  point like a stage's middle) and `Shared.Assets.Tutorial.TutorialBeam` (Studio: a Beam with a VFX
   Studio chevron, from the target (Attachment0, an Attachment in Terrain) to the root; it needs
   `Segments` above 1 or its end fades hide it all) and spotlights buttons (UIHighlight).
   `TutorialBanner` is `StarterGui.Tutorial.Banner` (its own ScreenGui at DisplayOrder 170, above the
-  spotlight; a clone of `Main.RecommendedWeapon`), hidden while a `Main.Frames` popup or anything in
-  `BANNER.YIELD_TO` shows. Its `StepBadge.Counter` reads "STEP 2/5" (`BANNER.STEP_TEXT`) and
-  `StepIcon` shows the step's Kind (`BANNER.KIND_ICONS`).
+  spotlight; a clone of `Main.RecommendedWeapon`), hidden while a `Main.Frames` popup or (outside a
+  fight) anything in `BANNER.YIELD_TO` shows. In a fight it slides to the right side and shrinks
+  (`BANNER.FIGHT_LAYOUT`), and back as the fight ends. Its `StepBadge.Counter` reads "STEP 2/5"
+  (`BANNER.STEP_TEXT`) and `StepIcon` shows the step's Kind (`BANNER.KIND_ICONS`), or a kind's own
+  `Icon` (Buy: the weapon's shop artwork, `WeaponShopController.ArtworkOf`).
+- **Cut-down HUD (`TutorialHUD`, `TutorialConfig.HUD.HIDE`):** until the last step, every listed
+  piece is held hidden, leaving the cash, the Weapons icon, the special attack and the fight's bar;
+  a step's `ShowHUD` brings pieces back (the boss step's Battle button). It holds them through
+  `UI/HUDGate`, a keyed per-element hide that remembers what the element's owner wants: any
+  script that shows or hides a piece that can be held uses `HUDGate.SetVisible`/`IsVisible`
+  (a direct hide can't be seen while it's held). List the piece, not a parent some script
+  shows and hides (`BattleBar`'s buttons, not `BattleBar`).
+- **The boss step** (`LeadTo = "Goal"`, `HomeButton`, `HomeHints`): at home in the hub the Battle
+  button is spotlit; anywhere else the arrow and beam point at Green Fields III's middle, through
+  the fights before it too.
 - **Analytics:** the Onboarding funnel (Creator Hub > Analytics > Funnels) logs reaching the
   tutorial, the cutscene's end and every step (`FunnelAnalytics`), so drop-off shows per step.
 - Gamepad players place a held animal with R2 (`PlotConfig.GAMEPAD_PLACE_*`), on the ground in
@@ -1824,8 +1937,9 @@ notifications).
   speeding the Zombie's walk cycle up to match. `EnemyBrain` never steps an enemy past its stop
   point, and pushes crowded enemies apart at a fixed `EncounterConfig.SEPARATION_RATE` (it once
   grew with walk speed, which made fast groups shake).
-- **Leftovers kept on purpose:** `StarterGui.Main_Backup` and the egg/bat backups in `ServerStorage`
-  are the user's and untouched.
+- **Leftovers:** the egg/bat backups in `ServerStorage` are the user's and untouched. Anything that
+  isn't used in play goes in ServerStorage or is deleted, never in StarterGui, ReplicatedStorage or
+  Workspace, where every player downloads it (see Performance).
 - **`MoveTo` gets cancelled:** while a weapon faces a target, `WeaponController` sets the root
   CFrame every frame, which cancels `Humanoid:MoveTo`. Keyboard and gamepad input are fine;
   click-to-move would break.

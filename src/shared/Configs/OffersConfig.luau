@@ -1,7 +1,7 @@
 --[[
 	OffersConfig
 
-	The two Robux offers on the HUD, each a developer product
+	The two Robux offers, each a developer product
 	(MonetizationConfig.DevProducts) whose rewards pay through
 	RewardsService.Grant, in the daily rewards' vocabulary
 	(DailyRewardsConfig.DailyReward).
@@ -12,18 +12,23 @@
 	STARTER_PACK.OFFER_HOURS; after that it's gone.
 
 	Daily deal (DailyDealService, DailyDealController): one product, a
-	different deal every day. Today's deal is picked from DAILY_DEAL.Pool by
-	the UTC date, so it's the same for everyone in every server, and the tile
-	counts down to midnight UTC. One purchase per player per day. Keeping it
-	fresh is adding entries to the pool; the product never changes, and its
-	Roblox prompt only shows its fixed name, icon and price, so name it
-	"Daily Deal" with a mystery icon.
+	different animal every day, sold in the Shop's Daily Deal section. Today's
+	deal is picked from DAILY_DEAL.Pool by the UTC date, so it's the same for
+	everyone in every server, and the section counts down to midnight UTC.
+	One purchase per player per day. The pool is every animal of MIN_RARITY or
+	rarer; the product never changes, and its Roblox prompt only shows its
+	fixed name, icon and price, so it's named "Daily Deal" with a mystery icon.
 
-	Both popups are Main.Frames.<StarterPack|DailyDeal> (Studio, the leave
-	reward's shell): Header.Main.Title, Message, Rewards.RowTemplate (Icon.Image,
-	Label), Timer, BuyButton. Products left at 0 are free in Studio and hidden
-	in a live game.
+	The starter pack's popup is Main.Frames.StarterPack (Studio, the leave
+	reward's shell): Header.Main.Title, Message, Rewards.RowTemplate
+	(Icon.Image, Label), Timer, BuyButton. Products left at 0 are free in
+	Studio and hidden in a live game.
 ]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local AnimalsConfig = require(ReplicatedStorage.Shared.Configs.AnimalsConfig)
+local RewardImages = require(ReplicatedStorage.Shared.Configs.RewardImages)
 
 local OffersConfig = {}
 
@@ -39,7 +44,7 @@ OffersConfig.STARTER_PACK = {
 	-- rare odds, a 30-minute x2 boost and 30 minutes of income.
 	REWARDS = {
 		{ Type = "AreaPet", RareOdds = 3, Size = "Big" },
-		{ Type = "MoneyBoost", DurationMinutes = 30, Multiplier = 2, Image = "rbxassetid://72395019481669" },
+		{ Type = "MoneyBoost", DurationMinutes = 30, Multiplier = 2, Image = RewardImages.MONEY_BOOST },
 		{ Type = "CashMinutes", Minutes = 30, Amount = 25_000, Image = "rbxassetid://79110240248425" },
 	},
 }
@@ -49,39 +54,43 @@ OffersConfig.DAILY_DEAL = {
 	-- Shifts which pool entry falls on which day (0 = the epoch's day 0 gets
 	-- the first entry).
 	DAY_OFFSET = 0,
-	-- The deals, one a day in turn. Name is the popup's Message. About half
-	-- are animals, always Big or Huge; the rest boost and Cash bundles worth
-	-- well over the price. Deal-only animals (sold nowhere else, with their
-	-- own Index entry) go here once their models exist; until then the pool
-	-- sells each biome's rarest animals at Huge.
-	Pool = {
-		{ Name = "Huge Wolf", Rewards = { { Type = "Pet", Name = "Wolf", Size = "Huge" } } },
-		{ Name = "Boost Bundle", Rewards = {
-			{ Type = "MoneyBoost", DurationMinutes = 60, Multiplier = 2, Image = "rbxassetid://72395019481669" },
-			{ Type = "CashMinutes", Minutes = 30, Amount = 25_000, Image = "rbxassetid://79110240248425" },
-		} },
-		{ Name = "Huge Frog", Rewards = { { Type = "Pet", Name = "Frog", Size = "Huge" } } },
-		{ Name = "Cash Crate", Rewards = { { Type = "CashMinutes", Minutes = 90, Amount = 50_000, Image = "rbxassetid://79110240248425" } } },
-		{ Name = "Huge Scorpion", Rewards = { { Type = "Pet", Name = "Scorpion", Size = "Huge" } } },
-		{ Name = "Lucky Animal", Rewards = { { Type = "AreaPet", RareOdds = 10, Size = "Big" } } },
-		{ Name = "Huge Tiger", Rewards = { { Type = "Pet", Name = "Tiger", Size = "Huge" } } },
-		{ Name = "Mega Boost", Rewards = {
-			{ Type = "MoneyBoost", DurationMinutes = 120, Multiplier = 2, Image = "rbxassetid://72395019481669" },
-		} },
-		{ Name = "Huge Yeti", Rewards = { { Type = "Pet", Name = "Yeti", Size = "Huge" } } },
-		{ Name = "Big Bundle", Rewards = {
-			{ Type = "AreaPet", RareOdds = 5, Size = "Big" },
-			{ Type = "CashMinutes", Minutes = 45, Amount = 40_000, Image = "rbxassetid://79110240248425" },
-		} },
-		{ Name = "Huge Lava Turtle", Rewards = { { Type = "Pet", Name = "Lava Turtle", Size = "Huge" } } },
-		{ Name = "Cash Vault", Rewards = { { Type = "CashMinutes", Minutes = 180, Amount = 100_000, Image = "rbxassetid://79110240248425" } } },
-		{ Name = "Huge Kraken", Rewards = { { Type = "Pet", Name = "Kraken", Size = "Huge" } } },
-		{ Name = "Lucky Bundle", Rewards = {
-			{ Type = "AreaPet", RareOdds = 10, Size = "Huge" },
-			{ Type = "MoneyBoost", DurationMinutes = 30, Multiplier = 2, Image = "rbxassetid://72395019481669" },
-		} },
-	},
+	-- The deal is one animal of this rarity or rarer (AnimalsConfig.
+	-- RARITY_ORDER), at SIZE. Every such animal is in the pool, so a new
+	-- Cosmic, Secret or Eternal animal joins the deals by itself.
+	-- Changing these, or adding, renaming or re-rarity-ing such an animal,
+	-- reshuffles which deal falls on which day (DealOn indexes the pool), so
+	-- ship it with every server updating at once.
+	MIN_RARITY = "Cosmic",
+	SIZE = "Huge",
+	-- Filled below: { Name = "Huge Kraken", Animal = "Kraken", Size,
+	-- Rewards = { the Pet reward } }, one a day in turn.
+	Pool = {} :: { { Name: string, Animal: string, Size: string, Rewards: { any } } },
 }
+
+-- The pool, in name order: every animal at MIN_RARITY or rarer. Name order
+-- mixes the biomes, so the days don't climb from weakest to strongest.
+do
+	local deal = OffersConfig.DAILY_DEAL
+	local minRank = AnimalsConfig.RarityRank(deal.MIN_RARITY)
+	assert(minRank > 0, `OffersConfig: DAILY_DEAL.MIN_RARITY "{deal.MIN_RARITY}" isn't a rarity`)
+	assert(AnimalsConfig.IsSize(deal.SIZE), `OffersConfig: DAILY_DEAL.SIZE "{deal.SIZE}" isn't a size`)
+	local names = {}
+	for name, pet in AnimalsConfig.Pets do
+		if AnimalsConfig.RarityRank(pet.Rarity) >= minRank then
+			table.insert(names, name)
+		end
+	end
+	table.sort(names)
+	for _, name in names do
+		table.insert(deal.Pool, {
+			Name = AnimalsConfig.GetDisplayName(name, deal.SIZE),
+			Animal = name,
+			Size = deal.SIZE,
+			Rewards = { { Type = "Pet", Name = name, Size = deal.SIZE } },
+		})
+	end
+	assert(#deal.Pool > 0, "OffersConfig: no animal is rare enough for the daily deal")
+end
 
 -- Shared text. {time} is a countdown ("23:59:59").
 OffersConfig.TEXT = {
@@ -89,11 +98,15 @@ OffersConfig.TEXT = {
 	BUY_FALLBACK = "BUY",
 	BOUGHT = "BOUGHT",
 	ALREADY_BOUGHT = "You already bought this.",
+	-- A second press while the first purchase is still going through.
+	PURCHASE_PENDING = "Your purchase is on its way!",
 	OFFER_OVER = "This offer has ended.",
 	UNAVAILABLE = "This offer isn't available yet.",
 	THANKS = "Thanks! Enjoy your {offer}!",
-	-- The HUD tile while the deal is bought for today.
-	TILE_BOUGHT = "Bought!",
+	-- The Shop's Daily Deal section: the countdown to the next deal, and the
+	-- animal's income line ({income} like the Cash counter).
+	NEXT_DEAL = "New deal in {time}",
+	DEAL_INCOME = "${income}/s",
 }
 
 -- Today's deal number (UTC day count since the epoch) for a server time.

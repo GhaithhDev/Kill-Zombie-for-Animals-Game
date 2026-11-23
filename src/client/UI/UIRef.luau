@@ -40,6 +40,16 @@ function UIRef.Await(path: { string }): Instance
 	return InstanceUtils.AwaitPath(UIRef.PlayerGui(), path, "UIRef")
 end
 
+-- The instance at a path under PlayerGui if it has arrived, else nil; never
+-- yields. For code that polls (the tutorial) rather than waits.
+function UIRef.Find(path: { string }): Instance?
+	local node: Instance? = LocalPlayer:FindFirstChild("PlayerGui")
+	for _, name in path do
+		node = node and node:FindFirstChild(name)
+	end
+	return node
+end
+
 -- Non-blocking form, for Init and anywhere else a yield would hold something up.
 function UIRef.OnReady(path: { string }, callback: (resolved: Instance) -> ())
 	task.spawn(function()

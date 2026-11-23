@@ -25,6 +25,7 @@ local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local ProximityPromptsUtils = require(ReplicatedStorage.Shared.Packages.ProximityPromptsUtils)
 local Trove = require(ReplicatedStorage.Shared.Packages.Trove)
+local HUDGate = require(script.Parent.Parent.UI.HUDGate)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local localPlayer = Players.LocalPlayer
@@ -70,7 +71,7 @@ local function RefreshRideButton()
 		return
 	end
 	local mounted = MountController.IsMounted()
-	rideButtonFrame.Visible = mounted or heldAnimalTool ~= nil
+	HUDGate.SetVisible(rideButtonFrame, mounted or heldAnimalTool ~= nil)
 	-- Raised button: green Ride is its Ready look, red Dismount its NotReady one.
 	local main = rideButton and rideButton:FindFirstChild("Main")
 	if main then

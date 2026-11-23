@@ -9,8 +9,8 @@
 export type Item = {
 	-- "boolean" or "number".
 	Type: string,
-	-- What a player who never changed it gets. nil = decided by the client (the
-	-- auto-shoot follows the device until the player picks).
+	-- What a player who never changed it gets. nil = decided by the client
+	-- until the player picks.
 	Default: any,
 	-- For numbers: the allowed range.
 	Min: number?,
@@ -28,8 +28,9 @@ SettingsConfig.Items = {
 	-- The camera follows the reward cages as they fall; off, they just land.
 	CageCutscene = { Type = "boolean", Default = true },
 	-- The weapon fires on its own at the nearest enemy (the HUD's ON/OFF button).
-	-- Keyboard and mouse only; touch and gamepads always auto-shoot.
-	AutoShoot = { Type = "boolean", Default = nil },
+	-- On until a keyboard and mouse player turns it off; touch and gamepads
+	-- always auto-shoot.
+	AutoShoot = { Type = "boolean", Default = true },
 } :: { [string]: Item }
 
 -- Seconds the client waits after the last change before saving it, so a

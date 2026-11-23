@@ -198,6 +198,23 @@ WorldBossConfig.OBJECTIVE = {
 	RESCUED_YOU = "You freed a {animal}! It's in your backpack.",
 }
 
+-- While the boss is shielded, an arrow (ObjectiveIndicator) and a beam from
+-- the character (Shared.Assets.Tutorial.TutorialBeam) point each fighter at
+-- the nearest cage still locked (RescuePointerController). Hidden while
+-- picking a lock or trapped.
+WorldBossConfig.RESCUE_POINTER = {
+	-- Seconds between re-picking the nearest cage.
+	REFRESH_INTERVAL = 0.2,
+	-- A cage this much nearer than the one pointed at takes over (studs), so
+	-- the arrow doesn't flick between two cages at the same distance.
+	SWITCH_MARGIN = 4,
+	-- Text by the arrow ("" for none), and the colour of the arrow and its box.
+	LABEL = "Free me!",
+	COLOR = Color3.fromRGB(90, 220, 255),
+	-- Hide the beam within this many studs of the cage (the arrow stays).
+	BEAM_HIDE_DISTANCE = 10,
+}
+
 -- HUD.TopCenter.WorldBossTimer.Countdown, the label at the top middle, per
 -- phase. {time} becomes the time until the join window opens, e.g. "4:35";
 -- {bossFight} becomes BOSS_FIGHT_WORDS in BOSS_FIGHT_COLOR. A phase with no

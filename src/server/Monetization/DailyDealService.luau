@@ -7,11 +7,13 @@
 	in every server), one purchase per player per day.
 
 	Buying (Offers.BuyDailyDeal) is refused if today's deal was already
-	bought; otherwise today's day number is saved on the profile
+	bought, or a prompt for it is still open or its receipt is on the way
+	(MonetizationService.IsPurchasePending); otherwise today's day number is saved on the profile
 	(DailyDealPendingDay) and the product prompted. The receipt
 	(save-confirmed) pays that saved day's deal, so a receipt landing after
 	midnight still pays the deal the player saw, and marks it bought
-	(DailyDealBoughtDay, which replicates so the tile reads BOUGHT). A product
+	(DailyDealBoughtDay, which replicates so the Shop's Buy button reads
+	BOUGHT). A product
 	left at 0 is granted free in Studio.
 
 	Tunables: OffersConfig.DAILY_DEAL.
@@ -73,6 +75,12 @@ local function onBuy(player: Player)
 	local day = today()
 	if DataManager.Get(player, BOUGHT_KEY) == day then
 		Notify.Send(player, "error", TEXT.ALREADY_BOUGHT)
+		return
+	end
+	-- A prompt still open, or bought with its receipt on the way: a second one
+	-- would charge twice for the same day's deal.
+	if productId() > 0 and MonetizationService.IsPurchasePending(player, productId()) then
+		Notify.Send(player, "info", TEXT.PURCHASE_PENDING)
 		return
 	end
 	DataManager.Set(player, PENDING_KEY, day)

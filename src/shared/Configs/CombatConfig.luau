@@ -221,7 +221,7 @@ CombatConfig.ATTACK_ACTION = "WeaponAttack"
 -- Auto-shoot (AutoShoot, AutoShootButtonController): while on, the weapon
 -- fires by itself at the nearest enemy in range; while off, only on a press.
 -- Always on for touch and gamepads; keyboard and mouse players flip it with
--- the HUD's ON/OFF button or KEY (off until they do).
+-- the HUD's ON/OFF button or KEY (on until they turn it off).
 CombatConfig.AUTO_SHOOT = {
 	KEY = Enum.KeyCode.T, -- flips it on a keyboard
 	-- The button's text (only keyboard and mouse players see the button).

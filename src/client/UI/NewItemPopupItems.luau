@@ -91,6 +91,8 @@ local Weapon: Kind = {
 			Stat = TextTemplate.Fill(WeaponShopConfig.CARD.POWER_TEXT, {
 				dps = NumberFormat.Format(math.floor(WeaponStats.DamagePerSecond(weapon))),
 			}),
+			-- The weapon's shop artwork; its model spins only when it has none.
+			Image = WeaponShopController.ArtworkOf(id),
 			Model = if model and model:IsA("Model") then model else nil,
 			Rotation = WeaponShopConfig.CARD.MODEL_ROTATION,
 		}

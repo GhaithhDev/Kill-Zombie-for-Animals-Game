@@ -35,6 +35,7 @@ local ShopGiftConfig = {}
 
 ShopGiftConfig.Items = {
 	Money2x = { Kind = "Pass", Name = "2x Money", Category = "Boosts", PassId = "Money2x", FallbackPack = 5 },
+	Power2x = { Kind = "Pass", Name = "2x Power", Category = "Boosts", PassId = "Power2x", FallbackPack = 5 },
 } :: { [string]: Item }
 
 -- One per money pack, in PacksConfig order: MoneyPack1, MoneyPack2...
@@ -72,7 +73,21 @@ ShopGiftConfig.MAILBOX_TOPIC = "ShopGiftMailbox"
 -- for next time.
 ShopGiftConfig.PROFILE_WAIT = 20
 
--- The picker (Main.Frames.GiftShop, Studio). {item}: the item's name.
+-- The picker: a side panel on the Shop's left (Main.Frames.Shop.GiftShop,
+-- Studio) that grows in from its right edge. Seconds, and the scale it pops
+-- from when switching to another item while open.
+ShopGiftConfig.PANEL = {
+	OPEN_TIME = 0.35,
+	CLOSE_TIME = 0.2,
+	SWITCH_SCALE = 0.92,
+	-- When the panel wouldn't fit beside the Shop, the Shop shrinks and
+	-- slides over this long so both fit, keeping this share of the screen's
+	-- width clear at each side.
+	FIT_TIME = 0.3,
+	SCREEN_MARGIN = 0.015,
+}
+
+-- The picker's texts. {item}: the item's name.
 ShopGiftConfig.TEXT = {
 	TITLE = "Gift {item}",
 	SEND = "GIFT",
