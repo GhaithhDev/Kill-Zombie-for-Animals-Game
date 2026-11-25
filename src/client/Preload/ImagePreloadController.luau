@@ -53,6 +53,9 @@ local function PreloadImages()
 end
 
 function ImagePreloadController.Start()
+	if not AnimalsConfig.KEEP_PICTURES_LOADED then
+		return
+	end
 	task.spawn(PreloadImages)
 end
 

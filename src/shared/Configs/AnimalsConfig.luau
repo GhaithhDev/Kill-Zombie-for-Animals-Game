@@ -146,6 +146,13 @@ AnimalsConfig.DEFAULT_SIZE = "Normal"
 -- How many of an area's rarest animals a reward's RareOdds boosts.
 AnimalsConfig.RARE_ODDS_COUNT = 2
 
+-- Keep every animal picture loaded all session (ImagePreloadController), so a
+-- card never shows blank the first time an animal appears. Off (2026-11-24):
+-- 66 of the 72 pictures are 1024x1024 (about 359 MB uncompressed held all
+-- session), and tested on a phone the Index's pictures were already in when it
+-- opened without it, so the loading screen's download is enough.
+AnimalsConfig.KEEP_PICTURES_LOADED = false
+
 -- Every rarity, commonest first, for "this rarity or rarer" checks.
 AnimalsConfig.RARITY_ORDER = { "Common", "UnCommon", "Rare", "Epic", "Legendary", "Mythic", "Cosmic", "Secret", "Eternal" }
 

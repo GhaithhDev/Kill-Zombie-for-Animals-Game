@@ -76,6 +76,13 @@ return {
 		-- Claims the offline earnings popup's cash times
 		-- OfflineEarningsConfig.BOOST.MULTIPLIER (OfflineEarningsService).
 		OfflineEarningsBoost = 3733506963,
+		-- +SpeedUpgradeConfig.PER_PURCHASE walk speed for good, up to
+		-- MAX_PURCHASES times (SpeedUpgradeService). A 0 is free in Studio and
+		-- hides the Shop tile live.
+		SpeedUpgrade = 3736239015, -- "+2 Walk Speed", 19 Robux, created 2026-11-26
+		-- Opens the cages a player didn't pick, while they're offered
+		-- (CageService, CagesConfig.REST). Bought each time.
+		OpenRestCages = 3736208372, -- "Open The Rest", 29 Robux, created 2026-11-25
 		-- Gifting a shop item to another player (ShopGiftService), one product
 		-- per ShopGiftConfig.Items entry, priced like the item (a 0 is free in
 		-- Studio and hidden live).

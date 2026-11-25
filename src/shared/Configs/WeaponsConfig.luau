@@ -79,6 +79,10 @@ export type Weapon = {
 	-- part (the grip); the swing trail uses TrailTop/TrailBottom attachments,
 	-- and a gun's shots leave from its Muzzle attachment.
 	Model: string,
+	-- Optional: how big it shows on its weapon pad, as a multiplier of
+	-- WeaponShopConfig.PADS.DISPLAY_SIZE (its longest side there; 1 if unset).
+	-- It's raised to match, its bottom staying where a 1's would be.
+	PadScale: number?,
 	-- Module name under ReplicatedStorage.Shared.Combat.FireModes: "Melee"
 	-- (a hitbox in front of the player), "Projectile" (a gun), "Explosive"
 	-- (a gun whose shells burst, hurting everything around), "Stream" (a
@@ -244,6 +248,7 @@ WeaponsConfig.Items = {
 		Price = 0,
 		Rarity = "Common",
 		Model = "Sword",
+		PadScale = 2,
 		FireMode = "Melee",
 		-- A three-step chain: Forehand Slash, Backhand Rise, Lunging Thrust
 		-- (tools/MeleePoses.luau; each HitTime matches its animation's hit
@@ -300,6 +305,7 @@ WeaponsConfig.Items = {
 		Price = 5_000,
 		Rarity = "Common",
 		Model = "Katana",
+		PadScale = 2,
 		FireMode = "Melee",
 		-- A three-step chain: a diagonal cut, a flat cut, then the Rising Moon
 		-- Cut finisher, a vertical cut ripping straight up from a crouch
@@ -344,6 +350,7 @@ WeaponsConfig.Items = {
 		Price = 150_000,
 		Rarity = "UnCommon",
 		Model = "Greatsword",
+		PadScale = 2,
 		FireMode = "Melee",
 		ChainAttack = true,
 		Damage = 60,
@@ -430,6 +437,7 @@ WeaponsConfig.Items = {
 		Price = 450_000,
 		Rarity = "Rare",
 		Model = "SubmachineGun",
+		PadScale = 2,
 		FireMode = "Projectile",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- 50 a second.
@@ -462,6 +470,7 @@ WeaponsConfig.Items = {
 		Price = 900_000,
 		Rarity = "Rare",
 		Model = "Rifle",
+		PadScale = 2,
 		FireMode = "Projectile",
 		Damage = 315,
 		Cooldown = 0.6,
@@ -496,6 +505,7 @@ WeaponsConfig.Items = {
 		Price = 3_000_000,
 		Rarity = "Rare",
 		Model = "Shotgun",
+		PadScale = 2,
 		FireMode = "Projectile",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- Per pellet.
@@ -532,6 +542,7 @@ WeaponsConfig.Items = {
 		Price = 12_000_000,
 		Rarity = "Epic",
 		Model = "Minigun",
+		PadScale = 2,
 		FireMode = "Projectile",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		Damage = 190,
@@ -571,6 +582,7 @@ WeaponsConfig.Items = {
 		Price = 25_000_000,
 		Rarity = "Epic",
 		Model = "FreezeGun",
+		PadScale = 2,
 		FireMode = "Stream",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- Per tick, to each enemy in the snow: 60 a second.
@@ -610,6 +622,7 @@ WeaponsConfig.Items = {
 		Price = 90_000_000,
 		Rarity = "Legendary",
 		Model = "GrenadeLauncher",
+		PadScale = 2,
 		FireMode = "Explosive",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- At the middle of the blast; EXPLOSIVE's falloff takes it to half at
@@ -656,6 +669,7 @@ WeaponsConfig.Items = {
 		Price = 175_000_000,
 		Rarity = "Legendary",
 		Model = "Flamethrower",
+		PadScale = 2,
 		FireMode = "Stream",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- Per tick, to each enemy in the flames: 100 a second.
@@ -690,6 +704,7 @@ WeaponsConfig.Items = {
 		Price = 350_000_000,
 		Rarity = "Mythic",
 		Model = "HarpoonGun",
+		PadScale = 2,
 		FireMode = "Projectile",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		Damage = 9_500,
@@ -731,6 +746,7 @@ WeaponsConfig.Items = {
 		Price = 700_000_000,
 		Rarity = "Mythic",
 		Model = "RocketLauncher",
+		PadScale = 2,
 		FireMode = "Explosive",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- At the middle of the blast; EXPLOSIVE's falloff takes it to half at
@@ -782,6 +798,7 @@ WeaponsConfig.Items = {
 		Price = 6_000_000_000,
 		Rarity = "Secret",
 		Model = "ApocalypseMinigun",
+		PadScale = 2,
 		FireMode = "Explosive",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- At the middle of each round's blast; EXPLOSIVE's falloff takes it to
@@ -831,6 +848,7 @@ WeaponsConfig.Items = {
 		Price = 2_000_000_000,
 		Rarity = "Cosmic",
 		Model = "LaserRifle",
+		PadScale = 2,
 		FireMode = "Beam",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- Per tick, to each enemy in the beam: 150 a second.
@@ -873,6 +891,7 @@ WeaponsConfig.Items = {
 		Price = 3_000_000_000,
 		Rarity = "Cosmic",
 		Model = "TeslaGun",
+		PadScale = 2,
 		FireMode = "Chain",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- To its first target; each jump does JumpFalloff of the one before:
@@ -921,6 +940,7 @@ WeaponsConfig.Items = {
 		Price = 4_000_000_000,
 		Rarity = "Secret",
 		Model = "PlasmaCannon",
+		PadScale = 2,
 		FireMode = "Explosive",
 		Grip = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0),
 		-- At the middle of the blast; EXPLOSIVE's falloff takes it to half at
@@ -1044,6 +1064,11 @@ for id, weapon in WeaponsConfig.Items do
 				error(`WeaponsConfig.{id}.Projectile.{field} must be a {stat.Type}`)
 			end
 		end
+	end
+
+	local padScale = weapon.PadScale
+	if padScale ~= nil and (typeof(padScale) ~= "number" or padScale <= 0) then
+		error(`WeaponsConfig.{id}.PadScale must be a number above 0`)
 	end
 
 	if weapon.FireMode == "Chain" then

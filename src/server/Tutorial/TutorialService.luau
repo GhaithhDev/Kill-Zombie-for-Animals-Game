@@ -23,10 +23,11 @@
 	Each step is logged to the Onboarding funnel (Creator Hub > Analytics >
 	Funnels): reaching the tutorial, the cutscene's end, then every step.
 
-	A step with SpawnAt moves every character the player spawns at home (not
-	one a paid revive puts back where it fell) to that part while it's their
-	current step, so a new player starts at the first fight
-	instead of the hub (through CharacterMover, which streams the spot in).
+	A step with SpawnAt puts every character the player spawns at home (not
+	one a paid revive puts back where it fell) on that part while it's their
+	current step, so a new player starts at the first fight instead of in
+	their base. BaseSpawnService owns where characters spawn and asks
+	SpawnDestination first, so the two never fight over a character.
 
 	Kinds take other services from Start's Services, since most of them require
 	this module's caller (CageService reads CageLuck).
@@ -53,7 +54,6 @@ local Notify = require(ReplicatedStorage.Shared.Modules.Notify)
 --//Services
 local DataManager = require(ServerScriptService.Server.Data.Manager)
 local FunnelAnalytics = require(ServerScriptService.Server.Analytics.FunnelAnalytics)
-local CharacterMover = require(ServerScriptService.Server.World.CharacterMover)
 
 local Kinds = script.Parent.Kinds
 local Kind = require(Kinds.Kind)
@@ -228,7 +228,7 @@ local function spawnCFrame(partName: string): CFrame?
 	if not part or not part:IsA("BasePart") then
 		if not warnedSpawns[partName] then
 			warnedSpawns[partName] = true
-			warn(`TutorialService: no part Workspace.Functional.{partName}, so new players spawn in the hub`)
+			warn(`TutorialService: no part Workspace.Functional.{partName}, so new players spawn in their base`)
 		end
 		return nil
 	end
@@ -240,24 +240,17 @@ local function spawnCFrame(partName: string): CFrame?
 	return CFrame.lookAt(position, position + look)
 end
 
--- Moves a newly spawned character to its current step's SpawnAt part, if any.
-local function onCharacterAdded(player: Player, character: Model)
-	DataManager.YieldUntilLoadedOrReleased(player)
-	if player.Parent ~= Players or player.Character ~= character or not DataManager.GetData(player) or isCompleted(player) then
-		return
+-- Where a character the player spawns at home goes while the tutorial runs:
+-- the current step's SpawnAt part, or nil (then it spawns in their base).
+-- BaseSpawnService calls this once the profile has loaded. Also returns how
+-- long the root stays anchored there.
+function TutorialService.SpawnDestination(player: Player): (CFrame?, number)
+	local anchorTime = TutorialConfig.SPAWN.ANCHOR_TIME
+	if not context or not DataManager.GetData(player) or isCompleted(player) then
+		return nil, anchorTime
 	end
 	local step = openStep(player)
-	local destination = step and step.SpawnAt and spawnCFrame(step.SpawnAt)
-	if not destination or not character:WaitForChild("HumanoidRootPart", 10) then
-		return
-	end
-	-- Only a character that spawned at home: a paid revive spawns one that
-	-- RespawnService moves back where it fell, held away from home
-	-- (AreaRunService.HoldAway), and that's where it must stay.
-	if not context.Services.AreaRunService.IsHome(player) then
-		return
-	end
-	CharacterMover.Move(player, destination, TutorialConfig.SPAWN.ANCHOR_TIME)
+	return step and step.SpawnAt and spawnCFrame(step.SpawnAt) or nil, anchorTime
 end
 
 -- The luck for the cages a player's next drop rolls: the first Cage step they
@@ -295,18 +288,6 @@ function TutorialService.Start(Services)
 		current[player] = nil
 	end)
 
-	local function watch(player: Player)
-		player.CharacterAdded:Connect(function(character)
-			onCharacterAdded(player, character)
-		end)
-		if player.Character then
-			task.spawn(onCharacterAdded, player, player.Character)
-		end
-	end
-	Players.PlayerAdded:Connect(watch)
-	for _, player in Players:GetPlayers() do
-		watch(player)
-	end
 end
 
 return TutorialService

@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local AreasConfig = require(ReplicatedStorage.Shared.Configs.AreasConfig)
 local PlotConfig = require(ReplicatedStorage.Shared.Configs.PlotConfig)
 
 local PenGuiTemplate = ReplicatedStorage.Shared.Assets.PenGui
@@ -179,8 +180,11 @@ local function Update()
 	local padding = PlotConfig.ICON_EDGE_PADDING
 	local isNearBase = math.abs(relative.X) <= baseBoundsSize.X / 2 + padding
 		and math.abs(relative.Z) <= baseBoundsSize.Z / 2 + padding
+	-- Only in the hub (the AtHome attribute AreaRunService keeps): out in a
+	-- fight the base's icon and outline would only clutter the screen.
+	local isHome = localPlayer:GetAttribute(AreasConfig.RUN.HOME_ATTRIBUTE) == true
 
-	if not isNearBase then
+	if isHome and not isNearBase then
 		if isIconShown then
 			return
 		end

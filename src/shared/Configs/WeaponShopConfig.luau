@@ -57,7 +57,8 @@ WeaponShopConfig.PADS = {
 	-- Pads further than this from the camera stop spinning (their models are
 	-- moved every frame, so a whole row of them costs even when out of sight).
 	DRAW_DISTANCE = 200,
-	-- The weapon's size on the pad: its longest side, in studs.
+	-- The weapon's size on the pad: its longest side, in studs. A weapon's
+	-- PadScale (WeaponsConfig) multiplies it for that weapon alone.
 	DISPLAY_SIZE = 6,
 	-- How the weapon floats over its pad while it spins: "Horizontal" lies it
 	-- across (barrel sideways, top up); "Vertical" stands it up, barrel to the sky.

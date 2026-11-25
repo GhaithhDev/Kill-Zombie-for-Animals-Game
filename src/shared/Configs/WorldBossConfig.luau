@@ -261,6 +261,10 @@ WorldBossConfig.JOIN_CLOSED_TEXT = "The boss fight can only be joined just befor
 -- Studs above the hub's Go Home spot a participant who gave up after dying
 -- is put down.
 WorldBossConfig.HUB_LIFT = 3
+-- Joined players land on the arena's PlayerSpawn in a row across it, this
+-- many studs apart (the first in the middle, then right, left, ...), all
+-- facing the BossSpawn, and the camera swings round behind them.
+WorldBossConfig.PLAYER_SPACING = 6
 -- Toast for Studio's B key while a fight is already on.
 WorldBossConfig.ALREADY_RUNNING_TEXT = "A boss fight is already running"
 -- Toast for a Join press while the player's character is dead.

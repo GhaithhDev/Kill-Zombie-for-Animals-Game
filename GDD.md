@@ -301,6 +301,7 @@ Agreed 2026-11-22. Roblox's home recommendations rank a game by 8 signals. The m
 The aim is a new player landing a kill within 10 seconds of getting control.
 
 - **No logo screen and no Press to Start.** The loading screen fades straight into the game once the Essential load stages are done (game, data, controllers, UI). The "Presents" screen goes; it still shows the placeholder logo. Skip still works: it jumps ahead as soon as the Essential stages finish. This applies to every player, not only new ones.
+- **No opening cutscene (done 2026-11-24).** The First Rescue (about 73 s) kept new players from playing for over a minute, so it's off: `CutsceneConfig.PlayLive` and `PlayInStudio` are false. A new player goes from the loading screen straight to Green Fields I and the guided first run. The cutscene's code and set are kept, in case a short version comes back later (after the first clear, never before the first fight).
 - **First-timers spawn at Green Fields I.** A tutorial session (`TutorialCompleted` false) spawns at a spot built in Studio just outside Green Fields I's entrance, facing into it, instead of the hub. The tutorial beam points at the middle of the stage's box from the first frame. Rejoining during step 1 spawns there too. Afterwards players spawn at home as before.
 - **Guaranteed crits on the first hits.** In a tutorial session's first fight, the player's first few hits always crit (a count in `CritConfig`, about 5). The server decides as with every crit: `CritService` knows the tutorial step, and the client predicts from a Player attribute counting down the crits left. These crits don't spend the crit budget. The aim is a big, loud first kill with the crit sting, crit numbers and a hit-stop.
 
@@ -362,11 +363,21 @@ Every trip home resets the run, and a solo death sends the player home, so witho
   - **Agreed:** day 2 of the daily reward becomes a guaranteed Huge animal from the best area (today it's a boost). The daily reward tile, which already shows the day, also counts down to the next claim between claims.
   - **The "Tomorrow" card at the leave moment.** Roblox's escape menu is the only warning a player may be leaving (`GuiService.MenuOpened`). The game can't draw over the menu or close it, and the menu covers about the middle 80% of the screen. The leave reward already uses this moment: its popup goes up underneath the menu, and a glowing ring round the menu's edge (`Main.LeaveRewardAttention`) plus a sound are what the player sees and hears. The Tomorrow message rides the same moment. A line in the ring's visible top edge reads "Come back tomorrow: a FREE Huge {animal}!", and the popup they find on closing the menu shows the animal, locked, with a countdown. It shows whenever the next daily reward is the Huge one, alongside or without the leave gift. A player who leaves straight away still sees the line in the ring.
   - **The reminder** is the daily-reward Experience Notification above, for players who opted in.
+### Added 2026-11-24
+
+- **Loading screen Skip from the first frame** (`IntroConfig.Skip.Delay` 0). First-play bounce under 60 s.
+- **Open all cages.** After a pick the other cages lock in gold with a countdown and sell all at once ("Open the rest", 29 Robux, `OpenRestCages`), bought each time (no pass). The moment of wanting the other two is when they're offered. Spend days and Robux per user.
+- **Speed upgrade.** +2 walk speed for good per purchase, up to 30 times (about 19 Robux each), in the Shop. Spend days and Robux per user.
+- **The reset reads as a gain.** The Battle button names the biome it starts at; a new checkpoint lights the button with "NEW: <biome>!". Play days and sessions.
+
+"Open The Rest" is created (29 Robux); so is the speed upgrade ("+2 Walk Speed", 19 Robux). Prices are first picks.
+
 ### Implementation order
 
 Ordered by what moves the most important signals first, then by size of the win for the work. The first three fix the first minute, which every new player goes through.
 
 1. **No logo screen and no Press to Start.** First-play bounce under 60 s; the smallest change with the biggest effect.
+1b. **No opening cutscene** (done). First-play bounce under 60 s: the 73-second First Rescue no longer plays before the first fight.
 2. **First-timers spawn at Green Fields I,** beam on the stage from the first frame. First-play bounce.
 3. **Guaranteed crits on the first hits.** First-play bounce 61–180 s: the first kill lands hard.
 4. **Biome checkpoints and the Battle button.** Play days, playtime and sessions: a returning player is back at their content in seconds. The root fix of the core loop.

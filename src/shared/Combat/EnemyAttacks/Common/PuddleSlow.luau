@@ -4,7 +4,7 @@
 	Slows the local player while they stand in a slowing puddle (the
 	Swampjaw's mud). Each client slows only its own character: it sets the
 	Humanoid's WalkSpeed to the game's base speed
-	(StarterPlayer.CharacterWalkSpeed) times the puddle's multiplier, and puts
+	(PlayerWalkSpeed.Base: the default plus speed upgrades) times the puddle's multiplier, and puts
 	it back when they step out or the puddle dries up. A slow is a nuisance,
 	not damage, so it's safe for the client to own it.
 
@@ -17,7 +17,9 @@
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local StarterPlayer = game:GetService("StarterPlayer")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local PlayerWalkSpeed = require(ReplicatedStorage.Shared.Modules.PlayerWalkSpeed)
 
 local FLAT = Vector3.new(1, 0, 1)
 -- WalkSpeed is stored less precisely than a Lua number, so speeds this
@@ -69,7 +71,7 @@ local function step()
 	local hum = humanoid()
 	local multiplier = slowHere()
 	if hum then
-		local base = StarterPlayer.CharacterWalkSpeed
+		local base = PlayerWalkSpeed.Base(Players.LocalPlayer)
 		if multiplier then
 			-- Held still by something else (a stun, a cutscene): leave it.
 			if hum.WalkSpeed > 0 then

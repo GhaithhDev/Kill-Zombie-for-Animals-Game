@@ -17,6 +17,10 @@ the shop and the admin panel.
 ## Working rules
 
 - Leave changes uncommitted unless asked.
+- Code is read and written only in this repo, never in script instances in Studio: Rojo syncs
+  one way (repo to Studio), so a script edited in Studio is overwritten on the next sync. If the
+  repo can't be reached, stop and say so instead of editing Studio. (Studio is still the place for
+  UI, models and other assets; see below.)
 - Tunables (sounds, shakes, timings, text, sizes) go in `src/shared/Configs`, never as constants in
   controllers or services.
 - UI is built in Studio (through the Studio MCP) and lives in StarterGui. Scripts only reference it,
@@ -366,7 +370,9 @@ Buying better weapons is the main progression.
   - The pads (`WeaponPadsController`): every weapon floats and spins over its anchor part in
     `Workspace.Functional.WeaponPads` (named by weapon id; the model is Persistent for streaming),
     with a sign and a prompt: Purchase (the price on the sign) on every weapon not owned, Equip on
-    owned ones, none on the one in hand. Nothing is locked or dimmed. `PADS.ORIENTATION` lays
+    owned ones, none on the one in hand. Each is sized to `PADS.DISPLAY_SIZE` studs along its
+    longest side, times the weapon's optional `PadScale` (WeaponsConfig), raised so its bottom stays where an
+    unscaled one's would be (`Lift`), the sign rising with it; the prompt stays put. Nothing is locked or dimmed. `PADS.ORIENTATION` lays
     them across ("Horizontal") or stands them barrel up ("Vertical").
   - The reveal (`WeaponRevealController`, `WeaponShopConfig.REVEAL`), after a purchase. Movement
     is locked. The weapon shows on the player's +Z side, and the camera looks along world -Z at it
@@ -467,6 +473,8 @@ own `Cooldown`. Load-time checks stop the game if a weapon in `Order` has none.
     `ServerStorage.KeyframeSequences.Specials`, where the published ones' sources are now.
   - `Packages/AnimationIds` resolves AnimationsConfig keys, `kfs:` included, for both
     `AnimationController` and `EnemyAnimations`.
+- **Not in the hub:** while the player is home (the `AtHome` attribute) the button is hidden
+  (through `HUDGate.SetVisible`) and E or Y does nothing.
 - **HUD (Studio):** `HUD.SpecialAttack` is a raised two-look button reading "[E] Special Attack"
   (`SpecialAttacksConfig.LABEL`; `{name}` would put the special's own name back). `Main.ReadyColor` (orange)
   and `NotReadyColor` (red) switch with readiness. `FreePos.CooldownBar` shrinks with the
@@ -565,8 +573,8 @@ Every hit a player lands may crit for `CritConfig.DAMAGE_MULTIPLIER` (2) times i
   (`Areas.Boxes`) and the run's cleared list whenever it changes (`Areas.Run`, with `justCleared`
   for a fresh clear). `AreaRunClient` holds both; the walls and the Go Home pads `Observe` it. Each
   client clones `Assets.NotUnlockedWall` across the front (+Z) side of every locked area's box, as
-  wide as the box; the area a clear just opened sinks its wall after `LOCKED_WALL.SINK_DELAY` with
-  a toast, and on a reset every wall comes back. The profile's `UnlockedAreas` is still saved, but
+  wide as the box; the area a clear just opened sinks its wall after `LOCKED_WALL.SINK_DELAY`
+  (no toast), and on a reset every wall comes back. The profile's `UnlockedAreas` is still saved, but
   only as the furthest area ever reached (`GetBestArea`, for rewards and offers); it opens nothing.
   Saves from before stages held biome names; `Data/Migrations` turns the furthest one into every
   stage up to and including that biome.
@@ -1142,7 +1150,8 @@ on it unchanged.
   enemies stay in it and players must stand in it to fight, so it must reach the walls),
   `BossSpawn` (faces the players), `PlayerSpawn`, and what its objective needs (`CageSpots`). The
   Cagebreaker's is the user's "Cagebreaker arena" (moved to 0, 2.14, 2500 on 2026-11-21, far
-  from the map; Persistent): players spawn by the gate, the boss mid-front, cages on the four
+  from the map; Persistent): players spawn on the front fence's side (`PlayerSpawn` at Z 2454,
+  2026-11-25) facing the gate, the boss in the middle (`BossSpawn` at Z 2500), cages on the four
   `SpawnPad`s and at the front middle, and an invisible `Colliders.Seal` closes the gap in the
   front fence. A new arena goes away from the map too, so its fight never shows from the hub.
 - **Event fights (`EncounterService.StartEvent`, `SpawnIn`, `ForceAttack`, `SetHittable`,
@@ -1175,7 +1184,11 @@ on it unchanged.
   `HUD.WorldBoss.Objective` reads "Free the animals... 2/5", then "ATTACK!".
 - **Joining:** Join button only, and only in the join window: the Warning phase, `WARNING_TIME`
   (10s) before the intro. Players are teleported into the sealed
-  `Workspace.WorldBossArena` at once (`CharacterMover.Move`), wait there, and leave only through the Leave
+  `Workspace.WorldBossArena` at once (`CharacterMover.Move`): in a row across the middle of its
+  `PlayerSpawn` (`WorldBossConfig.PLAYER_SPACING` apart: middle, right, left...), facing the
+  `BossSpawn`, the camera recentred behind them; when the intro's shots end, the camera eases
+  to behind the character looking at the boss (`IntroCutscene` `fightView`), not back to where
+  it was. They wait there, and leave only through the Leave
   button or by giving up after dying. With nobody joined the window ends straight back in Idle (no fight), and a fight whose
   participants have all left or given up ends at once.
 - **Dying in it (`RespawnService.RegisterDeathSite`):** a participant who dies stays in the fight
@@ -1300,7 +1313,7 @@ the base upgrade itself, or the Aura & Trail panel. Not after joining, and not a
   stage's cages favour the biome's `RARE_ODDS_COUNT` rarest animals). They're saved as `PendingCages` until the pick
   (`Cages.Pick(id, index)`), which grants the animal. A new clear, the run ending
   (`AreaRunService.Reset`: the party all back in the safe zone) with them unopened, or joining
-  with cages still saved, opens one of them at random with a toast, so nothing is lost; on the
+  with cages still saved, opens one of them at random (its claim card shows it; no toast), so nothing is lost; on the
   run ending, `Cages.Removed` takes that client's cages down. A cage already picked finishes its
   own reveal.
 - **Client, all local:** `Cages.Dropped` builds each cage from `Assets.Cage` scaled to fit its
@@ -1322,6 +1335,27 @@ the base upgrade itself, or the Aura & Trail panel. Not after joining, and not a
   the animal glows its rarity's color, spins, then pops up and homes into the player like the
   kill orbs (`Juice/Homing`, `OPEN.FLIGHT`), shrinking as it closes in and following them if
   they move, then a toast.
+- **The rest: "Open all" (`CagesConfig.REST`, 2026-11-24):** the cages not picked no longer
+  vanish at once. They wait in place until the server says what becomes of them (`Cages.Rest`,
+  sent at the pick: `CageService.startRest`, which saves them as the profile's `CageRest`).
+  - **"Offer"** (the default): they lock: a pulsing gold glow (`Tint`), a padlock over each and
+    `Assets.BillBoards.RestCagesOffer` (Studio: a copy of `Main.Frames.NewItemPopup`'s look with
+    a gold header, `Holder{UIScale, Header.Main{Icon, Title}, Body{Subtitle, Animals,
+    Timer.Fill}}`) naming what's inside and running a countdown bar. Their prompts read "Open
+    the rest" and sell them all at once (`Cages.BuyRest` → the developer product
+    `MonetizationConfig.DevProducts.OpenRestCages`, refused once `OFFER_TIME` + `BUY_GRACE` is
+    past or while one is pending). Unbought, they shrink away when the bar runs out.
+  - **"Open"** (bought; it's bought each time, there's no pass): once the picked cage's reveal is over they open
+    one after another (`STAGGER`), each with a shorter build-up (`BUILD_UP_SCALE`, no camera
+    push). The server grants each quietly as its reveal lands (`GetRestOpenTime`); paid ones
+    left when the player leaves are granted on the next join. A receipt with no
+    unpaid rest to pay (a newer pick replaced it) pays `FALLBACK_COUNT` animals from the best
+    biome, so a purchase is never lost.
+  - **"None"**: the guided first run's cage step, or no product in a live game. Also the
+    client's own answer after `ANSWER_TIMEOUT` with none from the server.
+  - A locked cage never counts as openable (`GetOpenable`), and its prompt never re-picks.
+  The product is "Open The Rest" (3736208372, 29 Robux, created 2026-11-25, thumbnail
+  `Art/KillZombies/export/products/OpenRestCages.png`).
 - **Three Huge cages fit any area:** the row of `CAGE_COUNT` cages must fit
   `CagesConfig.ROW_MAX_WIDTH` (74 studs: the narrowest stage box, 80, less 3 each side), so every
   animal's `NormalScale` (AnimalsConfig) keeps its Huge cage at most 22 studs
@@ -1441,12 +1475,27 @@ Each came from Throw Food's newer copy of the shared template and was adapted to
   arena (`MountConfig.BLOCKING_ATTRIBUTES`) takes the player off. The mount's Humanoid is
   swapped for an AnimationController; its `<Animal>Walk` plays while the rider moves (the
   client `AnimationController` finds an Animator under a Humanoid or an AnimationController).
+- **Speed upgrade** (`SpeedUpgradeService`, `SpeedUpgradeController`, `SpeedUpgradeConfig`,
+  2026-11-24): a developer product in the Shop (`Shop.ScrollingFrame.SpeedUpgrade`, Studio, a
+  cyan clone of the Server Power Boost tile: `left` "+4", `NextTierLabel` "+6" and a big
+  Buy button) adding `PER_PURCHASE` (2) walk speed for good, at most
+  `MAX_PURCHASES` (30) times. The count is the profile's `SpeedUpgrades` and the Player attribute
+  of the same name; `Shared.Modules.PlayerWalkSpeed.Base(player)` is the player's normal speed
+  (the default plus upgrades, or the admin speed) and is what anything restoring WalkSpeed reads
+  (PuddleSlow, the admin reset). The server sets it on every spawn and purchase; the client
+  raises WalkSpeed whenever it lands on a stale normal speed (the default, or one before an
+  upgrade: a lock that saved it), leaving 0 (locks) and slows alone. Refused at the cap or while
+  a purchase is pending. `MonetizationConfig.DevProducts.SpeedUpgrade` is "+2 Walk Speed"
+  (3736239015, 19 Robux, created 2026-11-26, thumbnail `Art/KillZombies/export/products/SpeedUpgrade.png`). Kept by the admin data reset.
 - **Sell booth** (`SellService`, `SellAnimalsController`, `SellConfig`, ported from Throw Food
   2026-11-22): walking up to `Workspace.Functional.SellPets` opens `Main.Frames.SellAnimals`, a
   grid of the backpack's animals (`Assets.SellAnimalSlot` cards, sorted by weight or value), tick
   any and Sell. `Inventory.SellSelected` (Function) sends the ids; the server re-prices each from
   the profile (`GetAnimalValue`, the `SellValue` attribute on each Tool). The old two-button
   billboard is backed up in `ServerStorage._OldUI_SellAnimalsGui_2026-11-22`.
+- **Base icon and outline** (`PlotController`): the `PenGui` icon over the player's base and its
+  white `PlotHighlight` show only while they're home in the hub (`AtHome`) and away from the
+  base, never out in a fight.
 - **Placement preview** (`PlacementPreviewController`): with an animal in hand and the mouse over
   your base, a see-through copy shows where it would land, green or red (base full: the
   `BaseAnimalCount` Player attribute `AnimalsService` keeps up to date).
@@ -1457,10 +1506,22 @@ Each came from Throw Food's newer copy of the shared template and was adapted to
   streams the spot in, rechecks the character after the yield, places it (optionally anchored
   for a moment) and fires `Camera.Recenter`, which swings the camera behind the character
   (`CameraRecenter`). Go Home, the stage warp, admin teleports and the fall rescue use it.
+- **Spawning at home** (`BaseSpawnService`, `PlotConfig.SPAWN`): every character spawned at
+  home lands in the player's own base, `TOWARD_DOOR` of the way from its middle to its pen door,
+  facing the door (`Workspace.SpawnLocation` is only where Roblox drops it first). While a
+  tutorial step has a `SpawnAt`, `TutorialService.SpawnDestination` names that spot instead, so
+  only one service ever moves a new character. A paid revive (held away from home) is left alone.
 - **Fall rescue** (`FallRescueService`, `FallRescueConfig`): a player who sinks `FALL_OUT_DEPTH`
   below the ground is put back on the last ground they stood on, behind a black circle
   (`UIEffects/CircleTransition`), so a slip off an edge doesn't end a fight or a solo run.
-- **Image preload** (`ImagePreloadController`): every animal picture stays loaded for the session.
+- **Image preload** (`ImagePreloadController`, `AnimalsConfig.KEEP_PICTURES_LOADED`, off since
+  2026-11-24: 66 of the 72 pictures are 1024x1024, about 359 MB uncompressed, and on a phone the Index's
+  pictures were in by the time it opened without it): on,
+  every animal picture stays loaded for the session
+  (each drawn as a 1x1, 0.99-transparent label). Widening it to every UI and effect picture was tried
+  and dropped on 2026-11-24: 17 UI images are 1024x1024 (shown as small icons), and the ~50 that
+  could be measured came to about 109 MB uncompressed, too much for phones. Menu images are
+  downloaded before the game opens instead (the intro's Images stage).
 - **UI effects** added to `UIEffects`: `UIGrow` (tag a GuiObject `UIGrow` for a "press me" pulse),
   `CircleTransition` (`StarterGui.CircleTransition`), `BlackBars` (`StarterGui.BlackBars`).
 - **Admin panel** (P): only `AdminConfig.IsAdmin` players: the `Whitelist` in a live game,
@@ -1557,7 +1618,9 @@ overflows, so text sizes and fonts are kept few:
 - **World text (`BillboardTextScaler`):** every BillboardGui sized in studs that holds text is
   redrawn in pixels, in steps of `BILLBOARD.STEP_RATIO` (capped at `MAX_PIXELS_PER_STUD`), so it
   still grows as you approach but has few sizes. Its size comes from an invisible twin in studs
-  (`PlayerGui.BillboardTextTwins`) that Roblox sizes as it would the original, so it matches on
+  (`PlayerGui.BillboardTextTwins`; a respawn empties PlayerGui of it, so the folder and any
+  destroyed twin are made again, and a billboard that errors is dropped with one warning instead
+  of erroring every frame) that Roblox sizes as it would the original, so it matches on
   every device (working it out from the camera came out several times too big on a phone). A Size
   its owner sets in studs is taken as the new size. `KeepStudSize` on the BillboardGui opts it out.
   Its letters are held under `MAX_TEXT_PIXELS` (40): the tallest line is measured after each
@@ -1609,6 +1672,16 @@ A test iPhone showed 952 MB of client memory. What was done, and the rules that 
 - **Per-frame costs:** `Lighting.PopupBlur` is only Enabled while its Size is above 0
   (PopupController), since an enabled blur at 0 still costs a full-screen pass; weapon pads past
   `WeaponShopConfig.PADS.DRAW_DISTANCE` (200) stop spinning.
+- **Shadows are off** (`Lighting.GlobalShadows` false, 2026-11-24, the user's call for low-end
+  devices); no Light casts shadows either. `Assets.Bosses.Kraken`, an unused copy of the Kraken animal
+  that the loading screen preloaded, was deleted; `Assets.Bosses` holds only the cutscene's ZombieKing.
+- **What isn't worth it (measured 2026-11-24):** models sitting in ReplicatedStorage cost almost
+  nothing until shown (dropping the client's `Assets.Animals`, 5,120 instances, freed about 1 MB), so
+  moving them to ServerStorage would only speed up joining. Preloaded late-biome enemies, boss
+  attack parts and the long sounds were each 2 MB or less. Destroying 3,250 hidden UI instances
+  (StageWarp's rows, the admin panel, the weapon and boss shops' cards, the battle list) changed no
+  memory figure measurably. Pictures are what cost: most animal pictures and 18 UI icons are
+  1024x1024 shown at 26-88 px (about 5 MB each on screen); re-uploading them at 256 is the open lever.
 - **Measuring:** in Studio Play Solo, `Stats:GetMemoryUsageMbForTag` mixes server, client and
   Studio, so compare before/after counts (client instances, parts, textures) rather than its MB;
   the real numbers come from a phone's Developer Console (/console in chat, Memory tab).
@@ -1631,7 +1704,9 @@ created through `open_cloud_invoke` on 2026-11-19 with a thumbnail from
 `POST /developer-products/v2/universes/10768753677/developer-products`, scope
 `developer-product:write`, body `{ name, description, isForSale, price }`, with the PNG attached
 as the `imageFile` form field (the endpoint only takes multipart, and the tool only sends
-multipart when a file is attached). Names must be unique. A create that returns 500 can still
+multipart when a file is attached). Files uploaded through Open Cloud (`open_cloud_invoke`) must sit
+under `C:/Users/GhaithMain/RobloxDev/Art/KillZombies/export`, the only directory the Studio MCP
+may upload from (product thumbnails go in its `products` folder). Names must be unique. A create that returns 500 can still
 reserve its name without the product ever showing up in the list ("Server Boost x4" did; tier 2 is
 "Server Boost 4x" because of it), so check the list before retrying. Prices are first picks,
 set on the Creator Dashboard. Ownership of one-time unlocks is saved by item name, not product
@@ -1757,6 +1832,13 @@ thumbnail `Art/KillZombies/export/products/StarterPack.png`), as does the Daily 
   lands them side by side inside its entrance, free to move at once (`BattleConfig.LAND_ANCHOR_TIME`
   0; the spots are streamed in first). `StageEntry` (`ArrivalOf`, `StagesBefore`,
   `AreasConfig.STAGE_ENTRY`) is shared with the stage warp and the admin Teleport.
+  - **What a reset keeps (2026-11-24):** the Battle button's second line (`Battle.Main.Biome`)
+    names the biome one press starts at. A new checkpoint (the `BestStage` Player attribute,
+    the furthest stage ever opened, `AreasConfig.RUN.BEST_STAGE_ATTRIBUTE`, AreaUnlockService,
+    moving into a later biome) lights the button's Notice and its line reads "NEW: <biome>!"
+    until it's pressed (`BattleConfig.NEW_CHECKPOINT_SOUND`). The best-stage pill and the
+    "CHECKPOINT SAVED!" moment were removed on 2026-11-25.
+    The reset toast now says "Back home! Your checkpoint is saved".
 - **Kill Cash (`KillCashConfig`, `server/Combat/KillCash`, `KillCashController`):** every kill by a
   hit pays every member standing in the fight the stage's amount (a boss 20x;
   `EncounterService.kill`). Amounts are computed per stage so a clear pays about a minute of a
@@ -1811,10 +1893,15 @@ before anything else has replicated, so everything is in ReplicatedFirst. The sc
   (2026-11-22: no logo screen and no Press to Start, `Presents.Enabled` off, since every second
   before playing costs players). With `Presents.Enabled` on, the logo, "Presents" and Press to
   Start come back.
-- **Skip** appears after `Skip.Delay`. Map and assets keep loading behind it, but the game waits
+- **Skip** appears after `Skip.Delay` (0: from the first frame). Map and assets keep loading behind it, but the game waits
   for the `Essential` stages (game, data, controllers, UI), showing "Getting ready...".
 - **Stages (`LoadTracker`):** run at once, each adding its `Weight` to the bar. One that hits its
   `Timeout` counts as done, so nothing can hold a player at the door forever.
+- **Images stage (2026-11-24):** once Main and HUD are in PlayerGui, every image in them is
+  downloaded first, as an essential stage (`Timeout` 15), so no panel opens with a blank X or icon
+  (the X was blank on its first open each session). The Assets stage waits for it, skips what it
+  fetched, and also preloads `Assets.Effects`, `BillBoards` and `BossAttacks` so the first hits'
+  and boss attacks' effects aren't late.
 - **Bootstrap:** `src/client/init.client.luau` reports through the LocalPlayer attributes in
   `IntroConfig.Attributes`. Init yields every `YIELD_EVERY` so the screen keeps animating.
 - **During the intro:** movement is locked (WalkSpeed and jump at 0, like the cutscenes) and the core UI in `HiddenCoreGui` is hidden. Backpack
@@ -1868,8 +1955,8 @@ new-item popup and reward auto-open gates read it, so they come in after the bos
 `TutorialService.Completed` fires then (the starter pack's offer starts, the client asks for
 notifications).
 
-- **The first minute:** a step's `SpawnAt` moves every character the player spawns, while it's the
-  current step, to that part under `Workspace.Functional` (the first step's `TutorialSpawn`, Studio:
+- **The first minute:** a step's `SpawnAt` places every character the player spawns, while it's
+  the current step (through `BaseSpawnService`, which otherwise spawns them in their base), to that part under `Workspace.Functional` (the first step's `TutorialSpawn`, Studio:
   an invisible part 14 studs outside Green Fields I's entrance, facing in; `TutorialConfig.SPAWN`),
   through `CharacterMover`, behind the loading screen. `PointAt = "Center"` points the arrow and
   beam at the stage's middle instead of its entrance. `GuaranteedCrits` (the first step's,
@@ -1916,6 +2003,11 @@ notifications).
   the fights before it too.
 - **Analytics:** the Onboarding funnel (Creator Hub > Analytics > Funnels) logs reaching the
   tutorial, the cutscene's end and every step (`FunnelAnalytics`), so drop-off shows per step.
+  Every step is also logged to `Onboarding_<Device>` (Phone, Tablet, Desktop, Console, VR;
+  `AnalyticsConfig`), recurring funnels keyed by UserId, so a drop can be split by device. The
+  client reports its device once (`DeviceReportController`, `Analytics.Device`, kept in the
+  `Device` Player attribute); steps logged before it arrives wait for it, and go to
+  `Onboarding_Unknown` after `REPORT_TIMEOUT` or on leaving.
 - Gamepad players place a held animal with R2 (`PlotConfig.GAMEPAD_PLACE_*`), on the ground in
   front of them.
 

@@ -26,6 +26,9 @@ local StarterPlayer = game:GetService("StarterPlayer")
 --//Configs
 local AdminConfig = require(ReplicatedStorage.Shared.Configs.AdminConfig)
 
+--//Modules
+local PlayerWalkSpeed = require(ReplicatedStorage.Shared.Modules.PlayerWalkSpeed)
+
 --//Services
 local CharacterMover = require(ServerScriptService.Server.World.CharacterMover)
 
@@ -92,7 +95,7 @@ local function ApplyMovement(player: Player)
 	if not humanoid then
 		return
 	end
-	humanoid.WalkSpeed = player:GetAttribute("AdminWalkSpeed") or StarterPlayer.CharacterWalkSpeed
+	humanoid.WalkSpeed = PlayerWalkSpeed.Base(player)
 	humanoid.JumpHeight = player:GetAttribute("AdminJumpHeight") or StarterPlayer.CharacterJumpHeight
 end
 

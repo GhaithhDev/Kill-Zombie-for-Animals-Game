@@ -11,7 +11,8 @@
 
 	BoostButton (a raised button beside ClaimButton, Studio) buys the boosted
 	claim (OfflineEarningsConfig.BOOST): its Main.TextLabel says "x5 CLAIM"
-	and its Main.Price shows the Robux price. The popup stays open through the
+	and its Main.Price shows the Robux price; its Main.BoostedCash shows what
+	the boosted claim pays (the waiting cash times BOOST.MULTIPLIER). The popup stays open through the
 	purchase prompt and closes when the server says it paid (Boosted).
 ]]
 
@@ -44,6 +45,7 @@ local OfflineEarningsController = {}
 local frame: Frame
 local cashLabel: TextLabel?
 local awayTimeLabel: TextLabel?
+local boostedCashLabel: TextLabel?
 local popupController
 
 local checked = false
@@ -91,6 +93,12 @@ local function showIfEarned()
 	if cashLabel then
 		cashLabel.Text = `+{NumberFormat.Format(status.Cash)} Cash`
 	end
+	if boostedCashLabel then
+		local boost = OfflineEarningsConfig.BOOST
+		boostedCashLabel.Text = TextTemplate.Fill(boost.BOOSTED_CASH_TEXT, {
+			cash = NumberFormat.Format(status.Cash * boost.MULTIPLIER),
+		})
+	end
 	if awayTimeLabel then
 		awayTimeLabel.Text = `Away for {TimeFormat.FormatDuration(status.Seconds)}`
 	end
@@ -114,6 +122,10 @@ local function hookBoostButton(button: GuiButton)
 	local label = main and main:FindFirstChild("TextLabel")
 	if label and label:IsA("TextLabel") then
 		label.Text = TextTemplate.Fill(boost.BUTTON_TEXT, { multiplier = boost.MULTIPLIER })
+	end
+	local cashLabelOnButton = main and main:FindFirstChild("BoostedCash")
+	if cashLabelOnButton and cashLabelOnButton:IsA("TextLabel") then
+		boostedCashLabel = cashLabelOnButton
 	end
 	local priceLabel = main and main:FindFirstChild("Price", true)
 	if priceLabel and priceLabel:IsA("TextLabel") then

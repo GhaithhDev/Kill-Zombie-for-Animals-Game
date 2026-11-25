@@ -39,6 +39,22 @@ BattleConfig.TEXT = {
 	BUSY = "Wait a moment before starting another battle.",
 	IN_WORLD_BOSS = "Leave the world boss first.",
 	DONE = "To battle: {biome}!",
+	-- The Battle button's second line: the biome one press starts at.
+	BUTTON_BIOME = "{biome}",
+	-- ... once a new checkpoint opens, until the button is pressed.
+	BUTTON_NEW = "NEW: {biome}!",
+}
+
+-- Plays when a new checkpoint opens (a biome boss beaten).
+BattleConfig.NEW_CHECKPOINT_SOUND = "Levelup"
+
+-- HUD.BattleBar stays this far above the hotbar's top edge. The hotbar sizes
+-- its slots from the viewport (Satchel), so on short phone screens it grows
+-- taller than the room under the bar's authored position; the bar moves up to
+-- clear it there and keeps its authored spot wherever there's already room.
+BattleConfig.HOTBAR_CLEARANCE = {
+	SHARE = 0.15, -- of the hotbar's height
+	MIN = 6, -- pixels
 }
 
 return BattleConfig

@@ -53,6 +53,9 @@ type Pad = {
 	Model: Model,
 	-- The model's pivot relative to its bounding box's centre.
 	Centering: CFrame,
+	-- Studs it floats above FLOAT_HEIGHT, so a weapon PadScale made bigger
+	-- keeps its bottom where a normal-size one's is instead of sinking into the pad.
+	Lift: number,
 	Prompt: ProximityPrompt,
 	Name: TextLabel,
 	Status: TextLabel,
@@ -125,13 +128,19 @@ local function addPad(part: Instance)
 			item.CanTouch = false
 		end
 	end
+	-- Its longest side on the pad, in studs (the weapon's PadScale, if any).
+	local displaySize = PADS.DISPLAY_SIZE * (config.PadScale or 1)
 	local _, extents = model:GetBoundingBox()
 	local longest = math.max(extents.X, extents.Y, extents.Z)
 	if longest > 0 then
-		model:ScaleTo(model:GetScale() * PADS.DISPLAY_SIZE / longest)
+		model:ScaleTo(model:GetScale() * displaySize / longest)
 	end
 	model:PivotTo(CFrame.new())
-	local box = model:GetBoundingBox()
+	local box, boxSize = model:GetBoundingBox()
+	-- Its height on the pad: the model's +Z when laid across (top up), its +Y
+	-- when stood up. Half of what PadScale added to it goes under it as lift.
+	local height = if PADS.ORIENTATION == "Horizontal" then boxSize.Z else boxSize.Y
+	local lift = height / 2 * (1 - 1 / (config.PadScale or 1))
 	model.Parent = folder
 
 	-- The prompt and sign hang off an attachment where the weapon floats.
@@ -148,7 +157,7 @@ local function addPad(part: Instance)
 
 	local sign = Instance.new("BillboardGui")
 	sign.Size = UDim2.fromScale(8, 2.4)
-	sign.StudsOffsetWorldSpace = Vector3.new(0, PADS.DISPLAY_SIZE * 0.6 + 1.2, 0)
+	sign.StudsOffsetWorldSpace = Vector3.new(0, lift + displaySize * 0.6 + 1.2, 0)
 	sign.AlwaysOnTop = false
 	sign.LightInfluence = 0
 	sign.MaxDistance = 80
@@ -172,6 +181,7 @@ local function addPad(part: Instance)
 		Part = part,
 		Model = model,
 		Centering = box:Inverse(),
+		Lift = lift,
 		Prompt = prompt,
 		Name = name,
 		Status = status,
@@ -225,7 +235,7 @@ function WeaponPadsController.Start()
 				continue -- too far to see it spin
 			end
 			local bob = math.sin(now * PADS.BOB_SPEED + pad.Phase) * PADS.BOB_HEIGHT
-			local centre = part.Position + Vector3.yAxis * (part.Size.Y / 2 + PADS.FLOAT_HEIGHT + bob)
+			local centre = part.Position + Vector3.yAxis * (part.Size.Y / 2 + PADS.FLOAT_HEIGHT + pad.Lift + bob)
 			pad.Model:PivotTo(CFrame.new(centre) * CFrame.Angles(0, spin + pad.Phase, 0) * DISPLAY_ROTATION * pad.Centering)
 		end
 	end)

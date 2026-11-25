@@ -89,6 +89,13 @@ local Template = {
 	-- even if it lands after midnight).
 	DailyDealBoughtDay = 0,
 	DailyDealPendingDay = 0,
+
+	-- Walk speed upgrades bought (SpeedUpgradeService, 0 to
+	-- SpeedUpgradeConfig.MAX_PURCHASES). Scalar, so it replicates.
+	SpeedUpgrades = 0,
+	-- The cages a player didn't pick, after a pick (CageService): { Id, Cages,
+	-- Paid, Until }; Paid once bought (or the pass), cleared as each is granted.
+	CageRest = {},
 }
 
 return Template

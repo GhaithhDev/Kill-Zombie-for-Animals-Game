@@ -20,6 +20,15 @@
 	glowing its rarity's color, then pops up and homes into the player like
 	the kill orbs (Juice/Homing), following them if they move.
 
+	The other cages (CagesConfig.REST): after the pick they wait in place
+	until the server says what becomes of them (Cages.Rest). "Offer": they
+	lock (a gold glow that pulses, a padlock over each, the RestCagesOffer
+	billboard with what's inside and a countdown) and their "Open the rest"
+	prompts sell them all at once (Cages.BuyRest); unbought they shrink away when it runs out.
+	"Open" (the offer bought): once the picked
+	cage's reveal is over they open one after another, each with a shorter
+	reveal. "None", or no answer in time: they shrink away as before.
+
 	The server already decided what's in every cage; the pick is the only thing
 	sent back, and the server grants the animal once it has reached the player
 	(CagesConfig.GetOpenTime). Everything here is local, so nobody else sees
@@ -67,6 +76,7 @@ local localPlayer = Players.LocalPlayer
 local CUTSCENE = CagesConfig.CUTSCENE
 local OPEN = CagesConfig.OPEN
 local REVEAL = CagesConfig.REVEAL
+local REST = CagesConfig.REST
 local CAMERA_STEP = "CageCutsceneCamera"
 -- The SettingsConfig key that turns the camera's part of the drop off.
 local CUTSCENE_SETTING = "CageCutscene"
@@ -98,6 +108,21 @@ type Drop = {
 	CageOffset: CFrame,
 	AnimalOffset: CFrame,
 	Landed: boolean,
+	-- One of the rest, waiting or for sale after the pick.
+	Locked: boolean?,
+}
+
+-- The cages not picked, from the pick until they're opened or gone.
+type Rest = {
+	Id: string,
+	Session: number,
+	Drops: { Drop },
+	-- The server's answer (Cages.Rest): "Offer", "Open" or "None".
+	Mode: string?,
+	EndsAt: number?,
+	PickedDone: boolean,
+	Finished: boolean,
+	Parts: { Instance },
 }
 
 local CagesController = {}
@@ -109,6 +134,9 @@ local shownId: string? = nil
 local folder: Folder? = nil
 local drops: { Drop } = {}
 local cameraTarget: CFrame? = nil
+local rest: Rest? = nil
+-- What each drop's cages held, by id, for a rest bought after they're gone.
+local restInfos: { [string]: { Shown } } = {}
 
 local fill = TextTemplate.Fill
 
@@ -209,6 +237,7 @@ end
 
 local function clear()
 	session += 1
+	rest = nil
 	skipPrompt:Hide()
 	if cameraTarget then
 		releaseCamera()
@@ -709,41 +738,26 @@ local function showcase(mySession: number, drop: Drop, reveal: CagesConfig.Revea
 	}))
 end
 
-local function open(mySession: number, id: string, index: number)
-	for _, drop in drops do
-		if drop.Prompt then
-			drop.Prompt.Enabled = false
-		end
-	end
-	Net:RemoteEvent(RemoteConfig.Cages.Pick.Name):FireServer(id, index)
-
-	local picked = drops[index]
-	for i, drop in drops do
-		if i ~= index then
-			task.spawn(vanish, mySession, drop)
-		end
-	end
-	playSound(OPEN.VANISH_SOUND)
-	playSound(OPEN.PICK_SOUND)
-
-	-- The rarer the animal, the longer the build-up.
-	local reveal = CagesConfig.GetReveal(picked.Info.Animal)
+-- A cage's reveal from its build-up to its animal arriving: the build-up
+-- (longer the rarer), the pop, the burst, the animal's spin and flight.
+-- Returns false if a newer drop replaced this one.
+local function revealDrop(mySession: number, drop: Drop, reveal: CagesConfig.Reveal): boolean
 	local beam: BasePart? = nil
 	if reveal.BuildUp > 0 then
 		local finished
-		finished, beam = buildUp(mySession, picked, reveal)
+		finished, beam = buildUp(mySession, drop, reveal)
 		if not finished then
-			return
+			return false
 		end
 	end
 
 	-- The cage pops up a little bigger around its floor, then bursts.
-	local baseScale = picked.Cage:GetScale()
+	local baseScale = drop.Cage:GetScale()
 	if not animate(mySession, OPEN.POP_TIME, function(alpha)
 		local grow = (OPEN.POP_SCALE - 1) * eased(alpha, Enum.EasingStyle.Back)
-		picked.Cage:ScaleTo(baseScale * (1 + grow))
+		drop.Cage:ScaleTo(baseScale * (1 + grow))
 	end) then
-		return
+		return false
 	end
 	task.wait(OPEN.POP_HOLD)
 
@@ -751,11 +765,303 @@ local function open(mySession: number, id: string, index: number)
 		TweenService:Create(beam, TweenInfo.new(REVEAL.BEAM_FADE_TIME), { Transparency = 1 }):Play()
 	end
 	-- The roof is about to go, so the label drops back to just over the head.
-	placeLabel(picked, false)
-	task.spawn(explode, mySession, picked, reveal)
-	showcase(mySession, picked, reveal)
-	if session == mySession then
+	placeLabel(drop, false)
+	task.spawn(explode, mySession, drop, reveal)
+	showcase(mySession, drop, reveal)
+	return session == mySession
+end
+
+------------------------------------------------------------------------
+-- The rest: the cages not picked
+------------------------------------------------------------------------
+
+-- Everything's over once the picked cage and the rest are both done.
+local function maybeFinish(state: Rest)
+	if rest == state and state.PickedDone and state.Finished and session == state.Session then
 		clear()
+	end
+end
+
+local function cleanRestParts(state: Rest)
+	for _, part in state.Parts do
+		part:Destroy()
+	end
+	table.clear(state.Parts)
+end
+
+local function letRestGo(state: Rest)
+	if state.Finished then
+		return
+	end
+	state.Finished = true
+	cleanRestParts(state)
+	for _, drop in state.Drops do
+		if drop.Prompt then
+			drop.Prompt.Enabled = false
+		end
+		if drop.Cage.Parent then
+			task.spawn(vanish, state.Session, drop)
+		end
+	end
+	if #state.Drops > 0 then
+		playSound(OPEN.VANISH_SOUND)
+	end
+	task.delay(OPEN.VANISH_TIME, maybeFinish, state)
+end
+
+-- The animals in the rest, for the billboard: "Huge Panda + Big Fox".
+local function restAnimals(state: Rest): string
+	local names = {}
+	for _, drop in state.Drops do
+		table.insert(names, AnimalsConfig.GetDisplayName(drop.Info.Animal, drop.Info.Size))
+	end
+	return table.concat(names, " + ")
+end
+
+-- A padlock over a locked cage.
+local function addPadlock(state: Rest, drop: Drop)
+	local box, size = drop.Cage:GetBoundingBox()
+	local anchor = Instance.new("Part")
+	anchor.Name = "RestPadlock"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+	anchor.CFrame = CFrame.new(box.Position + Vector3.yAxis * (size.Y * 0.05))
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromScale(3, 3)
+	-- Drawn in the world, not on top: on top it hid the cage's prompt.
+	gui.AlwaysOnTop = false
+	gui.LightInfluence = 0
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.TextScaled = true
+	label.Text = "\u{1F512}"
+	label.Parent = gui
+	local scale = Instance.new("UIScale")
+	scale.Scale = 0
+	scale.Parent = gui
+	gui.Parent = anchor
+	anchor.Parent = folder
+	table.insert(state.Parts, anchor)
+	TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+end
+
+-- The billboard over the rest, adorned to a part above the middle of them.
+local function addOfferBillboard(state: Rest): Frame?
+	local template = ReplicatedStorage.Shared.Assets.BillBoards:FindFirstChild(REST.BILLBOARD)
+	if not (template and template:IsA("BillboardGui")) then
+		warn(`CagesController: no Assets.BillBoards.{REST.BILLBOARD}`)
+		return nil
+	end
+	local centre, top = Vector3.zero, -math.huge
+	for _, drop in state.Drops do
+		local box, size = drop.Cage:GetBoundingBox()
+		centre += box.Position
+		top = math.max(top, box.Position.Y + size.Y / 2)
+	end
+	centre /= #state.Drops
+	local anchor = Instance.new("Part")
+	anchor.Name = "RestOffer"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+	anchor.CFrame = CFrame.new(Vector3.new(centre.X, top, centre.Z))
+	local gui = template:Clone()
+	gui.Adornee = anchor
+	gui.Parent = anchor
+	anchor.Parent = folder
+	table.insert(state.Parts, anchor)
+
+	local holder = gui:FindFirstChild("Holder")
+	local function text(name: string, value: string)
+		local label = holder and holder:FindFirstChild(name, true)
+		if label and label:IsA("TextLabel") then
+			label.Text = value
+		end
+	end
+	text("Title", REST.TITLE)
+	text("Subtitle", REST.SUBTITLE)
+	text("Animals", fill(REST.ANIMALS, { animals = restAnimals(state) }))
+	local scale = holder and holder:FindFirstChildOfClass("UIScale")
+	if scale then
+		scale.Scale = 0
+		TweenService:Create(scale, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	end
+	local timer = holder and holder:FindFirstChild("Timer", true)
+	local fillBar = timer and timer:FindFirstChild("Fill")
+	return if fillBar and fillBar:IsA("Frame") then fillBar else nil
+end
+
+-- "Offer": the rest locks and is for sale until the server's EndsAt.
+local function offerRest(state: Rest)
+	playSound(REST.LOCK_SOUND)
+	for _, drop in state.Drops do
+		drop.Locked = true
+		Tint.SetGlow(drop.Cage, REST.LOCK_COLOR, REST.LOCK_GLOW)
+		addPadlock(state, drop)
+	end
+	local fillBar = addOfferBillboard(state)
+
+	for _, drop in state.Drops do
+		local prompt = drop.Prompt
+		if prompt then
+			prompt.ActionText = REST.PROMPT_ACTION
+			prompt.ObjectText = REST.PROMPT_OBJECT
+			prompt.Enabled = true
+			prompt.Triggered:Connect(function()
+				if rest == state and state.Mode == "Offer" then
+					Net:RemoteEvent(RemoteConfig.Cages.BuyRest.Name):FireServer(state.Id)
+				end
+			end)
+		end
+	end
+
+	-- Pulse and count down until bought or out of time.
+	local total = math.max(0.1, (state.EndsAt or 0) - Workspace:GetServerTimeNow())
+	while rest == state and state.Mode == "Offer" do
+		local left = (state.EndsAt or 0) - Workspace:GetServerTimeNow()
+		if left <= 0 then
+			letRestGo(state)
+			return
+		end
+		if fillBar then
+			fillBar.Size = UDim2.fromScale(math.clamp(left / total, 0, 1), 1)
+		end
+		local pulse = REST.LOCK_GLOW - REST.LOCK_PULSE * (0.5 + 0.5 * math.sin(os.clock() * REST.LOCK_PULSE_SPEED * math.pi))
+		for _, drop in state.Drops do
+			if drop.Cage.Parent then
+				Tint.SetGlow(drop.Cage, REST.LOCK_COLOR, pulse)
+			end
+		end
+		RunService.RenderStepped:Wait()
+	end
+end
+
+-- "Open": once the picked cage's reveal is over, the rest open one after
+-- another, each with a shorter build-up.
+local function openRest(state: Rest)
+	for _, drop in state.Drops do
+		if drop.Prompt then
+			drop.Prompt.Enabled = false
+		end
+	end
+	while rest == state and not state.PickedDone do
+		RunService.RenderStepped:Wait()
+	end
+	if rest ~= state then
+		return
+	end
+	cleanRestParts(state)
+	playSound(REST.UNLOCK_SOUND)
+	local remaining = #state.Drops
+	for order, drop in state.Drops do
+		task.delay(REST.STAGGER * (order - 1), function()
+			if rest ~= state then
+				return
+			end
+			local reveal = table.clone(CagesConfig.GetReveal(drop.Info.Animal))
+			reveal.BuildUp *= REST.BUILD_UP_SCALE
+			-- One camera push at a time is enough.
+			reveal.Push = nil
+			revealDrop(state.Session, drop, reveal)
+			remaining -= 1
+			if remaining == 0 then
+				state.Finished = true
+				maybeFinish(state)
+			end
+		end)
+	end
+	if remaining == 0 then
+		state.Finished = true
+		maybeFinish(state)
+	end
+end
+
+local function applyRestMode(state: Rest, mode: string, endsAt: number?)
+	if state.Mode == mode or state.Finished then
+		return
+	end
+	state.Mode = mode
+	if mode == "Offer" and typeof(endsAt) == "number" then
+		state.EndsAt = endsAt
+		task.spawn(offerRest, state)
+	elseif mode == "Open" then
+		task.spawn(openRest, state)
+	else
+		letRestGo(state)
+	end
+end
+
+-- A rest paid for after its cages are gone (a new drop replaced them): the
+-- animals' cards, as the server grants them.
+local function showLostRest(id: string)
+	local infos = restInfos[id]
+	if not infos then
+		return
+	end
+	restInfos[id] = nil
+	for _, info in infos do
+		ClaimShowcaseController.Show(ClaimShowcaseConfig.Kinds.Animal, info.Animal, info.Size)
+	end
+end
+
+local function onRest(id: string, mode: string, endsAt: number?)
+	local state = rest
+	if state and state.Id == id then
+		applyRestMode(state, mode, endsAt)
+	elseif mode == "Open" then
+		showLostRest(id)
+	end
+end
+
+local function open(mySession: number, id: string, index: number)
+	for _, drop in drops do
+		if drop.Prompt then
+			drop.Prompt.Enabled = false
+		end
+	end
+
+	-- The others wait in place for the server's word on them.
+	local picked = drops[index]
+	local state: Rest = {
+		Id = id,
+		Session = mySession,
+		Drops = {},
+		PickedDone = false,
+		Finished = false,
+		Parts = {},
+	}
+	local infos = {}
+	for i, drop in drops do
+		if i ~= index then
+			drop.Locked = true
+			table.insert(state.Drops, drop)
+			table.insert(infos, drop.Info)
+		end
+	end
+	-- Only the latest pick's: an older rest is long settled.
+	restInfos = { [id] = infos }
+	rest = state
+	Net:RemoteEvent(RemoteConfig.Cages.Pick.Name):FireServer(id, index)
+	task.delay(REST.ANSWER_TIMEOUT, function()
+		if rest == state and not state.Mode then
+			applyRestMode(state, "None")
+		end
+	end)
+	playSound(OPEN.PICK_SOUND)
+
+	-- The rarer the animal, the longer the build-up.
+	local done = revealDrop(mySession, picked, CagesConfig.GetReveal(picked.Info.Animal))
+	if done then
+		state.PickedDone = true
+		maybeFinish(state)
 	end
 end
 
@@ -896,7 +1202,7 @@ local function enablePrompts(mySession: number, id: string)
 		prompt.MaxActivationDistance = math.max(size.X, size.Z) / 2 + OPEN.PROMPT_RANGE
 		prompt.Enabled = true
 		prompt.Triggered:Connect(function()
-			if session == mySession then
+			if session == mySession and not drop.Locked and not rest then
 				open(mySession, id, index)
 			end
 		end)
@@ -973,7 +1279,7 @@ end
 function CagesController.GetOpenable(): { Model }
 	local openable = {}
 	for _, drop in drops do
-		if drop.Landed and drop.Prompt and drop.Prompt.Enabled and drop.Cage.Parent then
+		if drop.Landed and not drop.Locked and drop.Prompt and drop.Prompt.Enabled and drop.Cage.Parent then
 			table.insert(openable, drop.Cage)
 		end
 	end
@@ -1034,6 +1340,11 @@ function CagesController.Start()
 	end)
 	UIRef.OnReady({ "Main", "CageSkip" }, function(label)
 		skipPrompt:Attach(label :: TextLabel)
+	end)
+	Net:Connect(RemoteConfig.Cages.Rest.Name, function(id: string, mode: string, endsAt: number?)
+		if typeof(id) == "string" and typeof(mode) == "string" then
+			onRest(id, mode, if typeof(endsAt) == "number" then endsAt else nil)
+		end
 	end)
 	Net:Connect(RemoteConfig.Cages.Dropped.Name, function(id: string, cages: { Shown }, spot: Vector3?)
 		if typeof(id) == "string" and typeof(cages) == "table" then

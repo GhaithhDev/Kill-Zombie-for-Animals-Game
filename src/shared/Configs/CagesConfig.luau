@@ -304,7 +304,62 @@ end
 -- Toast for cages the player didn't finish opening (a new clear came first,
 -- or they left): they get the one they picked, or a random one if they never
 -- picked.
-CagesConfig.AUTO_OPENED_TEXT = "Your cage had a {animal}!"
-CagesConfig.AUTO_OPENED_KIND = "info"
+-- "Open the rest": the cages the player didn't pick (CageService,
+-- CagesController). After a pick, instead of shrinking away, the other cages
+-- lock: a pulsing gold glow, a padlock over each and the RestCagesOffer
+-- billboard (what's inside, a countdown bar), and their prompt sells them all at once (the developer product
+-- MonetizationConfig.DevProducts.OpenRestCages) for OFFER_TIME seconds. Bought,
+-- the padlocks snap and they open one after another (STAGGER apart), each
+-- with its own reveal (BuildUp times BUILD_UP_SCALE) and flight. Not bought,
+-- they shrink away as before. It's bought each time: there's no pass. No
+-- offer on the guided first run's cage step.
+CagesConfig.REST = {
+	OFFER_TIME = 12,
+	-- Seconds the client waits for the server's word (offer, pass or
+	-- nothing) after a pick before letting the other cages go.
+	ANSWER_TIMEOUT = 2,
+	STAGGER = 0.7,
+	BUILD_UP_SCALE = 0.5,
+	-- The locked look: a gold glow (Tint, this transparency) that pulses.
+	LOCK_COLOR = Color3.fromRGB(255, 196, 40),
+	LOCK_GLOW = 0.55,
+	LOCK_PULSE = 0.2,
+	LOCK_PULSE_SPEED = 3,
+	LOCK_SOUND = "Cage/Rattle",
+	UNLOCK_SOUND = "Cage/Unlock",
+	-- The prompt on each locked cage.
+	PROMPT_ACTION = "Open the rest",
+	PROMPT_OBJECT = "Get every animal!",
+	-- The billboard over the locked cages (Assets.BillBoards.RestCagesOffer,
+	-- Studio: a copy of the NewItemPopup's look, Holder{UIScale,
+	-- Header.Main{Icon, Title}, Body{Subtitle, Animals, Timer.Fill}}).
+	BILLBOARD = "RestCagesOffer",
+	TITLE = "OPEN THE REST?",
+	SUBTITLE = "Get these too:",
+	ANIMALS = "{animals}",
+	-- Server: whoever owns these cages is told the answer within this long of
+	-- the offer ending, and a receipt landing that late still pays.
+	BUY_GRACE = 3,
+	BOUGHT_TEXT = "The other cages are yours!",
+	PENDING_TEXT = "Your last purchase is still on its way.",
+	EXPIRED_TEXT = "Those cages are gone.",
+	UNAVAILABLE_TEXT = "That isn't for sale right now.",
+	-- A rest paid for after its cages were already gone (or granted) pays
+	-- this many animals rolled from the player's best biome instead.
+	FALLBACK_COUNT = 2,
+	FALLBACK_TEXT = "Your cages had a {animal}!",
+}
+
+-- When the server grants the i-th of the rest (1-based), counted from the
+-- moment they start opening: its stagger, its shorter build-up and the rest
+-- of the reveal and flight.
+function CagesConfig.GetRestOpenTime(animalName: string, order: number): number
+	local open = CagesConfig.OPEN
+	local rest = CagesConfig.REST
+	return rest.STAGGER * (order - 1)
+		+ CagesConfig.GetReveal(animalName).BuildUp * rest.BUILD_UP_SCALE
+		+ open.POP_TIME + open.POP_HOLD + open.SPIN_TIME + open.FLIGHT_TIME
+end
+
 
 return CagesConfig

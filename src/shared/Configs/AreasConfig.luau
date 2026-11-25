@@ -234,9 +234,12 @@ AreasConfig.RUN = {
 	-- safe zone (AreaRunService), so clients can show hub-only UI (the
 	-- Battle button) without reading far parts.
 	HOME_ATTRIBUTE = "AtHome",
+	-- Player attribute holding the furthest stage the player has ever opened
+	-- (AreaUnlockService.GetBestArea), for the Battle button's progress line.
+	BEST_STAGE_ATTRIBUTE = "BestStage",
 	-- Toast for every member when a run that cleared something ends. KIND is a
 	-- Notify kind.
-	RESET_TEXT = "Back home! The areas have reset",
+	RESET_TEXT = "Back home! Your checkpoint is saved",
 	RESET_KIND = "info",
 }
 
@@ -348,9 +351,6 @@ AreasConfig.LOCKED_WALL = {
 	SINK_DELAY = 1,
 	SINK_TIME = 1.6,
 	SINK_SOUND = "GroundSmash",
-	-- A toast as the wall starts sinking. {area} is filled in.
-	UNLOCKED_TEXT = "{area} unlocked!",
-	UNLOCKED_KIND = "success",
 }
 
 return AreasConfig

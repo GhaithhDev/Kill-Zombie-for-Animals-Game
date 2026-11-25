@@ -9,8 +9,8 @@
 
 	An area is open once the party has cleared the one before it on this run
 	(AreaRunClient, AreasConfig.IsOpen). Every change brings the walls in
-	line: the wall of the area a clear just opened sinks into the ground with
-	a toast (AreasConfig.LOCKED_WALL), any other wall that should be gone just
+	line: the wall of the area a clear just opened sinks into the ground
+	(AreasConfig.LOCKED_WALL), no toast, any other wall that should be gone just
 	goes, and when the run resets every wall comes back.
 
 	Each wall reads LOCKED (AreasConfig.LOCKED_WALL). The one ahead of the
@@ -39,7 +39,6 @@ local TextTemplate = require(ReplicatedStorage.Shared.Packages.TextTemplate)
 local AreaRunClient = require(script.Parent.AreaRunClient)
 local EncounterController = require(script.Parent.EncounterController)
 local IntroGate = require(script.Parent.Parent.UI.IntroGate)
-local NotificationController = require(script.Parent.Parent.UI.NotificationController)
 local SoundController = require(script.Parent.Parent.Sound.SoundController)
 
 local WALL = AreasConfig.LOCKED_WALL
@@ -133,10 +132,6 @@ end
 
 local function celebrate(areaName: string, wall: BasePart)
 	task.wait(WALL.SINK_DELAY)
-	local area = AreasConfig.Items[areaName]
-	NotificationController.Show(WALL.UNLOCKED_KIND, fill(WALL.UNLOCKED_TEXT, {
-		area = if area then area.DisplayName else areaName,
-	}))
 	SoundController.PlayLocalSound(WALL.SINK_SOUND)
 
 	local tween = TweenService:Create(wall, TweenInfo.new(WALL.SINK_TIME, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {

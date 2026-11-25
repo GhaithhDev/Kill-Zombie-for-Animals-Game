@@ -92,7 +92,7 @@ AdminConfig.RESET_KICK_MESSAGE = "Your data was reset by an admin. Please rejoin
 -- trails, auras, unused Revives and Revenges) and the receipt list that stops
 -- a purchase paying twice. Nothing re-checks these against Roblox, so wiping
 -- them would lose them for good.
-AdminConfig.RESET_KEEP_KEYS = { "OwnedPasses", "ProcessedPurchaseIds", "ReviveCredits", "RevengeCredits" }
+AdminConfig.RESET_KEEP_KEYS = { "OwnedPasses", "ProcessedPurchaseIds", "ReviveCredits", "RevengeCredits", "SpeedUpgrades" }
 -- Announcements go through MessagingService (1 KB cap) and show on one line,
 -- so they're kept to this many characters.
 AdminConfig.MAX_ANNOUNCEMENT_LENGTH = 200

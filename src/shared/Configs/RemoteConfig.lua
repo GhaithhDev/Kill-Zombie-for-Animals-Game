@@ -9,6 +9,12 @@ return {
 		ShowPurchaseLoading = { Name = "ShowPurchaseLoading", Type = "Event" },
 	},
 
+	Analytics = {
+		-- Client to server, once a session (device: AnalyticsConfig.DEVICES):
+		-- what the player plays on, for the per-device funnels.
+		Device = { Name = "AnalyticsDevice", Type = "Event" },
+	},
+
 	Tutorial = {
 		CutsceneFinished = { Name = "TutorialCutsceneFinished", Type = "Event" }, -- Client to server, played through or skipped
 		GetProgress = { Name = "TutorialGetProgress", Type = "Function" }, -- Client to server, no arguments; returns { Completed, Done = { [stepId] = boolean } }
@@ -77,6 +83,9 @@ return {
 		-- Client to server: buy the next tier of a Server Boost kind
 		-- (ServerBoostService decides which). Sends the kind: "Cash" or "Power".
 		RequestServerBoost = { Name = "RequestServerBoost", Type = "Event" },
+		-- Client to server, no args: buy the next walk speed upgrade
+		-- (SpeedUpgradeService checks the cap and prompts its product).
+		RequestSpeedUpgrade = { Name = "RequestSpeedUpgrade", Type = "Event" },
 	},
 
 	Admin = {
@@ -268,6 +277,13 @@ return {
 		-- Server to client (id): those cages were opened for the player (the
 		-- run ended with them unopened); take them down.
 		Removed = { Name = "CagesRemoved", Type = "Event" },
+		-- Server to client (id, mode, endsAt?): what happens to the cages not
+		-- picked. mode "Offer": locked and for sale until server time endsAt;
+		-- "Open": they open now (the offer was
+		-- bought); "None": they go.
+		Rest = { Name = "CagesRest", Type = "Event" },
+		-- Client to server (id): buy the rest of those cages.
+		BuyRest = { Name = "CagesBuyRest", Type = "Event" },
 	},
 
 	Revive = {

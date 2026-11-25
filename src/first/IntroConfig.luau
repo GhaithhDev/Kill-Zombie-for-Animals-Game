@@ -69,7 +69,7 @@ IntroConfig.Loading = {
 }
 
 IntroConfig.Skip = {
-	Delay = 2, -- seconds before the button appears
+	Delay = 0, -- seconds before the button appears (0: from the first frame)
 	PopTime = 0.25,
 	-- For players without a pointer. A key press counts as a click on Skip.
 	Keys = { Enum.KeyCode.ButtonA, Enum.KeyCode.Space, Enum.KeyCode.Return },
@@ -109,6 +109,9 @@ IntroConfig.Stages = {
 	{ Key = "Data", Text = "Loading your save...", Weight = 0.15, Timeout = 30, Essential = true },
 	{ Key = "Controllers", Text = "Starting up...", Weight = 0.15, Timeout = 45, Essential = true },
 	{ Key = "UI", Text = "Preparing menus...", Weight = 0.1, Timeout = 30, Essential = true },
+	-- The menus' pictures (every image in RequiredGuis), downloaded before the
+	-- game opens so no panel opens with a blank X or icon. A few small files.
+	{ Key = "Images", Text = "Loading menus...", Weight = 0.1, Timeout = 15, Essential = true },
 	{ Key = "Map", Text = "Loading the map...", Weight = 0.2, Timeout = 30, Essential = false },
 	{ Key = "Assets", Text = "Loading assets...", Weight = 0.3, Timeout = 45, Essential = false },
 }
@@ -125,6 +128,11 @@ IntroConfig.Preload = {
 		{ "ReplicatedStorage", "Shared", "Assets", "Enemies" },
 		{ "ReplicatedStorage", "Shared", "Assets", "Bosses" },
 		{ "ReplicatedStorage", "Shared", "Assets", "Cage" },
+		-- Effects drawn on the first hits and boss attacks (slashes, flashes,
+		-- particles), so the first swing doesn't show them late.
+		{ "ReplicatedStorage", "Shared", "Assets", "Effects" },
+		{ "ReplicatedStorage", "Shared", "Assets", "BillBoards" },
+		{ "ReplicatedStorage", "Shared", "Assets", "BossAttacks" },
 		{ "SoundService" },
 	},
 	AnimationsConfig = { "ReplicatedStorage", "Shared", "Configs", "Animations", "AnimationsConfig" },

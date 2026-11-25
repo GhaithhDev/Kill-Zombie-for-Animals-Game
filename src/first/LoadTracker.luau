@@ -50,6 +50,8 @@ function LoadTracker.new(config, player: Player, playerGui: PlayerGui)
 		ByKey = {},
 		StartedAt = os.clock(),
 		GameLoadedAt = nil,
+		-- Content ids the Images stage already fetched, skipped by Assets.
+		Fetched = {},
 	}, LoadTracker)
 
 	for _, definition in config.Stages do
@@ -67,6 +69,7 @@ function LoadTracker.new(config, player: Player, playerGui: PlayerGui)
 		self.GameLoadedAt = os.clock()
 		self:_finish(self.ByKey.Game)
 		task.spawn(self._loadMap, self)
+		task.spawn(self._loadImages, self)
 		task.spawn(self._loadAssets, self)
 	end)
 
@@ -96,6 +99,69 @@ function LoadTracker:_loadMap()
 	self:_finish(stage)
 end
 
+-- Fetches the given instances' content, Workers batches at a time, moving the
+-- stage's bar as they land. Finishes the stage when all are in.
+function LoadTracker:_fetch(stage, assets: { Instance })
+	local config = self.Config.Preload
+	local total = #assets
+	if total == 0 then
+		self:_finish(stage)
+		return
+	end
+	local nextIndex = 1
+	local loaded = 0
+	for _ = 1, config.Workers do
+		task.spawn(function()
+			while nextIndex <= total do
+				local batch = {}
+				for index = nextIndex, math.min(nextIndex + config.BatchSize - 1, total) do
+					table.insert(batch, assets[index])
+				end
+				nextIndex += #batch
+
+				-- One bad asset fails only itself, and only with a warning.
+				pcall(ContentProvider.PreloadAsync, ContentProvider, batch)
+
+				loaded += #batch
+				if not stage.Done then
+					stage.Fraction = loaded / total
+				end
+				if loaded >= total then
+					self:_finish(stage)
+				end
+			end
+		end)
+	end
+end
+
+-- The menus' pictures first: every image in RequiredGuis, once they're in
+-- PlayerGui. Essential, so the game doesn't open on blank buttons.
+function LoadTracker:_loadImages()
+	local stage = self.ByKey.Images
+	if not stage then
+		return
+	end
+	while not self.ByKey.UI.Done do
+		task.wait(0.1)
+	end
+	local images = {}
+	for _, name in self.Config.RequiredGuis do
+		local gui = self.PlayerGui:FindFirstChild(name)
+		if gui then
+			for _, instance in gui:GetDescendants() do
+				if instance:IsA("ImageLabel") or instance:IsA("ImageButton") then
+					local image = instance.Image
+					if image ~= "" and not string.find(image, "^rbxthumb") and not self.Fetched[image] then
+						self.Fetched[image] = true
+						table.insert(images, instance)
+					end
+				end
+			end
+		end
+	end
+	self:_fetch(stage, images)
+end
+
 function LoadTracker:_collectAssets(): { Instance | string }
 	local config = self.Config.Preload
 	local seen = {}
@@ -122,7 +188,7 @@ function LoadTracker:_collectAssets(): { Instance | string }
 			if properties then
 				for _, property in properties do
 					local content = instance[property]
-					if typeof(content) == "string" and content ~= "" and not seen[content] then
+					if typeof(content) == "string" and content ~= "" and not seen[content] and not self.Fetched[content] then
 						seen[content] = true
 						table.insert(assets, instance)
 					end
@@ -157,44 +223,11 @@ end
 
 function LoadTracker:_loadAssets()
 	local stage = self.ByKey.Assets
-	while not self.ByKey.UI.Done do
+	-- After the menus' pictures, so those come first on a slow connection.
+	while not self.ByKey.UI.Done or (self.ByKey.Images and not self.ByKey.Images.Done) do
 		task.wait(0.1)
 	end
-
-	local config = self.Config.Preload
-	local assets = self:_collectAssets()
-	local total = #assets
-	if total == 0 then
-		self:_finish(stage)
-		return
-	end
-
-	local nextIndex = 1
-	local loaded = 0
-	local workers = config.Workers
-
-	for _ = 1, workers do
-		task.spawn(function()
-			while nextIndex <= total do
-				local batch = {}
-				for index = nextIndex, math.min(nextIndex + config.BatchSize - 1, total) do
-					table.insert(batch, assets[index])
-				end
-				nextIndex += #batch
-
-				-- One bad asset fails only itself, and only with a warning.
-				pcall(ContentProvider.PreloadAsync, ContentProvider, batch)
-
-				loaded += #batch
-				if not stage.Done then
-					stage.Fraction = loaded / total
-				end
-				if loaded >= total then
-					self:_finish(stage)
-				end
-			end
-		end)
-	end
+	self:_fetch(stage, self:_collectAssets())
 end
 
 function LoadTracker:_poll()

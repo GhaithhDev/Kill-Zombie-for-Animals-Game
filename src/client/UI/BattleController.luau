@@ -19,6 +19,15 @@
 
 	Rows redraw whenever the player's best biome changes (PlayerProgress).
 
+	The bar moves up to stay clear of the hotbar on short (phone) screens,
+	where the viewport-sized hotbar is taller than the room under it
+	(BattleConfig.HOTBAR_CLEARANCE).
+
+	The button also shows what a reset keeps: its second line (Main.Biome)
+	names the biome one press starts at. A new checkpoint (the BestStage
+	Player attribute moving into a later biome) lights the button's Notice
+	and its line reads "NEW: <biome>!" until it's pressed.
+
 	Reads from StarterGui: HUD.BattleBar{Battle, BattleBiomes}, Main.Frames.Battle.Content
 	(a ScrollingFrame with a UIListLayout) and its RowTemplate (a hidden row:
 	Title, Hint, GoFrame.Go, the stage warp's row).
@@ -46,6 +55,7 @@ local PlayerProgress = require(ReplicatedStorage.Shared.Modules.PlayerProgress)
 --//Controllers
 local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
 local RaisedButton = require(script.Parent.RaisedButton)
+local SoundController = require(script.Parent.Parent.Sound.SoundController)
 local UIRef = require(script.Parent.UIRef)
 
 local TEXT = BattleConfig.TEXT
@@ -117,14 +127,106 @@ local function build(frame: Frame, popupController)
 	end)
 end
 
+------------------------------------------------------------------------
+-- What a reset keeps: the button's biome line
+------------------------------------------------------------------------
+
+-- Set by watchProgress once the button is found.
+local clearNew: (() -> ())? = nil
+
+local function watchProgress(battle: GuiButton)
+	local main = battle:WaitForChild("Main")
+	local biomeLabel = main:WaitForChild("Biome") :: TextLabel
+	local notice = main:FindFirstChild("Notice") :: GuiObject?
+
+	local isNew = false
+	local function redraw()
+		local biome = AreasConfig.BiomeDisplayName(bestBiome)
+		biomeLabel.Text = format(if isNew then TEXT.BUTTON_NEW else TEXT.BUTTON_BIOME, { biome = biome })
+		if notice then
+			notice.Visible = isNew
+		end
+	end
+
+	-- A new checkpoint: the best stage moved into a later biome. Its first
+	-- value is the saved progress arriving on join, not a new one.
+	local localPlayer = Players.LocalPlayer
+	local function biomeIndexOf(key: any): number?
+		return if typeof(key) == "string" then AreasConfig.BiomeIndex(AreasConfig.BiomeOf(key)) else nil
+	end
+	local lastBest = biomeIndexOf(localPlayer:GetAttribute(AreasConfig.RUN.BEST_STAGE_ATTRIBUTE))
+	localPlayer:GetAttributeChangedSignal(AreasConfig.RUN.BEST_STAGE_ATTRIBUTE):Connect(function()
+		local now = biomeIndexOf(localPlayer:GetAttribute(AreasConfig.RUN.BEST_STAGE_ATTRIBUTE))
+		if lastBest and now and now > lastBest then
+			isNew = true
+			SoundController.PlayLocalSound(BattleConfig.NEW_CHECKPOINT_SOUND)
+		end
+		lastBest = now or lastBest
+		redraw()
+	end)
+	table.insert(onBestChanged, redraw)
+	redraw()
+
+	clearNew = function()
+		if isNew then
+			isNew = false
+			redraw()
+		end
+	end
+end
+
+------------------------------------------------------------------------
+-- Clear of the hotbar on every screen
+------------------------------------------------------------------------
+
+-- Keeps the bar's bottom edge BattleConfig.HOTBAR_CLEARANCE above the
+-- hotbar's top, through resizes and rotation; where there's already room it
+-- stays at its authored position.
+local function keepAboveHotbar(bar: GuiObject)
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local backpackGui = playerGui:WaitForChild("BackpackGui", 30)
+	local backpack = backpackGui and backpackGui:WaitForChild("Backpack", 30)
+	local hotbar = backpack and backpack:WaitForChild("Hotbar", 30) :: GuiObject?
+	if not hotbar then
+		return
+	end
+	local container = bar.Parent :: GuiBase2d
+	local authored = bar.Position
+	local clearance = BattleConfig.HOTBAR_CLEARANCE
+
+	local function update()
+		-- The bar's bottom at its authored position, in screen pixels.
+		local height = bar.AbsoluteSize.Y
+		local authoredBottom = container.AbsolutePosition.Y
+			+ authored.Y.Scale * container.AbsoluteSize.Y
+			+ authored.Y.Offset
+			+ (1 - bar.AnchorPoint.Y) * height
+		local gap = math.max(clearance.MIN, math.floor(hotbar.AbsoluteSize.Y * clearance.SHARE + 0.5))
+		local shift = math.min(0, hotbar.AbsolutePosition.Y - gap - authoredBottom)
+		bar.Position = UDim2.new(authored.X.Scale, authored.X.Offset, authored.Y.Scale, authored.Y.Offset + shift)
+	end
+
+	hotbar:GetPropertyChangedSignal("AbsolutePosition"):Connect(update)
+	hotbar:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
+	container:GetPropertyChangedSignal("AbsolutePosition"):Connect(update)
+	container:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
+	bar:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
+	update()
+end
+
 -- Shows the hub-only buttons while the player is home; leaving closes the
 -- side bar.
 local function watchHome(popupController)
 	local bar = UIRef.Await({ "HUD", "BattleBar" }) :: GuiObject
 	local battle = bar:WaitForChild("Battle") :: GuiButton
 	bar:WaitForChild("BattleBiomes")
+	task.spawn(keepAboveHotbar, bar)
 	local frame = UIRef.Await({ "Main", "Frames", "Battle" }) :: Frame
+	task.spawn(watchProgress, battle)
 	battle.Activated:Connect(function()
+		if clearNew then
+			clearNew()
+		end
 		startAt(bestBiome)
 	end)
 	local localPlayer = Players.LocalPlayer

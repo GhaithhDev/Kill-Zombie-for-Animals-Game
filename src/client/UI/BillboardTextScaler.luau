@@ -73,6 +73,24 @@ end
 -- Twins live together in PlayerGui, not beside their originals, so nothing
 -- that looks for "the BillboardGui" in a model (the cage reveal) finds a twin.
 local twinFolder: Folder? = nil
+local playerGuiRef: Instance? = nil
+
+-- The twins' folder, made again if something cleared it (PlayerGui can be
+-- emptied on respawn, which destroys the folder and every twin in it).
+local function getFolder(): Folder?
+	local folder = twinFolder
+	if folder and folder.Parent == playerGuiRef then
+		return folder
+	end
+	if not playerGuiRef then
+		return nil
+	end
+	local fresh = Instance.new("Folder")
+	fresh.Name = "BillboardTextTwins"
+	fresh.Parent = playerGuiRef
+	twinFolder = fresh
+	return fresh
+end
 
 -- What the original is drawn over: its Adornee, else its parent.
 local function adorneeOf(gui: BillboardGui): Instance?
@@ -86,11 +104,23 @@ local function adorneeOf(gui: BillboardGui): Instance?
 	return nil
 end
 
--- Keeps the twin where the original is and as visible as it is.
+local makeTwin: (gui: BillboardGui, base: UDim2) -> (BillboardGui, Frame)
+
+-- Keeps the twin where the original is and as visible as it is. A twin that
+-- was destroyed (its folder cleared) can't be parented again: it's replaced.
 local function syncTwin(gui: BillboardGui, entry: Entry)
+	local folder = getFolder()
 	local twin = entry.Twin
-	if twin.Parent ~= twinFolder then
-		twin.Parent = twinFolder
+	if twin.Parent ~= folder then
+		local ok = pcall(function()
+			twin.Parent = folder
+		end)
+		if not ok then
+			twin, entry.TwinFrame = makeTwin(gui, entry.Base)
+			entry.Twin = twin
+			entry.Step = nil
+			twin.Parent = folder
+		end
 	end
 	local adornee = adorneeOf(gui)
 	if twin.Adornee ~= adornee then
@@ -107,7 +137,7 @@ local function syncTwin(gui: BillboardGui, entry: Entry)
 	end
 end
 
-local function makeTwin(gui: BillboardGui, base: UDim2): (BillboardGui, Frame)
+function makeTwin(gui: BillboardGui, base: UDim2): (BillboardGui, Frame)
 	local twin = Instance.new("BillboardGui")
 	twin.Name = TWIN_NAME
 	twin.Size = twinSize(base)
@@ -221,51 +251,67 @@ local function tallestLine(gui: BillboardGui): number
 	return tallest
 end
 
+local function stepOne(gui: BillboardGui, entry: Entry)
+	syncTwin(gui, entry)
+	if not gui.Enabled then
+		return
+	end
+	-- What Roblox drew the twin at last frame: 0 when it isn't drawn
+	-- (past MaxDistance, behind the camera, nothing to stand on).
+	local studs = entry.Twin.Size.Y.Scale
+	local height = entry.TwinFrame.AbsoluteSize.Y
+	if studs <= 0 or height <= 0 then
+		return
+	end
+
+	-- Last resize's text, now laid out: how tall it came out per pixel per stud.
+	if entry.NeedsMeasure and entry.WrittenPixels then
+		entry.NeedsMeasure = false
+		local tallest = tallestLine(gui)
+		if tallest > 0 then
+			entry.TextPerPixel = tallest / entry.WrittenPixels
+		end
+	end
+
+	local pixelsPerStud = math.min(height / studs, BILLBOARD.MAX_PIXELS_PER_STUD)
+	if entry.TextPerPixel then
+		pixelsPerStud = math.min(pixelsPerStud, BILLBOARD.MAX_TEXT_PIXELS / entry.TextPerPixel)
+	end
+	local exact = math.log(pixelsPerStud) / LOG_STEP
+	local current = entry.Step
+	if current and math.abs(exact - current) <= 0.5 + BILLBOARD.HYSTERESIS then
+		return
+	end
+	local snapped = math.floor(exact + 0.5)
+	entry.Step = snapped
+
+	local scale = BILLBOARD.STEP_RATIO ^ snapped
+	local base = entry.Base
+	local size = UDim2.fromOffset(
+		math.round(base.X.Scale * scale + base.X.Offset),
+		math.round(base.Y.Scale * scale + base.Y.Offset)
+	)
+	entry.Written = size
+	entry.WrittenPixels = scale
+	entry.NeedsMeasure = true
+	gui.Size = size
+end
+
+-- One billboard failing (an instance gone mid-frame) mustn't stop the rest
+-- or repeat every frame: it's dropped, with one warning.
 local function step()
 	for gui, entry in entries do
-		syncTwin(gui, entry)
-		if not gui.Enabled then
-			continue
-		end
-		-- What Roblox drew the twin at last frame: 0 when it isn't drawn
-		-- (past MaxDistance, behind the camera, nothing to stand on).
-		local studs = entry.Twin.Size.Y.Scale
-		local height = entry.TwinFrame.AbsoluteSize.Y
-		if studs <= 0 or height <= 0 then
-			continue
-		end
-
-		-- Last resize's text, now laid out: how tall it came out per pixel per stud.
-		if entry.NeedsMeasure and entry.WrittenPixels then
-			entry.NeedsMeasure = false
-			local tallest = tallestLine(gui)
-			if tallest > 0 then
-				entry.TextPerPixel = tallest / entry.WrittenPixels
+		local ok, err = pcall(stepOne, gui, entry)
+		if not ok then
+			warn(`BillboardTextScaler: dropped {gui:GetFullName()}: {err}`)
+			entries[gui] = nil
+			pcall(function()
+				entry.Twin:Destroy()
+			end)
+			for _, connection in entry.Connections do
+				connection:Disconnect()
 			end
 		end
-
-		local pixelsPerStud = math.min(height / studs, BILLBOARD.MAX_PIXELS_PER_STUD)
-		if entry.TextPerPixel then
-			pixelsPerStud = math.min(pixelsPerStud, BILLBOARD.MAX_TEXT_PIXELS / entry.TextPerPixel)
-		end
-		local exact = math.log(pixelsPerStud) / LOG_STEP
-		local current = entry.Step
-		if current and math.abs(exact - current) <= 0.5 + BILLBOARD.HYSTERESIS then
-			continue
-		end
-		local snapped = math.floor(exact + 0.5)
-		entry.Step = snapped
-
-		local scale = BILLBOARD.STEP_RATIO ^ snapped
-		local base = entry.Base
-		local size = UDim2.fromOffset(
-			math.round(base.X.Scale * scale + base.X.Offset),
-			math.round(base.Y.Scale * scale + base.Y.Offset)
-		)
-		entry.Written = size
-		entry.WrittenPixels = scale
-		entry.NeedsMeasure = true
-		gui.Size = size
 	end
 end
 
@@ -275,10 +321,8 @@ function BillboardTextScaler.Start()
 	end
 
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
-	local folder = Instance.new("Folder")
-	folder.Name = "BillboardTextTwins"
-	folder.Parent = playerGui
-	twinFolder = folder
+	playerGuiRef = playerGui
+	getFolder()
 
 	playerGui.DescendantAdded:Connect(onDescendant)
 	for _, descendant in playerGui:GetDescendants() do

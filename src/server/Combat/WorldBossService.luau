@@ -260,9 +260,15 @@ local function onJoin(player: Player)
 	statsBy[player] = statsBy[player] or { Damage = 0, Rescued = 0, Kills = 0 }
 	player:SetAttribute(IN_WORLD_BOSS_ATTRIBUTE, true)
 
+	-- A row across PlayerSpawn's middle: 0, +1, -1, +2... spacings across,
+	-- kept inside the part.
 	local spawnArea = arenaPart("PlayerSpawn")
-	local offset = Vector3.new((math.random() - 0.5) * spawnArea.Size.X, 3, (math.random() - 0.5) * spawnArea.Size.Z)
-	local destination = spawnArea.Position + offset
+	local slot = #participantList() - 1
+	local side = if slot % 2 == 1 then 1 else -1
+	local across = math.ceil(slot / 2) * side * WorldBossConfig.PLAYER_SPACING
+	local halfWidth = spawnArea.Size.X / 2 - 2
+	across = math.clamp(across, -halfWidth, halfWidth)
+	local destination = spawnArea.CFrame:PointToWorldSpace(Vector3.new(across, spawnArea.Size.Y / 2 + 3, 0))
 	local bossSpawn = arenaPart("BossSpawn").Position
 	task.spawn(CharacterMover.Move, player, CFrame.lookAt(destination, Vector3.new(bossSpawn.X, destination.Y, bossSpawn.Z)))
 end

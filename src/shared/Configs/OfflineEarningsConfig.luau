@@ -36,6 +36,8 @@ OfflineEarningsConfig.BOOST = {
 	MULTIPLIER = 5,
 	-- Main.Frames.OfflineEarnings.BoostButton's text; {multiplier}.
 	BUTTON_TEXT = "x{multiplier} CLAIM",
+	-- Its Main.BoostedCash: the cash the boosted claim pays ({cash}, formatted).
+	BOOSTED_CASH_TEXT = "+{cash}",
 	-- Its price tag ({price} in Robux), or FREE_TEXT for a free product in Studio.
 	PRICE_TEXT = "{price}",
 	FREE_TEXT = "FREE",

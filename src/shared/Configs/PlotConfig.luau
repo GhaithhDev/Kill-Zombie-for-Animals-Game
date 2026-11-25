@@ -18,6 +18,22 @@ PlotConfig.ICON_SIZE = UDim2.fromScale(20, 20)
 PlotConfig.ICON_HIDDEN_SIZE = UDim2.fromOffset(0, 0)
 PlotConfig.ICON_WORLD_OFFSET = Vector3.new(0, -5, 0)
 
+-- Where a character spawns (BaseSpawnService): in the owner's base, between
+-- its middle and its pen door, facing the door. A tutorial step's SpawnAt
+-- (TutorialConfig.SPAWN) takes over while it's the current step.
+PlotConfig.SPAWN = {
+	-- Share of the way from the base's middle to its pen door (0 the middle,
+	-- 1 the door).
+	TOWARD_DOOR = 0.4,
+	-- Studs above the base's root part the character's pivot lands at.
+	LIFT = 3.5,
+	-- Seconds the root stays anchored after the move, so the character can't
+	-- fall through floor the client hasn't drawn yet.
+	ANCHOR_TIME = 0.5,
+	-- Seconds to wait for the player's plot before falling back to the hub.
+	PLOT_WAIT = 10,
+}
+
 -- Placing an animal with a gamepad (PlaceAnimalController): R2 drops the held
 -- animal on the ground this many studs in front of the character.
 PlotConfig.GAMEPAD_PLACE_KEY = Enum.KeyCode.ButtonR2

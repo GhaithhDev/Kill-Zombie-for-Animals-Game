@@ -10,6 +10,9 @@
 	clock from the intro's start, so a client that arrives late joins part
 	way through. Movement and the weapon are held through CombatCutscene.
 
+	When the shots are over the camera eases to behind the character,
+	looking at the boss (fightView), not back to wherever it was.
+
 	Reads Workspace.WorldBossArena.BossSpawn / PlayerSpawn and
 	Main.BossIntroTitle { UIScale, Title, Subtitle } (a CanvasGroup, Studio).
 ]]
@@ -21,6 +24,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
+local CameraRecenterConfig = require(ReplicatedStorage.Shared.Configs.CameraRecenterConfig)
 local WorldBossConfig = require(ReplicatedStorage.Shared.Configs.WorldBossConfig)
 
 --//Packages
@@ -61,6 +65,23 @@ local function arenaFrame(arena: Model): CFrame?
 	end
 	-- CFrame.lookAt faces -Z at the target; turned round, +Z faces the players.
 	return CFrame.lookAt(spawnPart.Position, spawnPart.Position - toward)
+end
+
+-- Behind the local character, looking past it at the boss's spawn: where
+-- the intro hands the camera back. `distance` keeps the player's zoom.
+local function fightView(arena: Model, distance: number): CFrame?
+	local character = game:GetService("Players").LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local spawnPart = arena:FindFirstChild("BossSpawn") :: BasePart?
+	if not root or not spawnPart then
+		return nil
+	end
+	local toward = (spawnPart.Position - root.Position) * FLAT
+	if toward.Magnitude < 0.01 then
+		return nil
+	end
+	local direction = (-toward.Unit + Vector3.yAxis * CameraRecenterConfig.HEIGHT_PER_DISTANCE).Unit
+	return CFrame.lookAt(root.Position + direction * distance, root.Position)
 end
 
 -- The camera for `elapsed` seconds into the intro, or nil before the first shot.
@@ -116,10 +137,14 @@ function IntroCutscene.Play(boss: WorldBossConfig.Boss, startedAt: number)
 		return
 	end
 	local intro = boss.Intro
+	local camera = Workspace.CurrentCamera
+	local zoom = (camera.CFrame.Position - camera.Focus.Position).Magnitude
 	local from = CombatCutscene.Begin(KEY)
 	if not from then
 		return
 	end
+	-- Handed back behind the character, facing the boss.
+	local back = fightView(arena, if zoom > 1 then zoom else 15) or from
 	generation += 1
 	local mine = generation
 	BlackBars.Show()
@@ -143,10 +168,10 @@ function IntroCutscene.Play(boss: WorldBossConfig.Boss, startedAt: number)
 			return
 		end
 		if elapsed >= intro.CameraTime then
-			-- Easing back to where the player's camera was.
+			-- Easing back to behind the character, facing the boss.
 			local alpha = smooth((elapsed - intro.CameraTime) / intro.ReturnTime)
-			local last = shotAt(frame, intro.Shots, intro.CameraTime, intro.CameraTime) or from
-			CombatCutscene.SetCamera(KEY, last:Lerp(from, alpha))
+			local last = shotAt(frame, intro.Shots, intro.CameraTime, intro.CameraTime) or back
+			CombatCutscene.SetCamera(KEY, last:Lerp(back, alpha))
 		elseif shot then
 			CombatCutscene.SetCamera(KEY, shot)
 		end

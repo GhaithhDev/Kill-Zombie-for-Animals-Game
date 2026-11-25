@@ -9,6 +9,9 @@
 	it (SpecialSession). Teammates' specials arrive as Combat.SpecialUsed and
 	only their Show plays here.
 
+	The HUD button and the special are off while the player is home in the
+	hub (the AtHome attribute): there's nothing to fight there.
+
 	The HUD button reads the cooldown from the Player attributes the server
 	keeps (READY_AT_ATTRIBUTE, COOLDOWN_ATTRIBUTE): its two looks switch with
 	readiness (RaisedButton.SetReady), CooldownBar shrinks as the cooldown
@@ -35,6 +38,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 --//Configs
+local AreasConfig = require(ReplicatedStorage.Shared.Configs.AreasConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local SpecialAttacksConfig = require(ReplicatedStorage.Shared.Configs.SpecialAttacksConfig)
@@ -50,6 +54,7 @@ local CombatCutscene = require(Combat.CombatCutscene)
 local SpecialAttacks = require(Combat.SpecialAttacks)
 
 --//Controllers
+local HUDGate = require(script.Parent.Parent.UI.HUDGate)
 local IntroGate = require(script.Parent.Parent.UI.IntroGate)
 local RaisedButton = require(script.Parent.Parent.UI.RaisedButton)
 local RemoteWeaponsController = require(script.Parent.RemoteWeaponsController)
@@ -76,6 +81,12 @@ local denyFeedback: () -> () = function() end
 
 local function serverNow(): number
 	return Workspace:GetServerTimeNow()
+end
+
+-- Home in the hub (the AtHome attribute AreaRunService keeps), where the
+-- button is hidden and the special can't be used.
+local function isHome(): boolean
+	return localPlayer:GetAttribute(AreasConfig.RUN.HOME_ATTRIBUTE) == true
 end
 
 local function equippedSpecial(): any?
@@ -137,6 +148,7 @@ local function use()
 		or WeaponController.EquippedFor() < CombatConfig.EQUIP_DELAY
 		or IntroGate.IsActive()
 		or CombatCutscene.IsActive()
+		or isHome()
 	then
 		denyFeedback()
 		return
@@ -241,9 +253,15 @@ local function bindButton(button: GuiButton)
 
 	button.Activated:Connect(use)
 
+	local shown: boolean? = nil
 	RunService.Heartbeat:Connect(function()
 		local special = equippedSpecial()
-		button.Visible = special ~= nil
+		-- Hidden in the hub: specials are for fights.
+		local show = special ~= nil and not isHome()
+		if show ~= shown then
+			shown = show
+			HUDGate.SetVisible(button, show)
+		end
 		if not special then
 			return
 		end

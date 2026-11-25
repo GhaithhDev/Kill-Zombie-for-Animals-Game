@@ -65,6 +65,15 @@ function AreaUnlockService.GetBestArea(player: Player): string
 	return AreasConfig.Order[1]
 end
 
+-- Puts the furthest stage ever opened on the Player attribute
+-- AreasConfig.RUN.BEST_STAGE_ATTRIBUTE, for the Battle button's progress
+-- line (BattleController).
+local function publishBest(player: Player)
+	if DataManager.GetData(player) then
+		player:SetAttribute(AreasConfig.RUN.BEST_STAGE_ATTRIBUTE, AreaUnlockService.GetBestArea(player))
+	end
+end
+
 -- Tells the player every area their party has cleared on this run.
 local function sendRun(player: Player, justCleared: string?)
 	local party = PartyService.GetParty(player)
@@ -92,6 +101,7 @@ local function recordBest(areaName: string, players: { Player })
 	for _, player in players do
 		if player.Parent == Players and not DataManager.Owns(player, DATA_KEY, nextArea) then
 			DataManager.SetOwned(player, DATA_KEY, nextArea, true)
+			publishBest(player)
 		end
 	end
 end
@@ -116,6 +126,10 @@ function AreaUnlockService.Start(Services)
 	local function setupPlayer(player: Player)
 		Net:RemoteEvent(RemoteConfig.Areas.Boxes.Name):FireClient(player, boxes)
 		sendRun(player)
+		DataManager.YieldUntilLoadedOrReleased(player)
+		if player.Parent == Players then
+			publishBest(player)
+		end
 	end
 	for _, player in Players:GetPlayers() do
 		task.spawn(setupPlayer, player)
