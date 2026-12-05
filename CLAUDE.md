@@ -381,13 +381,19 @@ Buying better weapons is the main progression.
        silhouette (its `Tint` glow). Energy is pulled into it (an inward sphere `ParticleEmitter`),
        and it spins faster to a quickening, rising beat as the camera creeps in (`Push`), then
        freezes for a beat.
-    2. Reveal: a white flash (`Main.ClearFlash`), a boom, a camera kick, the weapon punching up in
-       size, the gold glow, a shockwave disc, rotating light rays and a beam.
-    3. Showcase: the weapon spins in the middle of the screen with `Main.WeaponReveal` ("NEW
-       WEAPON!" and its name) at the top. After `CONTINUE_DELAY`, `Main.WeaponRevealContinue` asks
-       for any input (key, click, tap, gamepad) at the bottom; the reveal waits for it.
+    2. Reveal: a soft flash (`WeaponReveal.Flash`), a boom, a camera kick, the weapon punching up
+       in size, the gold glow, a shockwave disc, rotating light rays and a beam, over a dark
+       backdrop billboard (`LOOK.BACKDROP_*`).
+    3. Showcase: the weapon sways (`SHOW_SWAY`, `SHOW_SWAY_SPEED`), leaned `SHOW_TILT`, in the
+       middle of the screen with `WeaponReveal.Banner` ("NEW WEAPON!" and its name) at the top.
+       After `CONTINUE_DELAY`, `WeaponReveal.Continue` asks for any input (key, click, tap,
+       gamepad) at the bottom; the reveal waits for it.
+
+    `StarterGui.WeaponReveal` (Studio, 2026-12-05) is the reveal's own ScreenGui, one DisplayOrder
+    above Main and disabled until a reveal plays; Main (and a popup's blur) is switched off
+    meanwhile, so nothing from Main shows through.
     4. Finale: the weapon streaks into the hand with a trail. The real one (equipped by the server,
-       hidden locally until then) appears, with a ring at the feet.
+       hidden locally until then) appears, with a ring at the feet and confetti.
 
     Skipped while another cutscene has the camera. A weapon bought at its pad is revealed at
     `Workspace.Functional.WeaponRevealSpot` (Studio, the middle of the hub, the pads behind
@@ -611,6 +617,15 @@ Every hit a player lands may crit for `CritConfig.DAMAGE_MULTIPLIER` (2) times i
   settles them, and `HitsRejected` undoes them. Teammates' hits get flash, numbers and death pop.
   Knockback is predicted locally and fades as the server's version arrives. Hit-stop freezes the
   client's render clock.
+- **Late positions (`EncounterConfig.LATE_SNAPSHOTS`, 2026-12-05):** a client whose snapshots
+  arrive later than `INTERPOLATION_DELAY` allows (high ping, a slow frame rate; Studio playtests
+  measured 230 ms) would run past the newest position and see enemies stop and jump. It measures
+  how late they arrive (the latest of the last `WINDOW`) and draws the whole fight (bodies,
+  attacks, hazards, `LocalJudge`) up to `MAX_EXTRA` further back, eased at `ADJUST_RATE`
+  (`EncounterContext.ExtraDelay`). The server's clear-hit check waits `MAX_EXTRA` longer for
+  reports to match. An attack that arrives while another is drawn waits in `enemy.NextAttack`
+  until the clock is `INTERPOLATION_DELAY` from its start, so the one before isn't cut short (a
+  server `cutOff` swaps at once); `Hazards.AttacksOf` includes it.
 - **Freezing (a weapon's `Freeze`, `CombatConfig.FREEZE`):** each hit from a freezing weapon adds
   its damage to the enemy's chill; a gap over `CHILL_GAP` resets it. At `Freeze.Share` of its max
   health it freezes for `Freeze.Duration`: `EnemyBrain` skips it (others still keep their distance),
@@ -652,7 +667,10 @@ Every hit a player lands may crit for `CritConfig.DAMAGE_MULTIPLIER` (2) times i
     - `Arms`: poses the shoulders (forward/out, held over the animations). A `Rig` (an attack's
       `ArmRig`) names the joints and axes: `Arms.R6` by default, `SWAMPJAW_ARMS` in
       `EnemyAttacksConfig` for the Swampjaw.
-    - `Jaw`: opens a jaw Motor6D (`JawJoint`, `JawAxis`; the Swampjaw's lifts its upper snout).
+    - `Jaw`: opens a jaw Motor6D (`JawJoint`, `JawAxis`; the Swampjaw's lifts its upper snout):
+      `Set`/`Close` for the code pose, `Hold`/`Release` to hold it over a playing animation (its
+      `Transform` on `PreSimulation`). Charge's `AnimatedJawOpen` (the Swampjaw's Gator Lunge)
+      uses `Hold`.
     - `PuddleSlow`: the local player's slow while standing in a puddle.
     - `Whirl`: the spin-on-the-spot pose (Spin, StrawBurst).
     - `GroundStrip`: a line telegraph that fills from its start.
@@ -831,6 +849,8 @@ Every hit a player lands may crit for `CritConfig.DAMAGE_MULTIPLIER` (2) times i
     `SlowMultiplier`. The slow is client-side (`Common/PuddleSlow`): it sets the local
     Humanoid's WalkSpeed to `StarterPlayer.CharacterWalkSpeed` times the multiplier, leaves it
     alone while something else holds it at 0, and only puts it back if it's still the slowed value.
+    With `PuddleBubbles` (the Swampjaw's) the puddle gurgles: copies of the folder's `MudBubble`
+    swell and pop on it (`EnemyAttacksConfig.PUDDLE_BUBBLES`).
   - `Quake` (Swamp Quake): rears up and slams; a ring rolls out from `StartRadius` to `MaxRadius`
     at `RingSpeed`, with debris. It hits members it passes on the ground; jumping as it arrives
     clears it (a Ring hazard with the Airborne dodge). With a `PullRadius` it's a whirlpool (the
@@ -1178,7 +1198,8 @@ on it unchanged.
   grants the animal quietly to the picker (their client flies it in once the door is open,
   `WorldBoss/RescueFlights` after `TrapConfig.OPEN.FLY_DELAY`, and pops the claim card), toasts
   everyone, and counts at once (`OnRescued`, `OnProgress`); the cage is removed after
-  `Rescue.CleanupTime`, once it has faded. Each shut cage's `DrainBeam` runs into
+  `Rescue.CleanupTime`, once it has faded. Each shut cage's `DrainBeam` (with a thin `DrainCore`
+  Beam inside it, both styled on the template) runs into
   the boss's `PowerIn` attachment (on its chest cage) and the boss sits in a
   `Assets.Effects.BossShield` bubble (`WorldBoss/BossShield`); all open, the shield shatters.
   `HUD.WorldBoss.Objective` reads "Free the animals... 2/5", then "ATTACK!".
@@ -1583,8 +1604,12 @@ Pieces:
   CloseButton and ToggleButton.
 - `Main.Frames.NewItemPopup` (copied from Throw Food): Header.Main{Title, X}, Body{Subtitle,
   ItemName, Price, StatPill.Stat, IconCard{Icon, Preview}, Buy, Timer.Fill}.
-  `Main.WeaponReveal`: hidden CanvasGroup at the top with a UIScale,
-  Title and WeaponName. `Main.WeaponRevealContinue`: hidden TextLabel at the bottom, with a UIScale.
+  `StarterGui.WeaponReveal` (its own ScreenGui): `Banner`, a hidden CanvasGroup at the top with a
+  UIScale, Title and WeaponName; `Continue`, a hidden TextLabel at the bottom, with a UIScale;
+  `Flash`, a copy of `Main.ClearFlash`.
+- Daily and playtime reward cards each hold a hidden `ClaimedOverlay` (a dark Frame with
+  `Checkmark` and `Caption` "Claimed"), shown in place of `Claim` once claimed
+  (`UI/RewardClaimedOverlay`).
 - `Main.ClearFlash`: a full-screen white Frame, hidden. `Main.ClearedBanner`: a CanvasGroup,
   hidden, with a UIScale and Title and Subtitle TextLabels (texts come from `JUICE.CLEAR`).
 - `Main.HurtCorners`: four red corner ImageLabels, hidden, cloned from the user's
@@ -1592,7 +1617,7 @@ Pieces:
 - `Main.StunBar` and `Main.GrabEscape` (a clone of it, a little higher, with a Hint TextLabel
   under a green bar): hidden CanvasGroups with a UIScale, Title and Bar{Fill, TimeText}.
 - `Main.CageSkip`: hidden TextLabel at the bottom with a UIScale, cloned from
-  `WeaponRevealContinue`. `HUD.AutoShoot`: a raised two-look TextButton (a clone of the Settings
+  the weapon reveal's `Continue`. `HUD.AutoShoot`: a raised two-look TextButton (a clone of the Settings
   toggle) with a UIAspectRatioConstraint, at the bottom right.
 - `Main.Frames.Settings.Content`: a vertical ScrollingFrame (AutomaticCanvasSize Y), rows SFX
   (slider), HiderPlayerPets, HideOthersPets and CageCutscene (each `ToggleFrame.Toggle`), each
@@ -1886,6 +1911,10 @@ thumbnail `Art/KillZombies/export/products/StarterPack.png`), as does the Daily 
 The one exception to "UI lives in StarterGui" and "tunables go in `Shared.Configs`": it has to show
 before anything else has replicated, so everything is in ReplicatedFirst. The script is
 `ReplicatedFirst.Intro` (Rojo, `src/first`); the UI is `ReplicatedFirst.IntroScreen` (Studio).
+The loading screen's `Loading.RescueArtwork.RescueScene` (a ViewportFrame of Green Fields) gets
+its camera from code (`IntroConfig.Loading.RescueCamera`): Roblox never sends Camera objects from
+the server to clients, so one placed in Studio is missing on the client (a wait for it hung the
+loading screen).
 
 - **Config (`src/first/IntroConfig.luau`):** the studio logo is `Logo.Image`. Also the texts, tips,
   timings, sounds, the stages and `ShowInStudio`.
@@ -1982,9 +2011,11 @@ notifications).
 - **Client:** `TutorialController` refreshes every `POINTER.REFRESH_INTERVAL` and steps aside while
   `ScriptedCamera` is held, the intro runs or the character is dead. `TutorialPointer` draws the
   ObjectiveIndicator arrow (with its box only round a real thing: a cage, a pad; never a bare
-  point like a stage's middle) and `Shared.Assets.Tutorial.TutorialBeam` (Studio: a Beam with a VFX
-  Studio chevron, from the target (Attachment0, an Attachment in Terrain) to the root; it needs
-  `Segments` above 1 or its end fades hide it all) and spotlights buttons (UIHighlight).
+  point like a stage's middle) and a trail of chevrons from the root to the target, sliding
+  toward it (`POINTER.TRAIL`; each a copy of `Shared.Assets.Tutorial.GuideChevron`, a Studio
+  BillboardGui of four frames, turned every frame to point along the line on screen), and
+  spotlights buttons (UIHighlight). `Shared.Assets.Tutorial.TutorialBeam`, the beam it drew
+  before 2026-12-05, is still used by `RescuePointerController`.
   `TutorialBanner` is `StarterGui.Tutorial.Banner` (its own ScreenGui at DisplayOrder 170, above the
   spotlight; a clone of `Main.RecommendedWeapon`), hidden while a `Main.Frames` popup or (outside a
   fight) anything in `BANNER.YIELD_TO` shows. In a fight it slides to the right side and shrinks

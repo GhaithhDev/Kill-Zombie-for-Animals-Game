@@ -312,6 +312,10 @@ function Hazards.AttacksOf(enemy): { any }
 	if enemy.Attack then
 		table.insert(list, enemy.Attack)
 	end
+	-- A client's attack that arrived but isn't drawn yet (EncounterContext).
+	if enemy.NextAttack then
+		table.insert(list, enemy.NextAttack)
+	end
 	for _, attack in enemy.Background or {} do
 		table.insert(list, attack)
 	end

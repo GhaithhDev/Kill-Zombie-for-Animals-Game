@@ -7,9 +7,11 @@
 	(published by the server's AffordabilityService) is set, and popped in
 	again whenever one of them changes to a new target.
 
-	Attach(anchor, keys, side) is the reusable piece - PlotUpgradeController
+	Attach(anchor, keys, side, title?) is the reusable piece - PlotUpgradeController
 	calls it on its client-cloned plot sign, Start() calls it on the Hub's
-	Aura & Trail Shop sign. BillboardGui Size.Scale is plain studs whatever
+	Aura & Trail Shop sign, stacked above that shop's title billboard
+	(Workspace.Map.Hub["Aura & Trail Shop"]["Aura & Trail Shop"].BillboardGui, whose
+	NoticeTitleSize attribute is its size in studs). BillboardGui Size.Scale is plain studs whatever
 	it's adorned to,
 	so each caller passes the side length that suits its anchor, and the mark
 	is lifted by the anchor's world-space half-height (its axis-aligned extent,
@@ -63,9 +65,15 @@ end
 
 -- Clones the "!" onto `anchor` and keeps it in step with the given keys'
 -- Affordable* attributes until the billboard is destroyed.
-function AffordNoticeController.Attach(anchor: BasePart, keys: { string }, side: number)
-	local notice = NoticeTemplate():Clone()
-	notice.Size = UDim2.fromScale(side, side) -- Scale = studs
+function AffordNoticeController.Attach(anchor: BasePart, keys: { string }, side: number, title: BillboardGui?)
+	local template = NoticeTemplate()
+	-- Template resolution can yield. Check ownership after it returns.
+	if anchor:FindFirstChild(template.Name) then
+		return
+	end
+	local notice = template:Clone()
+	local canvas = side * AffordabilityConfig.NOTICE_CANVAS_SCALE
+	notice.Size = UDim2.fromScale(canvas, canvas) -- Scale = studs
 	-- The template's authored StudsOffset was for whatever it was last adorned
 	-- to; the placement is recomputed from this anchor's own bounds.
 	notice.StudsOffset = Vector3.zero
@@ -90,6 +98,28 @@ function AffordNoticeController.Attach(anchor: BasePart, keys: { string }, side:
 
 	local trove = Trove.new()
 	trove:AttachToInstance(notice)
+
+	if title then
+		-- Stack both billboards in camera space so tilting the view keeps the
+		-- gap: the "!" shares the title's placement and sits NOTICE_GAP studs
+		-- above its top edge. The title's size in studs is its NoticeTitleSize
+		-- attribute (Studio), since BillboardTextScaler redraws it in pixels.
+		local function AlignWithTitle()
+			notice.Adornee = title.Adornee or anchor
+			notice.StudsOffset = title.StudsOffset
+			notice.StudsOffsetWorldSpace = title.StudsOffsetWorldSpace
+			notice.ExtentsOffset = title.ExtentsOffset
+			notice.ExtentsOffsetWorldSpace = title.ExtentsOffsetWorldSpace
+			local titleSize = title:GetAttribute("NoticeTitleSize") or Vector2.new(title.Size.X.Scale, title.Size.Y.Scale)
+			local gap = AffordabilityConfig.NOTICE_GAP
+			notice.SizeOffset = Vector2.new(
+				title.SizeOffset.X * titleSize.X / canvas,
+				(title.SizeOffset.Y + 0.5) * titleSize.Y / canvas + (side / 2 + gap) / canvas
+			)
+		end
+		AlignWithTitle()
+		trove:Connect(title:GetPropertyChangedSignal("Adornee"), AlignWithTitle)
+	end
 
 	local function Pop()
 		popScale.Scale = 0
@@ -138,7 +168,10 @@ local function WatchShop(hub: Instance, shopName: string, keys: { string })
 		InstanceUtils.ObserveChildPersistent(folder, shopName, function(model)
 			InstanceUtils.ObserveChildPersistent(model, "Anchor", function(anchor)
 				if anchor:IsA("BasePart") then
-					AffordNoticeController.Attach(anchor, keys, AffordabilityConfig.NOTICE_SIZE_SHOP)
+					local title = model:WaitForChild("BillboardGui")
+					if title:IsA("BillboardGui") and anchor.Parent == model then
+						AffordNoticeController.Attach(anchor, keys, AffordabilityConfig.NOTICE_SIZE_SHOP, title)
+					end
 				end
 			end)
 		end)

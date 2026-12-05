@@ -12,6 +12,7 @@ return {
 		-- Server Boost tiles.
 		Passes = { "rbxassetid://134920387119752", "rbxassetid://100974275509385" },
 		ServerCash = { "rbxassetid://134920387119752" },
+		SpeedUpgrade = { "rbxassetid://91805340513251" },
 		ServerPower = { "rbxassetid://100974275509385" },
 		Playtime = { "rbxassetid://106702715360422" },
 		Daily = { "rbxassetid://108470961834199" },

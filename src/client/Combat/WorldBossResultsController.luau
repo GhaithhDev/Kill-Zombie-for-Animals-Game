@@ -4,14 +4,16 @@
 	The results screen after a world boss fight (WorldBoss.Results, sent to
 	everyone who fought): RESULTS_DELAY after the fight ends (the
 	Defeated/Escaped banner shows first), Main.Frames.BossResults opens with
-	a row per player (damage to the boss, animals freed, enemies killed and
-	the Boss Tokens it earned them), the local player's row highlighted, and
+	the top damage dealer on its TopDamage card and a row per player, ranked
+	by damage (damage to the boss, animals freed, enemies killed and the Boss
+	Tokens it earned them), the local player's row highlighted, and
 	"You earned +N" counting up from 0. Continue or the X closes it.
 
 	Reads from StarterGui.Main.Frames.BossResults (Studio, a clone of the
 	Boss Shop's shell): Header.Main.Title, Columns,
-	List{RowTemplate{PlayerName, Damage, Rescued, Kills, Tokens}}, Earned,
-	Continue.
+	TopDamage{Avatar, Emblem, Caption, Winner, Total},
+	List{RowTemplate{Rank, PlayerName, Damage, Rescued, Kills, Tokens}},
+	Earned, Continue.
 ]]
 
 --//Services
@@ -35,6 +37,7 @@ local SoundController = require(script.Parent.Parent.Sound.SoundController)
 local UIRef = require(script.Parent.Parent.UI.UIRef)
 
 local RESULTS = WorldBossConfig.RESULTS
+local TOP_DAMAGE = RESULTS.TOP_DAMAGE
 
 local WorldBossResultsController = {}
 
@@ -67,6 +70,45 @@ local function countUp(label: TextLabel, template: string, target: number, mine:
 	end)
 end
 
+-- Most damage first; ties by tokens earned, then by UserId so every client
+-- orders them alike.
+local function rankByDamage(rows)
+	local ranked = table.clone(rows)
+	table.sort(ranked, function(a, b)
+		if a.Damage ~= b.Damage then
+			return a.Damage > b.Damage
+		end
+		if a.Tokens ~= b.Tokens then
+			return a.Tokens > b.Tokens
+		end
+		return a.UserId < b.UserId
+	end)
+	return ranked
+end
+
+-- The TopDamage card: who did the most damage to the boss, or how many tied.
+local function fillSpotlight(panel, ranked)
+	local card = panel.TopDamage
+	local first = ranked[1]
+	local damage = if first then first.Damage else 0
+	local winners = 0
+	for _, row in ranked do
+		if row.Damage ~= damage then
+			break
+		end
+		winners += 1
+	end
+	local solo = damage > 0 and winners == 1
+	local size = TOP_DAMAGE.HEADSHOT_SIZE
+	card.Avatar.Image = if solo then `rbxthumb://type=AvatarHeadShot&id={first.UserId}&w={size}&h={size}` else ""
+	card.Emblem.Visible = not solo
+	card.Caption.Text = if damage > 0 then TOP_DAMAGE.CAPTION else TOP_DAMAGE.CAPTION_NONE
+	local values = { name = if first then first.Name else "", count = winners, damage = NumberFormat.Format(damage) }
+	local winner = if damage == 0 then TOP_DAMAGE.NONE elseif solo then TOP_DAMAGE.WINNER else TOP_DAMAGE.TIED
+	card.Winner.Text = TextTemplate.Fill(winner, values)
+	card.Total.Text = TextTemplate.Fill(TOP_DAMAGE.TOTAL, values)
+end
+
 local function show(panel: Frame, result: string, rows: { any }, earned: number)
 	generation += 1
 	local mine = generation
@@ -80,12 +122,20 @@ local function show(panel: Frame, result: string, rows: { any }, earned: number)
 			child:Destroy()
 		end
 	end
-	for index, data in rows do
+	local ranked = rankByDamage(rows)
+	fillSpotlight(panel, ranked)
+	list.CanvasPosition = Vector2.zero
+	local rank = 0
+	for index, data in ranked do
+		if index == 1 or data.Damage ~= ranked[index - 1].Damage then
+			rank = index
+		end
 		local row = template:Clone()
 		row.Name = `Row{index}`
 		row.LayoutOrder = index
 		row.Visible = true
 		fillRow(row, data)
+		row.Rank.Text = if data.Damage > 0 then TextTemplate.Fill(RESULTS.RANK_TEXT, { rank = rank }) else RESULTS.NO_RANK_TEXT
 		if data.UserId == Players.LocalPlayer.UserId then
 			row.BackgroundColor3 = RESULTS.MY_ROW_COLOR
 		end

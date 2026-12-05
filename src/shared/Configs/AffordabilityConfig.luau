@@ -32,6 +32,9 @@ end
 -- the Hub shop signs' Anchor is ~18x8 studs, the plot upgrade signs' ~5x3.
 AffordabilityConfig.NOTICE_SIZE_SHOP = 6
 AffordabilityConfig.NOTICE_SIZE_PLOT_SIGN = 3.5
+-- The billboard is this many times the mark's side, so the mark's wiggle and
+-- pop have room without being clipped.
+AffordabilityConfig.NOTICE_CANVAS_SCALE = 1.55
 
 -- Clearance in studs between the top of the anchor and the mark's bottom edge.
 AffordabilityConfig.NOTICE_GAP = 0.5

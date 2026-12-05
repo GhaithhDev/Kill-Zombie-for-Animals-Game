@@ -20,10 +20,10 @@ local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local TimeFormat = require(ReplicatedStorage.Shared.Packages.TimeFormat)
 local PlayerProgress = require(ReplicatedStorage.Shared.Modules.PlayerProgress)
 local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
+local RewardClaimedOverlay = require(script.Parent.RewardClaimedOverlay)
 local UIRef = require(script.Parent.UIRef)
 
 
-local CLAIMED_COLOR = Color3.fromRGB(30, 130, 40)
 local CLAIM_COLOR = Color3.fromRGB(46, 190, 60)
 local LOCKED_COLOR = Color3.fromRGB(220, 40, 40)
 local COUNTDOWN_INTERVAL = 1
@@ -105,10 +105,12 @@ end
 local function applyStatus()
 	for day, card in cards do
 		local claim = card.Claim
-		if not lastStatus then
+		local claimed = lastStatus ~= nil and day <= lastStatus.ClaimedCount
+		RewardClaimedOverlay.Set(card, claimed)
+		if claimed then
+			continue
+		elseif not lastStatus then
 			styleClaim(claim, "...", false, LOCKED_COLOR)
-		elseif day <= lastStatus.ClaimedCount then
-			styleClaim(claim, "CLAIMED", false, CLAIMED_COLOR)
 		elseif day == lastStatus.Day then
 			styleClaim(claim, "CLAIM", true, CLAIM_COLOR)
 		else

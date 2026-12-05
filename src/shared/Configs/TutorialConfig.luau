@@ -230,8 +230,9 @@ TutorialConfig.HUD = {
 	},
 }
 
--- The arrow (ObjectiveIndicator), the beam from the character to the target
--- (Shared.Assets.Tutorial.TutorialBeam) and the button spotlight (UIHighlight).
+-- The arrow (ObjectiveIndicator), the trail of chevrons from the character to
+-- the target (Shared.Assets.Tutorial.GuideChevron) and the button spotlight
+-- (UIHighlight).
 TutorialConfig.POINTER = {
 	-- Seconds between re-picking what each step points at (targets stream in,
 	-- cages land, the player moves between the hub and the areas).
@@ -242,6 +243,22 @@ TutorialConfig.POINTER = {
 	COLOR = Color3.fromRGB(255, 220, 90),
 	-- Studs above the floor where an area's entrance is pointed at.
 	ENTRANCE_HEIGHT = 3,
+	-- The trail of chevrons from the player to the target (TutorialPointer):
+	-- COUNT copies of Shared.Assets.Tutorial.GuideChevron, SPACING studs
+	-- apart, sliding toward the target at SPEED studs a second, along a line
+	-- DROP studs below the character's root. The first sits START studs out;
+	-- they stop END_GAP studs short of the target. Each is SIZE studs across,
+	-- growing in and shrinking out over its first and last FADE studs.
+	TRAIL = {
+		COUNT = 12,
+		SPACING = 4.5,
+		SPEED = 2.8,
+		DROP = 0.7,
+		START = 2.2,
+		END_GAP = 0.6,
+		SIZE = 2.2,
+		FADE = 1.3,
+	},
 }
 
 -- Where a step's SpawnAt moves the player's character to.

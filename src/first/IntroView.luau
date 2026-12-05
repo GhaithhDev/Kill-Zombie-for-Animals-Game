@@ -3,7 +3,10 @@
 
 	Drives ReplicatedFirst.IntroScreen: the bar, the tips, the Skip button, the
 	fades and the "Presents" screen. It knows nothing about what is loading;
-	init.client.luau tells it what to show.
+	init.client.luau tells it what to show. The loading screen's
+	Loading.RescueArtwork.RescueScene is a ViewportFrame of Green Fields,
+	framed by a camera made here (IntroConfig.Loading.RescueCamera): a
+	Camera placed in Studio never reaches the client.
 ]]
 
 local RunService = game:GetService("RunService")
@@ -57,6 +60,7 @@ function IntroView.new(gui: ScreenGui, config)
 	self.Loading = waitFor(gui, "Loading")
 	self.Title = waitFor(self.Loading, "GameTitle")
 	self.TitleScale = waitFor(self.Title, "UIScale")
+	self:_frameRescueScene(waitFor(self.Loading, "RescueArtwork", "RescueScene"))
 	self.Status = waitFor(self.Loading, "Progress", "Status")
 	self.Bar = waitFor(self.Loading, "Progress", "Bar")
 	self.Fill = waitFor(self.Bar, "Fill")
@@ -84,6 +88,19 @@ function IntroView.new(gui: ScreenGui, config)
 	task.spawn(self._runTips, self)
 
 	return self
+end
+
+-- Gives the rescue scene its camera. It's made in code because Roblox
+-- doesn't replicate Camera objects, so one authored in Studio is missing on
+-- the client.
+function IntroView:_frameRescueScene(viewport: ViewportFrame)
+	local framing = self.Config.Loading.RescueCamera
+	local camera = Instance.new("Camera")
+	camera.Name = "RescueCamera"
+	camera.FieldOfView = framing.FieldOfView
+	camera.CFrame = CFrame.lookAt(framing.Eye, framing.Look)
+	camera.Parent = viewport
+	viewport.CurrentCamera = camera
 end
 
 function IntroView:_applyConfig()

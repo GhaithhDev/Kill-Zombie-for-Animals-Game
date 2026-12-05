@@ -72,6 +72,9 @@ function MudBomb.Validate(config, where: string)
 	AttackAnimations.Check(config, { "ThrowAnimation" }, where)
 	AttackAssets.Check(config.AssetFolder, get(config, "ProjectileAsset"), where)
 	AttackAssets.Check(config.AssetFolder, get(config, "PuddleAsset"), where)
+	if config.PuddleBubbles then
+		AttackAssets.Check(config.AssetFolder, EnemyAttacksConfig.PUDDLE_BUBBLES.ASSET, where)
+	end
 end
 
 function MudBomb.Plan(enemy, config, context)

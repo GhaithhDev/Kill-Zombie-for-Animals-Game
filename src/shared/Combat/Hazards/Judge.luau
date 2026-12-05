@@ -243,7 +243,10 @@ function Judge.Tick(enemy, attack, targets, now: number, apply: Apply)
 					continue
 				end
 				local wait = if hazard.Dodge == "Airborne" then SETTINGS.AIRBORNE_WAIT else SETTINGS.REPORT_WAIT
-				pending[key] = { Deadline = now + player:GetNetworkPing() + wait, Index = index }
+				-- Plus the furthest a client may draw behind (LATE_SNAPSHOTS), so
+				-- one drawing late still has the whole wait to step out.
+				local deadline = now + player:GetNetworkPing() + wait + EncounterConfig.LATE_SNAPSHOTS.MAX_EXTRA
+				pending[key] = { Deadline = deadline, Index = index }
 			end
 		end
 	end

@@ -25,7 +25,7 @@
 	(TutorialHUD, TutorialConfig.HUD).
 
 	Reads from Studio: StarterGui.Tutorial.Banner (TutorialBanner), the
-	ObjectiveIndicator gui and Shared.Assets.Tutorial.TutorialBeam
+	ObjectiveIndicator gui and Shared.Assets.Tutorial.GuideChevron
 	(TutorialPointer), Main.Frames and the YIELD_TO guis.
 	Tunables: TutorialConfig.
 ]]

@@ -22,6 +22,7 @@ local ZoneConfig = require(ReplicatedStorage.Shared.Configs.ZoneConfig)
 --//Packages
 local Net = require(ReplicatedStorage.Shared.Packages.Net)
 local PlayerProgress = require(ReplicatedStorage.Shared.Modules.PlayerProgress)
+local RewardClaimedOverlay = require(script.Parent.RewardClaimedOverlay)
 local UIRef = require(script.Parent.UIRef)
 local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
 local ZoneController = require(script.Parent.Parent.Zones.ZoneController)
@@ -171,6 +172,7 @@ local function applyStatus()
 		progressFill.Size = UDim2.fromScale(0, 1)
 		progressLabel.Text = "Next reward in --:--"
 		for _, card in cards do
+			RewardClaimedOverlay.Set(card, false)
 			styleCard(card, false, true, "LOCKED")
 		end
 		setNotice(0)
@@ -187,6 +189,7 @@ local function applyStatus()
 	for tierIndex, card in cards do
 		local tier = PlaytimeRewardsConfig.Tiers[tierIndex]
 		local state = tierState(tierIndex, elapsed)
+		RewardClaimedOverlay.Set(card, state == "claimed")
 		if state == "ready" then
 			readyCount += 1
 			allClaimed = false

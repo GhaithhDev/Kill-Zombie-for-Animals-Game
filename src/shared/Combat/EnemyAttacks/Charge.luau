@@ -35,7 +35,9 @@
 	With animations set on the attack (WindupAnimation, ChargeAnimation
 	looped through each dash, SnapAnimation at the end, and TurnAnimation
 	between dashes; Common/AttackAnimations) it plays those instead of its
-	code pose (crouch, lean, jaw).
+	code pose (crouch, lean, jaw). With AnimatedJawOpen too, the jaw is held
+	that many degrees open over the animations (Common/Jaw.Hold): opening
+	through the wind-up, open through the charges, shut over SnapTime.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -474,6 +476,15 @@ function Charge.Draw(enemy, attack, clock: number, now: number): (CFrame?, boole
 	end
 	if state.Animated then
 		animate(enemy, attack, phase, index, clock)
+		local animatedJaw = config.AnimatedJawOpen
+		if animatedJaw then
+			-- Opens through the wind-up, held open through the charges, snapped
+			-- shut at the end, whatever the animations do with the jaw.
+			local amount = if phase == "Done" then 1 - math.clamp((clock - dashEnd(attack, index)) / get(config, "SnapTime"), 0, 1)
+				elseif phase == "Windup" then math.clamp((clock - attack.StartAt) / config.Windup, 0, 1)
+				else 1
+			Jaw.Hold(enemy.Model, config, state, animatedJaw * amount)
+		end
 		return nil, settled and not glowing
 	end
 
@@ -504,6 +515,7 @@ end
 
 function Charge.Stop(enemy, attack)
 	removeStrips(attack.State)
+	Jaw.Release(attack.State)
 	AttackAnimations.StopAll(enemy, attack.State)
 	Jaw.Close(attack.State)
 	WindupGlow.Stop(enemy)

@@ -5,12 +5,15 @@
 	glowing bubble (Shared.Assets.Effects.BossShield, a sphere part) round its
 	model, sized to SHIELD_SCALE of its biggest side and breathing a little;
 	and the drain beams from every cage still shut into it (each cage's
-	DrainBeam, ending on the boss's BEAM_TARGET attachment), flickering. When
+	DrainBeam, ending on the boss's BEAM_TARGET attachment), flickering; a
+	DrainCore Beam inside a DrainBeam (a thin bright line) follows it. When
 	the shield drops it shatters: a flash of the boss, sparks, a shake, a
 	push and a crack. Update runs every frame with the boss's model (nil when
 	there is none).
 
-	Reads Workspace.WorldBossArena (the cages' DrainBeam / BeamStart) and
+	Reads Workspace.WorldBossArena (the cages' DrainBeam, its DrainCore, and
+	BeamStart; their look is authored on Shared.Assets.BossAttacks.
+	Cagebreaker.RescueCage) and
 	Shared.Assets.Effects.BossShield.
 ]]
 
@@ -98,6 +101,11 @@ local function updateBeams(model: Model?, shielded: boolean)
 		local on = attachment ~= nil and cage:GetAttribute("Opened") ~= true
 		beam.Attachment1 = if on then attachment else nil
 		beam.Enabled = on
+		local core = beam:FindFirstChild("DrainCore")
+		if core and core:IsA("Beam") then
+			core.Attachment0, core.Attachment1 = beam.Attachment0, beam.Attachment1
+			core.Enabled = on
+		end
 		if on then
 			local widths = beamWidths[beam]
 			if not widths then

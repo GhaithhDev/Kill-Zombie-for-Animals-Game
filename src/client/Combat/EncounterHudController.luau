@@ -9,7 +9,8 @@
 	  HUD.TopCenter.Encounter  (a UIListLayout stack: the world boss Invite
 	                           sits above it during the join window)
 	    AreaName
-	    Status        the wave or boss line (HUD_TEXT), popped on change
+	    Status        the wave or boss line (HUD_TEXT), popped on change;
+	                  during a wave, how many of its zombies are left
 	    BossBar       while the wave's boss is up
 	      BossName, Bar { Fill, HealthText }
 ]]
@@ -56,10 +57,22 @@ end
 local function statusText(encounter): string
 	local area = AreasConfig.Items[encounter.Area]
 	local template = TEXT[encounter.Phase] or ""
+	local left = 0
+	if encounter.Phase == "Wave" then
+		left = EncounterController.GetContext():GetAliveCount(encounter.Id)
+		-- None yet: the phase arrives just before its enemies spawn, and
+		-- after the last kill until the next phase.
+		if left == 0 then
+			template = TEXT.WaveStarting
+		elseif left == 1 then
+			template = TEXT.WaveOneLeft
+		end
+	end
 	return fill(template, {
 		wave = encounter.Wave,
 		waves = if area then #area.Waves else 0,
 		boss = bossName(encounter.Area, encounter.Wave),
+		left = left,
 	})
 end
 
@@ -173,7 +186,17 @@ function EncounterHudController.Start()
 		refresh(false)
 	end)
 
-	RunService.Heartbeat:Connect(function()
+	-- The zombies-left count is redrawn on a timer: kills don't fire
+	-- EncounterChanged.
+	local countClock = 0
+	RunService.Heartbeat:Connect(function(dt)
+		countClock += dt
+		if countClock >= EncounterConfig.HUD_COUNT_INTERVAL then
+			countClock = 0
+			if shown and shown.Phase == "Wave" then
+				setStatus(statusText(shown), false)
+			end
+		end
 		if root.Visible and not shown and os.clock() >= clearedUntil then
 			root.Visible = false
 		end

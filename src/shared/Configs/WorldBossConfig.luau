@@ -65,6 +65,23 @@ WorldBossConfig.RESULTS = {
 	COUNT_TIME = 0.8,
 	-- The local player's row's background.
 	MY_ROW_COLOR = Color3.fromRGB(120, 80, 20),
+	-- Rows go by damage to the boss; each reads its place (RANK_TEXT, {rank})
+	-- or NO_RANK_TEXT for a player who did none.
+	RANK_TEXT = "#{rank}",
+	NO_RANK_TEXT = "–",
+	-- The TopDamage card over the list: the player who did the most damage
+	-- (their headshot) or, tied or with none done, its Emblem instead.
+	-- {name}, {count} and {damage} are filled in.
+	TOP_DAMAGE = {
+		CAPTION = "TOP DAMAGE",
+		CAPTION_NONE = "BOSS DAMAGE",
+		WINNER = "{name}",
+		TIED = "{count} players tied for first",
+		NONE = "No boss damage dealt",
+		TOTAL = "{damage} DMG",
+		-- Square headshot size in pixels (Roblox offers 48, 60, 150, 420).
+		HEADSHOT_SIZE = 150,
+	},
 	-- Under SoundService.SFX, as it opens.
 	SOUND = "Win",
 }

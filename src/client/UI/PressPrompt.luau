@@ -9,7 +9,7 @@
 	are both one of these.
 
 	Reads the TextLabel it's given (with a UIScale), authored hidden in Studio,
-	e.g. StarterGui.Main.WeaponRevealContinue or Main.CageSkip.
+	e.g. StarterGui.WeaponReveal.Continue or Main.CageSkip.
 ]]
 
 --//Services

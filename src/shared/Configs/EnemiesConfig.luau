@@ -288,8 +288,8 @@ local function deathBurst(fields): Attack
 end
 
 local DeathBursts = {
-	-- Wet Lands: a mud puddle that slows.
-	Mud = deathBurst({ AssetFolder = "Swampjaw", PuddleRadius = 5, PuddleTime = 5, SlowMultiplier = 0.5 }),
+	-- Wet Lands: a mud puddle that slows, gurgling (EnemyAttacksConfig.PUDDLE_BUBBLES).
+	Mud = deathBurst({ AssetFolder = "Swampjaw", PuddleRadius = 5, PuddleTime = 5, SlowMultiplier = 0.5, PuddleBubbles = true }),
 	-- Frozen Lands: an icy pop, leaving ice that slows.
 	Ice = deathBurst({
 		Radius = 5,
@@ -661,6 +661,9 @@ EnemiesConfig.Items = {
 				WindupAnimation = "SwampjawLungeWindup",
 				ChargeAnimation = "SwampjawLungeCharge",
 				SnapAnimation = "SwampjawLungeSnap",
+				-- Degrees the snout is held at over those animations (Common/Jaw.Hold),
+				-- so they can't flap it; negative is lower than its rest angle.
+				AnimatedJawOpen = -12,
 				-- Once per player it runs through.
 				Damage = 25,
 				-- Goes for a player between these many studs of its centre, and
@@ -689,7 +692,7 @@ EnemiesConfig.Items = {
 				AssetFolder = "Swampjaw",
 				-- Per splash, to everyone within Radius studs of where it lands.
 				Damage = 18,
-				Radius = 6,
+				Radius = 10,
 				-- Throws at up to MaxTargets players between these many studs of its
 				-- centre, within AimJitter studs of where each stood as it started.
 				MinDistance = 18,
@@ -700,9 +703,11 @@ EnemiesConfig.Items = {
 				Windup = 1.5,
 				-- Each splash leaves a puddle PuddleRadius studs across from its middle
 				-- for PuddleTime seconds; standing in it walks at SlowMultiplier speed.
-				PuddleRadius = 6,
+				PuddleRadius = 10,
 				PuddleTime = 6,
 				SlowMultiplier = 0.5,
+				-- The puddles gurgle (EnemyAttacksConfig.PUDDLE_BUBBLES).
+				PuddleBubbles = true,
 				Recovery = 0.6,
 				Cooldown = 6,
 			},

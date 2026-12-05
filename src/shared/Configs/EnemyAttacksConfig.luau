@@ -1516,6 +1516,31 @@ EnemyAttacksConfig.AREA_ATTACKS = {
 	REACH_SHARE = 0.75,
 }
 
+-- Bubbles gurgling on a puddle (Common/Puddle) whose attack sets
+-- PuddleBubbles = true (the Swampjaw's Mud Bomb). Each is a copy of ASSET
+-- from the attack's Shared.Assets.BossAttacks.<AssetFolder> (Studio: a small
+-- ball, no collisions or queries), coloured as it was authored.
+EnemyAttacksConfig.PUDDLE_BUBBLES = {
+	ASSET = "MudBubble",
+	-- Bubbles rise anywhere within this share of the puddle's radius from its
+	-- middle, and stand this share of the puddle's height above its centre.
+	SPREAD_SHARE = 0.7,
+	SURFACE_SHARE = 0.25,
+	-- Each grows to between these shares of the puddle's radius wide (and
+	-- HEIGHT_SHARE of that tall) over GROW_TIME seconds...
+	MIN_WIDTH_SHARE = 0.09,
+	MAX_WIDTH_SHARE = 0.19,
+	HEIGHT_SHARE = 0.8,
+	GROW_TIME = 0.42,
+	-- ...then pops: flattens out to POP_SCALE times its width and fades over
+	-- POP_TIME seconds.
+	POP_SCALE = 1.18,
+	POP_TIME = 0.18,
+	-- Seconds between one bubble and the next, picked at random in this range.
+	MIN_GAP = 0.14,
+	MAX_GAP = 0.34,
+}
+
 -- Seconds a looped or long attack sound (a rumble, the sea) fades out over
 -- once the effect it belongs to is over (JuiceDirector.StopSound).
 EnemyAttacksConfig.SOUND_FADE = 0.4

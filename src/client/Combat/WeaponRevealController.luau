@@ -11,12 +11,12 @@
 	     energy is sucked into it, and it spins faster and faster to a
 	     quickening, rising beat while the camera creeps in and shakes harder,
 	     then freezes for a beat.
-	  2. Reveal: a white flash (Main.ClearFlash), a boom and a camera kick; the
-	     weapon punches up into its glowing colours with a shockwave, turning
-	     light rays and a beam behind it.
-	  3. Showcase: the weapon spins in the middle of the screen with
-	     Main.WeaponReveal ("NEW WEAPON!" and its name) at the top. After
-	     CONTINUE_DELAY, Main.WeaponRevealContinue at the bottom asks for any
+	  2. Reveal: a soft flash (WeaponReveal.Flash), a boom and a camera kick;
+	     the weapon punches up into its glowing colours with a shockwave,
+	     turning light rays and a beam behind it, over a dark backdrop.
+	  3. Showcase: the weapon sways, tilted, in the middle of the screen with
+	     WeaponReveal.Banner ("NEW WEAPON!" and its name) at the top. After
+	     CONTINUE_DELAY, WeaponReveal.Continue at the bottom asks for any
 	     input, and the showcase waits for it.
 	  4. Finale: the weapon streaks into the player's hand, a ring bursts at
 	     their feet, confetti.
@@ -25,14 +25,17 @@
 	in hand: it's hidden on this client until the flying one lands.
 
 	The game's screen steps aside for all of it: the HUD (a HideHUDController
-	hold), the backpack, the top bar and the core UI go, and black bars slide
+	hold), Main (and a popup's blur), the backpack, the top bar and the core
+	UI go, and black bars slide
 	in, all given back as it ends however it ends. The glows, rays, rings and
 	sparkles are camera-facing BillboardGuis and particles on VFX textures
 	(REVEAL.LOOK), not neon parts.
 
-	Authored in Studio: Main.WeaponReveal, a hidden CanvasGroup with a UIScale
-	and Title and WeaponName TextLabels; Main.WeaponRevealContinue, a hidden
-	TextLabel.
+	Authored in Studio: StarterGui.WeaponReveal, a ScreenGui one above Main
+	(disabled; enabled while a reveal plays) holding Banner, a hidden
+	CanvasGroup with a UIScale and Title and WeaponName TextLabels; Continue, a
+	hidden TextLabel; and Flash, a full-screen white Frame (a copy of
+	Main.ClearFlash).
 
 	A new purchase replaces a reveal still playing. It's skipped while another
 	cutscene has the camera (the cage drop); the weapon is simply in hand.
@@ -78,6 +81,9 @@ local WEAPON_ID_ATTRIBUTE = "WeaponId"
 -- A weapon lies with its barrel (Handle +Y) across the view and its top up.
 local DISPLAY_ROTATION = CFrame.fromMatrix(Vector3.zero, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis)
 local UP = Vector3.new(0, 1, 0)
+-- The showcase weapon leans this way as it sways.
+local SHOW_TILT = CFrame.Angles(0, 0, math.rad(REVEAL.SHOW_TILT))
+local POPUP_BLUR = "PopupBlur"
 -- The camera looks along -Z; things toward it are +Z.
 local TOWARD_CAMERA = Vector3.new(0, 0, 1)
 
@@ -88,6 +94,7 @@ local cameraTarget: CFrame? = nil
 -- Where the camera was before the first reveal took it, to ease back to.
 local restoreView: CFrame? = nil
 local banner: CanvasGroup? = nil
+local revealGui: ScreenGui? = nil
 local continuePrompt = PressPrompt.new({
 	Text = REVEAL.CONTINUE_TEXT,
 	TouchText = REVEAL.CONTINUE_TEXT_TOUCH,
@@ -100,7 +107,7 @@ local flash: Frame? = nil
 -- Where Main.WeaponReveal was placed in Studio (it's moved below the bars).
 local bannerHome: UDim2? = nil
 -- What the screen hold took away, to give back (nil while nothing is held).
-local screenHeld: { CoreGui: { Enum.CoreGuiType }, Backpack: ScreenGui?, Modal: boolean }? = nil
+local screenHeld: { CoreGui: { Enum.CoreGuiType }, Backpack: ScreenGui?, Main: ScreenGui?, Blur: BlurEffect?, Modal: boolean }? = nil
 
 local function eased(alpha: number, style: Enum.EasingStyle, direction: Enum.EasingDirection?): number
 	return TweenService:GetValue(alpha, style, direction or Enum.EasingDirection.Out)
@@ -169,6 +176,28 @@ local function anchorAt(parent: Instance, position: Vector3): BasePart
 	part.CFrame = CFrame.new(position)
 	part.Parent = parent
 	return part
+end
+
+-- The showcase's backdrop: a camera-facing billboard of a dark gradient at
+-- `position`, LOOK.BACKDROP_SIZE studs, starting see-through. Returns its
+-- Frame, for fading.
+local function makeBackdrop(parent: Instance, position: Vector3): Frame
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "ShowcaseBackdrop"
+	gui.Size = UDim2.fromScale(LOOK.BACKDROP_SIZE.X, LOOK.BACKDROP_SIZE.Y)
+	gui.LightInfluence = 0
+	gui.Parent = anchorAt(parent, position)
+	local frame = Instance.new("Frame")
+	frame.BorderSizePixel = 0
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundColor3 = Color3.new(1, 1, 1)
+	frame.BackgroundTransparency = 1
+	frame.Parent = gui
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 90
+	gradient.Color = ColorSequence.new(LOOK.BACKDROP_TOP, LOOK.BACKDROP_BOTTOM)
+	gradient.Parent = frame
+	return frame
 end
 
 -- A camera-facing glowing image `size` studs across, drawn behind what's in
@@ -272,20 +301,35 @@ local function clearDistance(from: Vector3, direction: Vector3, distance: number
 	return if hit then math.max(hit.Distance - REVEAL.CAMERA_WALL_GAP, 0) else distance
 end
 
--- Takes the game's screen away for the reveal: the HUD, the backpack, the
--- top bar and the core UI, with black bars in their place.
+-- Takes the game's screen away for the reveal: the HUD, Main, the backpack,
+-- the top bar and the core UI, with black bars in their place.
 local function holdScreen()
 	if screenHeld then
 		return
 	end
-	local held = { CoreGui = {}, Backpack = nil :: ScreenGui?, Modal = false }
+	local held = { CoreGui = {}, Backpack = nil :: ScreenGui?, Main = nil :: ScreenGui?, Blur = nil :: BlurEffect?, Modal = false }
 	for _, coreGuiType in REVEAL.HIDDEN_CORE_GUI do
 		if StarterGui:GetCoreGuiEnabled(coreGuiType) then
 			StarterGui:SetCoreGuiEnabled(coreGuiType, false)
 			table.insert(held.CoreGui, coreGuiType)
 		end
 	end
+	-- Main goes (a popup's blur with it); the reveal's own layer, which holds
+	-- the banner, the prompt and the flash, takes its place.
 	local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
+	local main = playerGui and playerGui:FindFirstChild("Main")
+	if main and main:IsA("ScreenGui") and main.Enabled then
+		held.Main = main
+		main.Enabled = false
+	end
+	if revealGui then
+		revealGui.Enabled = true
+	end
+	local blur = Lighting:FindFirstChild(POPUP_BLUR)
+	if blur and blur:IsA("BlurEffect") and blur.Enabled then
+		held.Blur = blur
+		blur.Enabled = false
+	end
 	local backpack = playerGui and playerGui:FindFirstChild(REVEAL.BACKPACK_GUI)
 	if backpack and backpack:IsA("ScreenGui") and backpack.Enabled then
 		backpack.Enabled = false
@@ -308,6 +352,15 @@ local function releaseScreen()
 	screenHeld = nil
 	for _, coreGuiType in held.CoreGui do
 		StarterGui:SetCoreGuiEnabled(coreGuiType, true)
+	end
+	if revealGui then
+		revealGui.Enabled = false
+	end
+	if held.Main then
+		held.Main.Enabled = true
+	end
+	if held.Blur then
+		held.Blur.Enabled = held.Blur.Size > 0
 	end
 	if held.Backpack then
 		held.Backpack.Enabled = true
@@ -629,12 +682,22 @@ function WeaponRevealController.Play(weaponId: string, atHub: boolean?)
 	local cameraPosition = weaponPosition + TOWARD_CAMERA * cameraAt + UP * REVEAL.CAMERA_HEIGHT
 	local view = CFrame.lookAt(cameraPosition, cameraPosition - TOWARD_CAMERA)
 
+	-- A dark backdrop behind it all, fading in with the dim.
+	local backdrop = makeBackdrop(folder, weaponPosition - TOWARD_CAMERA * LOOK.BACKDROP_BEHIND)
+	TweenService:Create(backdrop, TweenInfo.new(REVEAL.DIM_TIME), { BackgroundTransparency = LOOK.BACKDROP_TRANSPARENCY }):Play()
+
 	-- The weapon, placed each frame: spinning, at a scale of its full size.
 	local spin = 0
 	local fullScale = 1
 	local boxOffset = CFrame.identity
+	local orientation = DISPLAY_ROTATION
 	if display then
-		local box = display:GetBoundingBox()
+		local box, bounds = display:GetBoundingBox()
+		-- A model built along X instead of Z is turned, so every weapon shows
+		-- its long side to the camera.
+		if bounds.X > bounds.Z then
+			orientation *= CFrame.Angles(0, math.pi / 2, 0)
+		end
 		boxOffset = box:ToObjectSpace(display:GetPivot())
 		fullScale = display:GetScale()
 	end
@@ -646,7 +709,7 @@ function WeaponRevealController.Play(weaponId: string, atHub: boolean?)
 		display:ScaleTo(fullScale * clamped)
 		-- The box offset shrinks with the model.
 		local offset = boxOffset.Rotation + boxOffset.Position * clamped
-		display:PivotTo(CFrame.new(position) * CFrame.Angles(0, spin, 0) * DISPLAY_ROTATION * offset)
+		display:PivotTo(CFrame.new(position) * SHOW_TILT * CFrame.Angles(0, spin, 0) * orientation * offset)
 	end
 
 	-- The camera moves to its spot, while the world dims.
@@ -764,9 +827,6 @@ function WeaponRevealController.Play(weaponId: string, atHub: boolean?)
 
 	-- 3. Showcase: the banner, then waiting on the player.
 	showBanner(mySession, weaponId)
-	if REVEAL.CONFETTI then
-		ConfettiController.Play()
-	end
 	task.delay(REVEAL.CONTINUE_DELAY, function()
 		if session ~= mySession then
 			return
@@ -783,7 +843,7 @@ function WeaponRevealController.Play(weaponId: string, atHub: boolean?)
 		end
 		local dt = RunService.RenderStepped:Wait()
 		shown += dt
-		spin += math.rad(REVEAL.SHOW_SPIN_SPEED) * dt
+		spin = math.rad(REVEAL.SHOW_SWAY) * math.sin(shown * math.rad(REVEAL.SHOW_SWAY_SPEED))
 		rayAngle += math.rad(REVEAL.RAY_SPIN_SPEED) * dt
 		local bob = math.sin(os.clock() * 3) * 0.2
 		-- Punched up big by the reveal, snapping back to size.
@@ -801,6 +861,7 @@ function WeaponRevealController.Play(weaponId: string, atHub: boolean?)
 	fadeSunburst(sunburst, false, REVEAL.FADE_TIME * 0.6)
 	twinkles.Enabled = false
 	TweenService:Create(light, TweenInfo.new(REVEAL.FADE_TIME), { Brightness = 0 }):Play()
+	TweenService:Create(backdrop, TweenInfo.new(REVEAL.FLY_TIME), { BackgroundTransparency = 1 }):Play()
 	-- The world comes back to colour as the weapon flies home.
 	TweenService:Create(dim, TweenInfo.new(REVEAL.FADE_TIME), { Brightness = 0, Saturation = 0 }):Play()
 	local trailPart = display and display.PrimaryPart
@@ -845,6 +906,9 @@ function WeaponRevealController.Play(weaponId: string, atHub: boolean?)
 	local feet = root.Position - UP * (root.Size.Y / 2 + humanoid.HipHeight)
 	-- In the Workspace: the folder goes before the ring has spread.
 	shockwave(Workspace, feet, UP, REVEAL.LAND_RING_SIZE, REVEAL.GLOW_COLOR, REVEAL.SHOCKWAVE_TIME)
+	if REVEAL.CONFETTI then
+		ConfettiController.Play()
+	end
 	JuiceDirector.PlaySound(REVEAL.LAND_SOUND)
 	JuiceDirector.Shake(REVEAL.LAND_SHAKE)
 	Tint.Flash(character, REVEAL.LAND_FLASH_COLOR, REVEAL.LAND_FLASH_TIME)
@@ -859,14 +923,17 @@ function WeaponRevealController.Play(weaponId: string, atHub: boolean?)
 end
 
 function WeaponRevealController.Start()
-	UIRef.OnReady({ "Main", "WeaponReveal" }, function(resolved)
+	UIRef.OnReady({ "WeaponReveal" }, function(resolved)
+		revealGui = resolved :: ScreenGui
+	end)
+	UIRef.OnReady({ "WeaponReveal", "Banner" }, function(resolved)
 		banner = resolved :: CanvasGroup
 		banner.Visible = false
 	end)
-	UIRef.OnReady({ "Main", "WeaponRevealContinue" }, function(resolved)
+	UIRef.OnReady({ "WeaponReveal", "Continue" }, function(resolved)
 		continuePrompt:Attach(resolved :: TextLabel)
 	end)
-	UIRef.OnReady({ "Main", "ClearFlash" }, function(resolved)
+	UIRef.OnReady({ "WeaponReveal", "Flash" }, function(resolved)
 		flash = resolved :: Frame
 	end)
 end

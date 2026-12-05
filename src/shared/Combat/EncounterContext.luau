@@ -5,7 +5,9 @@
 	the local player's party has running, wherever they are, builds a model
 	for each enemy and draws it where the server says it is, a little in the
 	past (INTERPOLATION_DELAY) so there's always a position on each side to
-	blend between. Each enemy is stuck to the ground under it here; the server
+	blend between. Positions that arrive later than that (high ping, a slow
+	frame rate) push the whole fight's drawing further back to match
+	(LATE_SNAPSHOTS), so enemies never run out of positions and stutter. Each enemy is stuck to the ground under it here; the server
 	only knows X and Z.
 
 	Hits are decided on what the player sees (the weapon's fire mode finds
@@ -88,7 +90,9 @@ local EnemyModels = ReplicatedStorage.Shared.Assets.Enemies
 local IceCrystal = ReplicatedStorage.Shared.Assets:FindFirstChild("IceCrystal")
 
 local ENEMY_ID_ATTRIBUTE = "EnemyId"
-local MAX_SAMPLES = 6
+-- A second of positions at TICK_RATE 10: enough for the full drawing delay
+-- (INTERPOLATION_DELAY + LATE_SNAPSHOTS.MAX_EXTRA) plus hit-stop lag.
+local MAX_SAMPLES = 10
 -- Seconds without a new position after which an enemy counts as standing
 -- (GetVelocity): a few of the server's ticks.
 local STANDING_AFTER = 2.5 / EncounterConfig.TICK_RATE
@@ -103,6 +107,7 @@ local FLAT = Vector3.new(1, 0, 1)
 local UP = Vector3.new(0, 1, 0)
 local JUICE = EncounterConfig.JUICE
 local REACTION = JUICE.HIT_REACTION
+local LATE = EncounterConfig.LATE_SNAPSHOTS
 local FREEZE = CombatConfig.FREEZE
 
 local localPlayer = Players.LocalPlayer
@@ -132,7 +137,9 @@ function Enemy:GetVelocity(): Vector3
 		return Vector3.zero
 	end
 	local a, b = samples[count - 1], samples[count]
-	if b.T - a.T <= 1e-3 or serverNow() - b.T > STANDING_AFTER then
+	-- Measured from when positions are due, so a late connection's walkers
+	-- don't count as standing.
+	if b.T - a.T <= 1e-3 or serverNow() - self.Context.SnapshotLateness - b.T > STANDING_AFTER then
 		return Vector3.zero
 	end
 	return (b.Position - a.Position) * FLAT / (b.T - a.T)
@@ -146,7 +153,8 @@ function Enemy:Push(velocity: Vector3)
 		return
 	end
 	self.KnockVelocity += velocity * (self.Config.KnockbackTaken or 1)
-	self.KnockHoldUntil = os.clock() + EncounterConfig.KNOCKBACK_PREDICTION_HOLD
+	-- Held until the server's shove reaches the drawn positions.
+	self.KnockHoldUntil = os.clock() + EncounterConfig.KNOCKBACK_PREDICTION_HOLD + self.Context.ExtraDelay
 end
 
 -- A hit from `from` for `damage`: the enemy leans away and squashes, then
@@ -197,6 +205,13 @@ function EncounterContext.new()
 		Buffer = {}, -- hit records waiting for the next flush
 		SinceFlush = 0,
 		RenderClock = nil :: number?,
+		-- Seconds positions take to arrive: the latest of RecentLateness,
+		-- the last LATE_SNAPSHOTS.WINDOW updates' (oldest first).
+		SnapshotLateness = 0,
+		RecentLateness = {} :: { number },
+		-- Seconds drawn behind on top of INTERPOLATION_DELAY, easing toward
+		-- what SnapshotLateness needs.
+		ExtraDelay = 0,
 		HitsRemote = Net:RemoteEvent(RemoteConfig.Combat.Hits.Name),
 
 		-- (encounter): it appeared, or its wave or phase changed.
@@ -422,6 +437,10 @@ end
 -- true). One that finished keeps going if it can: a Persistent kind moves to
 -- Background, and hazards that outlast it are still judged (Lingering).
 function EncounterContext:_EndAttack(enemy, gone: boolean?)
+	if gone then
+		-- One that hadn't started being drawn yet goes with it.
+		enemy.NextAttack = nil
+	end
 	local attack = enemy.Attack
 	if not attack then
 		return
@@ -862,14 +881,31 @@ function EncounterContext:_OnAttack(encounterId: number, enemyId: number, name: 
 		return
 	end
 	local config = attack.Config
-	self:_EndAttack(enemy, cutOff == true)
-	if cutOff == true then
-		table.clear(enemy.Lingering)
-	end
 	if config.Invulnerable then
 		enemy.HittableAt = math.max(enemy.HittableAt, EnemiesConfig.AttackEnd(config, landsAt, plan))
 	end
-	enemy.Attack = attack
+	if cutOff == true then
+		self:_EndAttack(enemy, true)
+		table.clear(enemy.Lingering)
+		enemy.Attack = attack
+		return
+	end
+	-- Not swapped in on arrival: the one being drawn plays out first
+	-- (_StartNextAttack), so a client drawing further back (LATE_SNAPSHOTS)
+	-- doesn't lose its end. One still waiting starts now, as it would have.
+	if enemy.NextAttack then
+		self:_StartNextAttack(enemy)
+	end
+	enemy.NextAttack = attack
+end
+
+-- Swaps in the attack waiting in NextAttack: the one being drawn ends
+-- (finished, so a Persistent one moves to Background).
+function EncounterContext:_StartNextAttack(enemy)
+	local nextAttack = enemy.NextAttack
+	enemy.NextAttack = nil
+	self:_EndAttack(enemy, false)
+	enemy.Attack = nextAttack
 end
 
 -- More of a running attack's plan (its kind's Step decided it on the
@@ -961,6 +997,7 @@ function EncounterContext:_OnSnapshot(packet)
 	if not t or not entries then
 		return
 	end
+	self:_MeasureLateness(serverNow() - t)
 	for _, entry in entries do
 		local enemy = self.Enemies[entry.Id]
 		if enemy and enemy.EncounterId == encounterId then
@@ -1068,8 +1105,33 @@ local function sampleAt(samples, t: number): (Vector3, number)
 	return last.Position, last.Yaw
 end
 
+-- Notes how late a position update arrived; the lateness is the latest of
+-- the last WINDOW, so a hitch counts for a moment and then passes.
+function EncounterContext:_MeasureLateness(age: number)
+	local recent = self.RecentLateness
+	table.insert(recent, math.max(age, 0))
+	if #recent > LATE.WINDOW then
+		table.remove(recent, 1)
+	end
+	local latest = 0
+	for _, value in recent do
+		latest = math.max(latest, value)
+	end
+	self.SnapshotLateness = latest
+end
+
+-- Eases ExtraDelay toward what the lateness needs: the next position must
+-- arrive before the drawing reaches the newest one.
+function EncounterContext:_StepExtraDelay(dt: number): number
+	local needed = self.SnapshotLateness + 1 / EncounterConfig.TICK_RATE + LATE.MARGIN - EncounterConfig.INTERPOLATION_DELAY
+	local goal = math.clamp(needed, 0, LATE.MAX_EXTRA)
+	local step = LATE.ADJUST_RATE * dt
+	self.ExtraDelay += math.clamp(goal - self.ExtraDelay, -step, step)
+	return self.ExtraDelay
+end
+
 function EncounterContext:_AdvanceClock(dt: number): number
-	local target = serverNow() - EncounterConfig.INTERPOLATION_DELAY
+	local target = serverNow() - EncounterConfig.INTERPOLATION_DELAY - self:_StepExtraDelay(dt)
 	local clock = self.RenderClock
 	if not clock or target - clock > 1 then
 		clock = target
@@ -1126,6 +1188,12 @@ function EncounterContext:_Draw(enemy, clock: number, now: number, dt: number, f
 	end
 	local hipHeight = enemy.HipHeight * scale
 
+	-- The next attack takes over once the clock is as close to its start as
+	-- it always was when the server's message arrived.
+	local queued = enemy.NextAttack
+	if queued and clock >= queued.StartAt - EncounterConfig.INTERPOLATION_DELAY then
+		self:_StartNextAttack(enemy)
+	end
 	local position, yaw = sampleAt(enemy.Samples, clock)
 	local emerge = math.clamp((now - enemy.SpawnAt) / CombatConfig.HITTABLE_AFTER, 0, 1)
 	local sink = (1 - emerge) * enemy.HipHeight * 2
@@ -1395,6 +1463,18 @@ function EncounterContext:GetBoss(encounterId: number)
 		end
 	end
 	return nil
+end
+
+-- How many of a fight's enemies are still alive on this client (the HUD's
+-- zombies-left count, the locked walls' "has it started" check).
+function EncounterContext:GetAliveCount(encounterId: number): number
+	local count = 0
+	for _, enemy in self.Enemies do
+		if enemy.EncounterId == encounterId and enemy.Alive then
+			count += 1
+		end
+	end
+	return count
 end
 
 function EncounterContext:Destroy()

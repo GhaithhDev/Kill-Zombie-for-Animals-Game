@@ -49,6 +49,14 @@ IntroConfig.Loading = {
 	BackgroundImage = "", -- optional rbxassetid behind the title
 	BarSpeed = 6, -- how quickly the bar catches up to real progress
 	BarSettleTimeout = 0.6, -- the longest it waits to show 100%
+	-- How Loading.RescueArtwork.RescueScene (a ViewportFrame of Green Fields)
+	-- is framed, in the ViewportFrame's own coordinates. Its camera is made in
+	-- code: Roblox doesn't send Camera objects from the server to clients.
+	RescueCamera = {
+		Eye = Vector3.new(16, 11, -139), -- where the camera stands, in studs
+		Look = Vector3.new(14, 4, -117), -- the point it looks at, in studs
+		FieldOfView = 48, -- vertical field of view, in degrees
+	},
 	BarShine = {
 		Base = Color3.fromRGB(95, 205, 65),
 		Bright = Color3.fromRGB(205, 255, 150),

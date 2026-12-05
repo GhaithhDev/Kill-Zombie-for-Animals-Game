@@ -80,12 +80,7 @@ local function enemiesLeft(areaName: string): number?
 	if not encounter then
 		return nil
 	end
-	local count = 0
-	for _, enemy in context.Enemies do
-		if enemy.EncounterId == encounter.Id and enemy.Alive then
-			count += 1
-		end
-	end
+	local count = context:GetAliveCount(encounter.Id)
 	if count > 0 then
 		started[encounter.Id] = true
 	end

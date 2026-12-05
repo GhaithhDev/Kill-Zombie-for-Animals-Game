@@ -27,7 +27,7 @@ local BossShopConfig = {}
 -- The currency's name (toasts, the results screen) and its icon (HUD.Stats,
 -- the shop's header and price buttons, the results screen).
 BossShopConfig.CURRENCY_NAME = "Boss Tokens"
-BossShopConfig.CURRENCY_ICON = "rbxthumb://type=Asset&id=125847352605653&w=420&h=420"
+BossShopConfig.CURRENCY_ICON = "rbxthumb://type=Asset&id=113708176151979&w=420&h=420"
 -- The profile key it's saved under (and the PlayerData value clients read).
 BossShopConfig.DATA_KEY = "BossTokens"
 

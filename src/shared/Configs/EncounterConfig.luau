@@ -51,6 +51,23 @@ EncounterConfig.SEPARATION_RATE = 5
 -- Clients draw enemies this many seconds in the past, so there is always a
 -- position on either side to blend between. Keep it above 1 / TICK_RATE.
 EncounterConfig.INTERPOLATION_DELAY = 0.18
+-- A client whose positions arrive later than that (high ping, a slow frame
+-- rate) would run past the newest one and see enemies stop and jump, so it
+-- draws the whole fight (enemies, attacks, hazards) further back to match.
+-- The server takes hazard reports up to HAZARDS.LATE after, and its own
+-- clear-hit check waits MAX_EXTRA longer (Hazards/Judge) for them.
+EncounterConfig.LATE_SNAPSHOTS = {
+	-- How late positions count as arriving is the latest of this many recent
+	-- updates (2 seconds at TICK_RATE 10), so one hitch soon passes.
+	WINDOW = 20,
+	-- Seconds kept spare past the next update being due.
+	MARGIN = 0.03,
+	-- The most seconds added to INTERPOLATION_DELAY.
+	MAX_EXTRA = 0.3,
+	-- Seconds of delay added or taken away per second, so enemies only slow
+	-- or speed up a little while it changes instead of jumping.
+	ADJUST_RATE = 0.25,
+}
 -- After a hit-stop, enemy movement catches up at this multiple of normal speed.
 EncounterConfig.CATCH_UP_SPEED = 1.6
 
@@ -86,10 +103,14 @@ EncounterConfig.KNOCKBACK_PREDICTION_FADE = 6
 EncounterConfig.PENDING_HIT_TIMEOUT = 2
 
 -- HUD.TopCenter.Encounter, shown while the local player counts as inside an area their
--- party is fighting in. {wave}, {waves} and {boss} are filled in.
+-- party is fighting in. {wave}, {waves}, {boss} and {left} (the wave's
+-- zombies still alive) are filled in.
 EncounterConfig.HUD_TEXT = {
 	Starting = "Get ready!",
-	Wave = "Wave {wave}/{waves}",
+	Wave = "{left} zombies left",
+	WaveOneLeft = "1 zombie left",
+	-- A wave with no zombies counted yet (they spawn just after it starts).
+	WaveStarting = "Wave {wave}/{waves}",
 	Between = "Wave {wave}/{waves} cleared!",
 	BossIncoming = "{boss} is coming!",
 	Boss = "Defeat {boss}!",
@@ -97,6 +118,8 @@ EncounterConfig.HUD_TEXT = {
 }
 -- How long "Area cleared!" stays up after the last wave.
 EncounterConfig.HUD_CLEARED_TIME = 3
+-- Seconds between redraws of the zombies-left count during a wave.
+EncounterConfig.HUD_COUNT_INTERVAL = 0.1
 
 -- The fight's juice, all local to each client.
 EncounterConfig.JUICE = {
