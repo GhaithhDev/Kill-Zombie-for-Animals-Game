@@ -59,7 +59,7 @@ WeaponShopConfig.PADS = {
 	DRAW_DISTANCE = 200,
 	-- The weapon's size on the pad: its longest side, in studs. A weapon's
 	-- PadScale (WeaponsConfig) multiplies it for that weapon alone.
-	DISPLAY_SIZE = 6,
+	DISPLAY_SIZE = 4.2,
 	-- How the weapon floats over its pad while it spins: "Horizontal" lies it
 	-- across (barrel sideways, top up); "Vertical" stands it up, barrel to the sky.
 	ORIENTATION = "Vertical",

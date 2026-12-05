@@ -1,3 +1,16 @@
+--[[
+	PlotController
+
+	The local player's own base in the hub: a PenGui icon floats over it and a
+	white outline (PlotHighlight) traces it while they're home and away from
+	it. Both hide together within PlotConfig.ICON_EDGE_PADDING studs of the
+	base. Also tells others whether the
+	player stands in their base (InBaseChanged).
+
+	Reads from ReplicatedStorage.Shared.Assets.PenGui and
+	Workspace.Functional.Spawns.Plots.
+]]
+
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -46,17 +59,19 @@ local function CreatePlotIcon(): BillboardGui
 	return billboard
 end
 
+local function HideHighlight()
+	local highlight = plotBase and plotBase:FindFirstChild("PlotHighlight")
+	if highlight then
+		highlight:Destroy()
+	end
+end
+
 local function ClearPlotIcon()
 	if plotIcon then
 		plotIcon:Destroy()
 		plotIcon = nil
 	end
-	if plotBase then
-		local highlight = plotBase:FindFirstChild("PlotHighlight")
-		if highlight then
-			highlight:Destroy()
-		end
-	end
+	HideHighlight()
 	if baseDescendantConnection then
 		baseDescendantConnection:Disconnect()
 		baseDescendantConnection = nil
@@ -67,12 +82,7 @@ local function ClearPlotIcon()
 	isIconShown = false
 end
 
-local function ShowIcon()
-	if not plotIcon then
-		return
-	end
-	TweenService:Create(plotIcon, PlotConfig.ICON_TWEEN_INFO, { Size = PlotConfig.ICON_SIZE }):Play()
-
+local function ShowHighlight()
 	if plotBase and not plotBase:FindFirstChild("PlotHighlight") then
 		local highlight = Instance.new("Highlight")
 		highlight.Name = "PlotHighlight"
@@ -83,18 +93,25 @@ local function ShowIcon()
 	end
 end
 
+local function ShowIcon()
+	if not plotIcon then
+		return
+	end
+	TweenService:Create(plotIcon, PlotConfig.ICON_TWEEN_INFO, { Size = PlotConfig.ICON_SIZE }):Play()
+	ShowHighlight()
+end
+
 local function HideIcon()
 	if not plotIcon then
 		return
 	end
 	TweenService:Create(plotIcon, PlotConfig.ICON_TWEEN_INFO, { Size = PlotConfig.ICON_HIDDEN_SIZE }):Play()
+	HideHighlight()
+end
 
-	if plotBase then
-		local highlight = plotBase:FindFirstChild("PlotHighlight")
-		if highlight then
-			highlight:Destroy()
-		end
-	end
+-- Within `padding` studs of the base's edge, on the ground plane.
+local function IsNear(relative: Vector3, size: Vector3, padding: number): boolean
+	return math.abs(relative.X) <= size.X / 2 + padding and math.abs(relative.Z) <= size.Z / 2 + padding
 end
 
 local function SetupPlot(plotFolder: Instance)
@@ -173,31 +190,20 @@ local function Update()
 			and math.abs(relative.Y) <= baseBoundsSize.Y / 2 + PlotConfig.IN_BASE_HEIGHT_PADDING
 	)
 
-	if os.clock() - lastIconAction < PlotConfig.ICON_ACTION_DEBOUNCE then
-		return
-	end
-
-	local padding = PlotConfig.ICON_EDGE_PADDING
-	local isNearBase = math.abs(relative.X) <= baseBoundsSize.X / 2 + padding
-		and math.abs(relative.Z) <= baseBoundsSize.Z / 2 + padding
 	-- Only in the hub (the AtHome attribute AreaRunService keeps): out in a
 	-- fight the base's icon and outline would only clutter the screen.
 	local isHome = localPlayer:GetAttribute(AreasConfig.RUN.HOME_ATTRIBUTE) == true
+	local now = os.clock()
 
-	if isHome and not isNearBase then
-		if isIconShown then
-			return
+	local wantsIcon = isHome and not IsNear(relative, baseBoundsSize, PlotConfig.ICON_EDGE_PADDING)
+	if wantsIcon ~= isIconShown and now - lastIconAction >= PlotConfig.ICON_ACTION_DEBOUNCE then
+		lastIconAction = now
+		isIconShown = wantsIcon
+		if wantsIcon then
+			ShowIcon()
+		else
+			HideIcon()
 		end
-		lastIconAction = os.clock()
-		isIconShown = true
-		ShowIcon()
-	else
-		if not isIconShown then
-			return
-		end
-		lastIconAction = os.clock()
-		isIconShown = false
-		HideIcon()
 	end
 end
 

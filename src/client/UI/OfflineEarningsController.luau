@@ -36,6 +36,7 @@ local TimeFormat = require(ReplicatedStorage.Shared.Packages.TimeFormat)
 --//Modules
 local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
 local IntroGate = require(script.Parent.IntroGate)
+local ScreenGate = require(script.Parent.ScreenGate)
 local UIRef = require(script.Parent.UIRef)
 
 local HOVER_BUTTON_TAG = "HoverButton"
@@ -104,7 +105,8 @@ local function showIfEarned()
 	end
 	pending = true
 
-	while anotherPopupIsOpen() do
+	-- Never over another panel or in a fight (ScreenGate).
+	while anotherPopupIsOpen() or ScreenGate.IsInFight() do
 		task.wait(OfflineEarningsConfig.POPUP_RETRY_INTERVAL)
 	end
 	popupController.Open(frame)

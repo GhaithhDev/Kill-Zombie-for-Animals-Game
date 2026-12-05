@@ -56,6 +56,9 @@ DailyRewardsConfig.StreakResetSeconds = 48 * 60 * 60
 -- (only after the tutorial is done, so it never sits on top of it).
 DailyRewardsConfig.AutoOpenOnJoin = true
 DailyRewardsConfig.AutoOpenDelaySeconds = 3
+-- Seconds between checks while the auto-open waits for a fight to end or
+-- another panel to close (it never opens over either).
+DailyRewardsConfig.FightRetryInterval = 0.5
 
 DailyRewardsConfig.Rewards = {
 	[1] = { Type = "CashMinutes", Minutes = 5, Amount = 3_000, Image = "rbxassetid://108701568917800" },

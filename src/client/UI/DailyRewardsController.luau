@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 --//Configs
 local IntroGate = require(script.Parent.IntroGate)
+local ScreenGate = require(script.Parent.ScreenGate)
 local DailyRewardsConfig = require(ReplicatedStorage.Shared.Configs.DailyRewardsConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
@@ -266,13 +267,20 @@ local function autoOpenIfReady(popupController)
 			if PlayerDataClient.Get("TutorialCompleted") ~= true then
 				return
 			end
+			-- Never in a fight or over another panel: it waits for both to clear.
+			local function anotherPanelIsOpen(): boolean
+				for otherFrame in popupController.restingPositions do
+					if otherFrame.Visible then
+						return true
+					end
+				end
+				return false
+			end
+			while ScreenGate.IsInFight() or anotherPanelIsOpen() do
+				task.wait(DailyRewardsConfig.FightRetryInterval)
+			end
 			if not lastStatus or not lastStatus.CanClaim then
 				return
-			end
-			for otherFrame in popupController.restingPositions do
-				if otherFrame.Visible then
-					return
-				end
 			end
 			popupController.Open(frame)
 		end)

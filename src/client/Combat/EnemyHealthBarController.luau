@@ -9,7 +9,8 @@
 
 	On a hit the fill drops at once and the bar pops; a pale trail behind the
 	fill holds for a beat, then slides down to it, showing what the hit took.
-	The fill runs from green at full health through yellow to red. Bosses use
+	The fill keeps the template's red, unless FILL_COLORS shades it by the
+	health left. Bosses use
 	the HUD's boss bar instead. Tunables: EncounterConfig.JUICE.HEALTH_BAR.
 
 	Reads from ReplicatedStorage.Shared.Assets.BillBoards.EnemyHealthGui
@@ -87,8 +88,7 @@ local function heightAboveRoot(template: Model): number
 	return height
 end
 
-local function colorAt(share: number): Color3
-	local stops = BAR.FILL_COLORS
+local function colorAt(share: number, stops: { { Share: number, Color: Color3 } }): Color3
 	if share <= stops[1].Share then
 		return stops[1].Color
 	end
@@ -179,7 +179,9 @@ local function update(bar: Bar, enemy, dt: number)
 	if bar.Share ~= bar.DrawnShare then
 		bar.DrawnShare = bar.Share
 		bar.Fill.Size = UDim2.fromScale(bar.Share, 1)
-		bar.Fill.BackgroundColor3 = colorAt(bar.Share)
+		if BAR.FILL_COLORS then
+			bar.Fill.BackgroundColor3 = colorAt(bar.Share, BAR.FILL_COLORS)
+		end
 	end
 	if bar.TrailShare ~= bar.DrawnTrail then
 		bar.DrawnTrail = bar.TrailShare

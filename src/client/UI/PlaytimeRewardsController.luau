@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 
 --//Configs
 local IntroGate = require(script.Parent.IntroGate)
+local ScreenGate = require(script.Parent.ScreenGate)
 local NoticeCount = require(script.Parent.NoticeCount)
 local PlaytimeRewardsConfig = require(ReplicatedStorage.Shared.Configs.PlaytimeRewardsConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
@@ -236,10 +237,10 @@ local function applyStatus()
 end
 
 -- Same gates as the daily rewards auto-open: never during the tutorial, and
--- never over another open panel. Also only in the Bases area, so it never
--- blurs the screen mid-climb or mid-steal.
+-- never over another open panel. Also never in a fight (ScreenGate): it
+-- waits for the player to leave it, and only in the Bases area.
 local function tryAutoOpen()
-	if not autoOpenPending or not popupController or IntroGate.IsActive() then
+	if not autoOpenPending or not popupController or IntroGate.IsActive() or ScreenGate.IsInFight() then
 		return
 	end
 	if frame.Visible then

@@ -7,7 +7,9 @@ PlotConfig.HIDDEN_PET_TRANSPARENCY_ATTRIBUTE = "HidePetsOriginalTransparency"
 PlotConfig.UNOWNED_OWNER_ID = 0
 PlotConfig.DEFAULT_UPGRADE_LEVEL = "1"
 
-PlotConfig.ICON_EDGE_PADDING = 15
+-- Studs from the base's edge within which its icon and white outline
+-- (PlotHighlight) both hide, as the player walks up to it.
+PlotConfig.ICON_EDGE_PADDING = 50
 
 -- Studs above the base's bounding box the player still counts as in it
 -- (PlotController.InBaseChanged: the offline-earnings HUD label).

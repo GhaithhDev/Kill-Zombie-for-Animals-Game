@@ -21,7 +21,6 @@
 
 --//Services
 local AvatarEditorService = game:GetService("AvatarEditorService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 --//Configs
@@ -32,26 +31,17 @@ local ScriptedCamera = require(ReplicatedStorage.Shared.Packages.ScriptedCamera)
 
 --//Controllers
 local IntroGate = require(script.Parent.IntroGate)
+local ScreenGate = require(script.Parent.ScreenGate)
 local PlayerDataClient = require(script.Parent.Parent.Data.PlayerDataClient)
 local PopupController = require(script.Parent.PopupController)
-
--- The Player attribute AreaPresence sets while the player stands in a fight.
-local AREA_ATTRIBUTE = "CombatArea"
-
-local localPlayer = Players.LocalPlayer
 
 local FavoritePromptController = {}
 
 --//Cache
 local claimed = false -- a request has taken this session's one prompt
 
-local function IsInFight(): boolean
-	local area = localPlayer:GetAttribute(AREA_ATTRIBUTE)
-	return typeof(area) == "string" and area ~= ""
-end
-
 local function IsBusy(): boolean
-	return PopupController.IsAnyOpen() or IntroGate.IsActive() or ScriptedCamera.IsHeld() or IsInFight()
+	return PopupController.IsAnyOpen() or IntroGate.IsActive() or ScriptedCamera.IsHeld() or ScreenGate.IsInFight()
 end
 
 -- Shows the favourite prompt once per session, `delay` seconds from now and then

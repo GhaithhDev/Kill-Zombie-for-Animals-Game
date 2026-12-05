@@ -22,10 +22,10 @@
 --//Services
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 --//Configs
+local AdminConfig = require(ReplicatedStorage.Shared.Configs.AdminConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 local WeaponShopConfig = require(ReplicatedStorage.Shared.Configs.WeaponShopConfig)
@@ -276,9 +276,10 @@ local function onEquip(player: Player, weaponId: any)
 	end
 end
 
--- Studio only: the Q key steps through the weapons the player owns.
+-- Devs only (AdminConfig.IsAdmin): the Q key steps through the weapons the
+-- player owns.
 local function onCycleWeapon(player: Player)
-	if not RunService:IsStudio() or not loaded[player] then
+	if not AdminConfig.IsAdmin(player) or not loaded[player] then
 		return
 	end
 	local owned = {}

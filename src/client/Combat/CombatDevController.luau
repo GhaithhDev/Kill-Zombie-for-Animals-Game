@@ -1,8 +1,10 @@
 --[[
 	CombatDevController
 
-	Studio-only test keys for combat. The server ignores these remotes outside
-	Studio too.
+	Test keys for combat. Q works only for devs (AdminConfig.IsAdmin: the
+	whitelist in a live game, anyone in Studio while it's off), checked on both
+	sides. B, U and H fire from any client, but the server ignores them outside
+	Studio. J and V are local and Studio only.
 	  Q  cycle the equipped weapon
 	  B  spawn the world boss now, skipping the schedule and countdown
 	  U  open every boss fight on your run: every stage before each boss
@@ -24,6 +26,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 --//Configs
+local AdminConfig = require(ReplicatedStorage.Shared.Configs.AdminConfig)
 local CombatConfig = require(ReplicatedStorage.Shared.Configs.CombatConfig)
 local RemoteConfig = require(ReplicatedStorage.Shared.Configs.RemoteConfig)
 
@@ -82,6 +85,9 @@ function CombatDevController.Start()
 			return
 		end
 		local remoteName = not gameProcessed and KEYS[input.KeyCode]
+		if remoteName == RemoteConfig.Combat.CycleWeapon.Name and not AdminConfig.IsAdmin(Players.LocalPlayer) then
+			return
+		end
 		if remoteName then
 			Net:RemoteEvent(remoteName):FireServer()
 		end

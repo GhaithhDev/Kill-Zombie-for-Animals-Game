@@ -6,7 +6,7 @@ local AdminConfig = {}
 -- Who may use the admin panel (AdminConfig.IsAdmin). A live game always
 -- requires the Whitelist: the panel can ban, wipe saves and shut servers
 -- down. In Studio, while this is false, everyone is an admin, for testing.
-AdminConfig.WHITELIST_ACTIVE = false
+AdminConfig.WHITELIST_ACTIVE = true
 AdminConfig.Whitelist = {
 	4176117504 -- Put your id here
 }

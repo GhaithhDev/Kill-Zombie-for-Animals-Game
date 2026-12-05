@@ -239,6 +239,25 @@ local function onDescendant(instance: Instance)
 	end
 end
 
+-- Whether Roblox has laid the billboard out at `written` yet. It lays out a
+-- billboard's contents only when it draws it, so one written while off screen
+-- keeps its old layout: its labels' AbsoluteSize stays 0 and their TextBounds
+-- stay what they were, which can't be measured against the new size.
+local function isLaidOutAt(gui: BillboardGui, written: UDim2): boolean
+	local size = gui.AbsoluteSize
+	if math.abs(size.X - written.X.Offset) > 1 or math.abs(size.Y - written.Y.Offset) > 1 then
+		return false
+	end
+	for _, label in gui:GetDescendants() do
+		if (label:IsA("TextLabel") or label:IsA("TextButton")) and label.Text ~= "" then
+			if label.AbsoluteSize.X <= 0 or label.AbsoluteSize.Y <= 0 then
+				return false
+			end
+		end
+	end
+	return true
+end
+
 -- The tallest line of text it draws now, in pixels.
 local function tallestLine(gui: BillboardGui): number
 	local tallest = 0
@@ -264,8 +283,15 @@ local function stepOne(gui: BillboardGui, entry: Entry)
 		return
 	end
 
-	-- Last resize's text, now laid out: how tall it came out per pixel per stud.
-	if entry.NeedsMeasure and entry.WrittenPixels then
+	-- Last resize's text, once laid out: how tall it came out per pixel per stud.
+	-- Until Roblox lays it out at that size nothing changes, because measuring
+	-- the old layout against the new size would read the letters as too big,
+	-- and each shrink would make the next reading worse until the sign was 0
+	-- pixels (the hub's Fuse sign, written while off screen).
+	if entry.NeedsMeasure and entry.WrittenPixels and entry.Written then
+		if not isLaidOutAt(gui, entry.Written) then
+			return
+		end
 		entry.NeedsMeasure = false
 		local tallest = tallestLine(gui)
 		if tallest > 0 then

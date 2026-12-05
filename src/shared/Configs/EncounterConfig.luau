@@ -280,13 +280,10 @@ EncounterConfig.JUICE = {
 		-- The number on the bar. {health} and {max} are filled in, shortened
 		-- like 1.2K (NumberFormat.Format).
 		TEXT = "{health}",
-		-- The fill's colour by the share of health left: red near death,
-		-- yellow at half, green at full, blending between them.
-		FILL_COLORS = {
-			{ Share = 0, Color = Color3.fromRGB(245, 70, 70) },
-			{ Share = 0.5, Color = Color3.fromRGB(255, 215, 60) },
-			{ Share = 1, Color = Color3.fromRGB(112, 255, 3) },
-		},
+		-- The fill's colour by the share of health left, blending between the
+		-- stops (e.g. red at 0, yellow at 0.5, green at 1). nil keeps the
+		-- colour the Fill has on the template (red, set in Studio).
+		FILL_COLORS = nil :: { { Share: number, Color: Color3 } }?,
 		-- Seconds it takes to pop in (overshooting) once the enemy has risen and
 		-- can be hit, and to pop away when it dies.
 		APPEAR_TIME = 0.3,
